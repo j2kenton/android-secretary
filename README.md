@@ -291,7 +291,9 @@ Without adb, messages are still collected and the notifications just stay.
 
 Every WhatsApp group gets a profile: what's worth surfacing from it
 (private.toml `[groups.profiles]`, plus built-in `school` and `active`, a group
-the owner takes part in, which is left alone). A new group is classified by
+the owner takes part in, which is left alone; and `jobs`, a job-listing
+channel or group, whose posts are cleared and sorted with the job alerts: see
+Secretary). A new group is classified by
 Claude from its name and first messages and assigned only when it's sure;
 otherwise the owner is asked, and nothing is cleared from that group until
 then. Messages from watched groups are saved and snoozed out of the shade.

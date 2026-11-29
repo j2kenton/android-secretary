@@ -128,6 +128,7 @@ product role', 'sales role, not engineering'; else empty>".
 - unlikely: CLEARLY not for them (it's cleared and its email marked read): a role that doesn't fit them, or a
   company they avoid: {avoid}. If in doubt, maybe.
 - maybe: the rest (a fitting role elsewhere; a role that may fit). Good companies: {good}.
+A post listing several roles: "company" and "role" of the one that fits them best; unlikely only if none fits.
 {notes}A recruiter or anyone else writing to the owner themselves is a message, not a job opening: triage it as usual,
 no "job"."""
 

@@ -49,9 +49,13 @@ BUILTIN = {
     "muted": "A group the owner keeps muted: WhatsApp notifies only when someone replies to or mentions them, so "
              "every notification from it matters. Each one gets its own card, and WhatsApp's notification is "
              "left as it is.",
+    "jobs": "A job-listing channel or group: every post is a job opening (or a few). Posts go to the secretary's job "
+            "sorting, like LinkedIn's alerts ([secretary.jobs]): a 🟢 card for a best match, a line on 💼 Jobs for one "
+            "that may fit, nothing for one that clearly doesn't.",
 }
 LEFT_ALONE = ("active", "person")      # not watched: never collected or cleared here
 NATIVE = ("muted",)                    # never cleared: a card each, WhatsApp's own notification stays
+TRIAGED = ("jobs",)                    # cleared, and left to the secretary (its job sorting), not the digest
 
 
 COUNT = re.compile(r"\s*\(\d+ (?:new )?messages?\)$")
@@ -489,7 +493,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
     `texted`: offers the owner was sent by text lately (e.g. a kids' programme's), so a group
     post of the same thing isn't news."""
     msgs = _read(MESSAGES)
-    new = [m for m in msgs if not m.get("done") and watched(m["group"]) and profile_of(m["group"]) not in ("school", *NATIVE)]
+    new = [m for m in msgs if not m.get("done") and watched(m["group"]) and profile_of(m["group"]) not in ("school", *NATIVE, *TRIAGED)]
     new = new[:60]
     if not new:
         return []

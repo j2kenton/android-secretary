@@ -680,11 +680,13 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
         return
     if event.get("package") in (school or {}).get("apps", {}):
         return                                   # the school app: school_app_collect has it
-    if event.get("package") == TELEGRAM and grp.watched(sch.clean(event.get("title", ""))):
+    if event.get("package") == TELEGRAM and grp.watched(sch.clean(event.get("title", ""))) \
+            and grp.profile_of(sch.clean(event.get("title", ""))) not in grp.TRIAGED:
         return
     if event.get("package") == "com.whatsapp":
         group, _sender, _text = grp.parse(event.get("title", ""), event.get("body", ""), grp.known)
-        if group and (grp.watched(group) or sch.group_of(group, _school_groups(school))):
+        if group and ((grp.watched(group) and grp.profile_of(group) not in grp.TRIAGED)
+                      or sch.group_of(group, _school_groups(school))):
             return
     if secretary.collect(event, noise, _state) and event.get("package") == "com.whatsapp":
         _learn_jid(event.get("title", ""))       # while it's live: a reply card can then open this chat
@@ -881,7 +883,7 @@ def _jobs(records: list[dict], state: dict) -> list[dict]:
                           [(f"Open {r.get('app') or 'app'}", android.cmd_open_app(r.get("package", GMAIL)))],
                           priority="default")
             changed = True
-        if r.get("key") and r.get("package") != GMAIL:
+        if r.get("key") and r.get("package") not in (GMAIL, *CHAT_APPS):   # a job channel's: marked read already
             android.dismiss(r.get("package", ""), r.get("title", ""), r["key"])
         elif r["job"] == "unlikely" and r.get("key") and _one_job_email(r):
             state.setdefault("jobs_to_mark", []).append(
@@ -1544,6 +1546,10 @@ def group_collect(event, groups: dict | None = None, school: dict | None = None,
         return
     if grp.profile_of(group) in grp.NATIVE:
         _muted_card(event, group, sender, text, telegram, _state)
+        return
+    if grp.profile_of(group) in grp.TRIAGED:          # a job channel: secretary_collect queues it for triage
+        if dismiss:
+            _clear(event)
         return
     keep = ((groups or {}).get("keep_unread") or {}).get(group)
     if keep and dismiss and grp.watched(group) and _left_unread(group, text, keep, event.get("key", "")):

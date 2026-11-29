@@ -97,6 +97,42 @@ class JobsTests(unittest.TestCase):
         self.assertEqual(posts["jobs"], ["Buildots · Senior Frontend Engineer"])
 
 
+class JobChannelTests(unittest.TestCase):
+    """A group or channel with the "jobs" profile: its posts are cleared like any
+    watched group's, and go to the secretary's job sorting, not the group digest."""
+    EV = {"package": "org.telegram.messenger", "title": "Frontend Jobs IL", "key": "0|org.telegram.messenger|9|null|1",
+          "body": "📬 Frontend Development — 2 new roles\n🔹 Full Stack Developer\n🏢 Deel"}
+
+    def test_cleared_and_not_kept_for_the_digest(self):
+        with mock.patch.object(actions.grp, "profile_of", return_value="jobs"), \
+             mock.patch.object(actions.grp, "collect") as collect, \
+             mock.patch.object(actions, "_clear") as clear:
+            actions.group_collect(dict(self.EV))
+        collect.assert_not_called()
+        clear.assert_called_once()
+
+    def test_queued_for_the_secretary(self):
+        with mock.patch.object(actions.grp, "profile_of", return_value="jobs"), \
+             mock.patch.object(actions.grp, "watched", return_value=True), \
+             mock.patch.object(actions.secretary, "collect", return_value=True) as collect:
+            actions.secretary_collect(dict(self.EV))
+        collect.assert_called_once()
+
+    def test_another_watched_channel_is_not(self):
+        with mock.patch.object(actions.grp, "profile_of", return_value="news"), \
+             mock.patch.object(actions.grp, "watched", return_value=True), \
+             mock.patch.object(actions.secretary, "collect", return_value=True) as collect:
+            actions.secretary_collect(dict(self.EV))
+        collect.assert_not_called()
+
+    def test_its_job_is_sorted_and_its_notification_left_alone(self):
+        r = rec("Deel", "Full Stack Developer", "maybe", app="Telegram", package="org.telegram.messenger",
+                title="Frontend Jobs IL")
+        posts, _notify, dismiss = JobsTests.triage(JobsTests(), [r], {})
+        self.assertEqual(posts["jobs"], ["Deel · Full Stack Developer"])
+        dismiss.assert_not_called()                 # a chat's notification: marked read, never swiped
+
+
 class JobMailTests(unittest.TestCase):
     def test_reads_which_were_marked(self):
         from automations import jobmail
