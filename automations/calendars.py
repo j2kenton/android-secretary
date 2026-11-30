@@ -10,13 +10,15 @@ Nothing here ever writes to a calendar.
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 import tomllib
 from datetime import datetime, timedelta
 
 from . import android
 from . import paths
 
-WINDOW = timedelta(minutes=20)          # an event starting this close to the time counts
+WINDOW = timedelta(minutes=20)
+NEAR = timedelta(minutes=5)             # another event this close: maybe the same one, written by someone else          # an event starting this close to the time counts
 STOP = {"with", "and", "the", "for", "session", "meeting", "call", "today", "tomorrow", "tonight",
         "invite", "invitation", "calendar", "add", "event", "של", "עם"}
 
@@ -44,12 +46,19 @@ def words(title: str) -> set[str]:
     return out
 
 
+def _alike(x: str, y: str) -> bool:
+    """The same name spelt two ways: 'Kohen' and 'Cohen' (a Hebrew name in
+    English letters has no one spelling)."""
+    return x == y or (len(x) >= 5 and len(y) >= 5 and not x.isdigit() and not y.isdigit()
+                      and SequenceMatcher(None, x, y).ratio() >= 0.8)
+
+
 def same(title: str, other: str) -> bool:
     a, b = words(title), words(other)
     nums_a, nums_b = {w for w in a if w.isdigit()}, {w for w in b if w.isdigit()}
     if nums_a and nums_b:                       # booking numbers decide: #71869 isn't #71870
         return bool(nums_a & nums_b)
-    return bool(a & b)
+    return any(_alike(x, y) for x in a for y in b)
 
 
 def events(begin: datetime, end: datetime) -> list[dict] | None:
@@ -68,23 +77,46 @@ def events(begin: datetime, end: datetime) -> list[dict] | None:
     return found
 
 
-def where(start: datetime, title: str, calendars: dict[str, int]) -> dict[str, bool] | None:
-    """{label: is it there} for each of `calendars`; None if the phone can't be read."""
+def where(start: datetime, title: str, calendars: dict[str, int]) -> dict[str, str] | None:
+    """{label: the title of the matching event there, or ""} for each of
+    `calendars`; None if the phone can't be read. An event at the same time
+    with a title that doesn't match (someone else wrote it: 'D: Dr Cohen',
+    'Physio @ Hadassah') is given as "?<its title>": maybe the same,
+    the owner can tell."""
     found = events(start - WINDOW, start + WINDOW + timedelta(hours=1))
     if found is None:
         return None
-    hits = {e["calendar_id"] for e in found if abs(e["begin"] - start) <= WINDOW and same(title, e["title"])}
-    return {label: cid in hits for label, cid in calendars.items()}
+    out = {}
+    for label, cid in calendars.items():
+        here = [e for e in found if e["calendar_id"] == cid and abs(e["begin"] - start) <= WINDOW]
+        hit = next((e["title"] for e in here if same(title, e["title"])), None)
+        near = [e["title"] for e in here if abs(e["begin"] - start) <= NEAR and e["title"].strip()]
+        out[label] = hit or (f"?{near[0]}" if near else "")
+    return out
 
 
-def note(found: dict[str, bool] | None) -> str:
-    """'In Family, not in Personal', 'Not in your calendars yet', ''."""
+def there(found: dict[str, str] | None) -> bool:
+    """In every calendar (a maybe doesn't count)."""
+    return bool(found) and all(_has(v) for v in found.values())
+
+
+def _has(v) -> bool:
+    return bool(v) and not (isinstance(v, str) and v.startswith("?"))
+
+
+def note(found: dict[str, str] | None) -> str:
+    """Where it is: 'Already in Personal and Family', 'In Family ("D: Dr
+    Cohen"); not in Personal', 'Not in your calendars yet; Family has
+    "D: Dr Cohen" then: the same?', ''."""
     if not found:
         return ""
-    have = [k for k, v in found.items() if v]
-    missing = [k for k, v in found.items() if not v]
+    have = {k: v for k, v in found.items() if _has(v)}
+    maybe = {k: v[1:] for k, v in found.items() if isinstance(v, str) and v.startswith("?")}
+    missing = [k for k in found if k not in have]
     if not missing:
         return f"Already in {' and '.join(have)}"
-    if not have:
-        return "Not in your calendars yet"
-    return f"In {', '.join(have)}; not in {', '.join(missing)}"
+    named = [k + (' ("' + v + '")' if isinstance(v, str) else "") for k, v in have.items()]
+    said = f"In {', '.join(named)}; not in {', '.join(missing)}" if have else "Not in your calendars yet"
+    if maybe:
+        said += "; " + ", ".join(k + ' has "' + v + '" then' for k, v in maybe.items()) + ": the same?"
+    return said

@@ -64,6 +64,29 @@ class ParcelTests(unittest.TestCase):
         collect.assert_not_called()
 
 
+class CalendarCarefulTests(unittest.TestCase):
+    """Someone else put it in the calendar their way (owner, 2026-11-30: the
+    clinic's message, and the calendar already had it in short English)."""
+
+    def where(self, title, rows):
+        start = datetime(2026, 12, 6, 11, 30)
+        b = int(start.timestamp() * 1000)
+        out = "".join(f"Row: {i} title={t}, begin={b + m * 60_000}, calendar_id={c}\n" for i, (t, m, c) in enumerate(rows))
+        with mock.patch.object(calendars.android, "adb_output", return_value=out):
+            return calendars.where(start, title, {"Personal": 6, "Family": 4})
+
+    def test_a_name_spelt_another_way_is_found(self):
+        found = self.where("Dr. Kohen Sarit (clinic)", [("D: Dr Cohen", 0, 4)])
+        self.assertEqual(found, {"Personal": "", "Family": "D: Dr Cohen"})
+
+    def test_another_title_at_that_time_is_a_maybe_never_a_yes(self):
+        found = self.where("Dr. Levi Shmuel (clinic)", [("Sam: Orthopedic Dr @ Hadassah", 0, 4), ("Gym", 15, 6)])
+        self.assertEqual(found, {"Personal": "", "Family": "?Sam: Orthopedic Dr @ Hadassah"})
+        self.assertFalse(calendars.there(found))
+        self.assertEqual(calendars.note(found), 'Not in your calendars yet; Family has '
+                                                '"Sam: Orthopedic Dr @ Hadassah" then: the same?')
+
+
 class CalendarTests(unittest.TestCase):
     """Check both calendars first; never add by itself."""
 
@@ -79,15 +102,17 @@ class CalendarTests(unittest.TestCase):
             return calendars.where(start, title, {"Personal": 6, "Family": 4})
 
     def test_found_in_both_by_name_or_booking_number(self):
-        self.assertEqual(self.where("Physio with Levi"), {"Personal": True, "Family": True})
-        self.assertEqual(self.where("IGotAnOffer session #71869"), {"Personal": True, "Family": True})
-        self.assertEqual(self.where("Physio with Levi #71870"), {"Personal": False, "Family": False})
+        levi = "Levi physio follow-up session (#71869)"
+        self.assertEqual(self.where("Physio with Levi"), {"Personal": levi, "Family": levi})
+        self.assertEqual(self.where("IGotAnOffer session #71869"), {"Personal": levi, "Family": levi})
+        self.assertTrue(calendars.there(self.where("Physio with Levi")))
+        self.assertFalse(calendars.there(self.where("Physio with Levi #71870")))
 
     def test_only_in_one(self):
         found = self.where("Physio with Levi", ids=(4,))
-        self.assertEqual(found, {"Personal": False, "Family": True})
-        self.assertEqual(calendars.note(found), "In Family; not in Personal")
-        self.assertEqual(calendars.note({"Personal": False, "Family": False}), "Not in your calendars yet")
+        self.assertEqual(found, {"Personal": "", "Family": "Levi physio follow-up session (#71869)"})
+        self.assertEqual(calendars.note(found), 'In Family ("Levi physio follow-up session (#71869)"); not in Personal')
+        self.assertEqual(calendars.note({"Personal": "", "Family": ""}), "Not in your calendars yet")
 
     def test_in_both_is_a_line_not_a_card(self):
         records = [{"kind": "schedule", "event": {"title": "Physio with Levi", "start": "2026-11-24T21:00",

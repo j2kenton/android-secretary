@@ -181,7 +181,7 @@ def calendar_card(event, _state: dict | None = None, duration_minutes: int = 30,
     ])
     when = appt.start.strftime("%a %d/%m %H:%M")
     found = cal.where(appt.start, appt.title, calendars) if calendars else None
-    if found and all(found.values()):                # already in both: no card
+    if cal.there(found):                # already in both: no card
         log.info("calendar_card: %s at %s already in %s", appt.title, key, ", ".join(found))
         return
     where = f"\n{dg.LTR}📅 {cal.note(found)}" if found else ""
@@ -363,7 +363,7 @@ def _without_times(text: str) -> str:
 
 def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[str, str]],
                          priority: str = "high", day=None, which=("evening", "morning"),
-                         about: str | None = None) -> None:
+                         about: str | None = None, opens: tuple[str, str] | None = None) -> None:
     """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
     many as fit in three: a reminder never pushes out the card's own button).
     A reminder takes the card away and brings it back then, with the same
@@ -372,7 +372,7 @@ def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[st
     now = datetime.now()
     extra = reminders.buttons(nid, now, day, which, deadline=None if day and day != now.date() else reminders.deadline_in(
                                      about if about is not None else _without_times(f"{title}\n{text}"), now))
-    _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority)
+    _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority, opens=opens)
 
 
 # Personal cards (someone to get back to, something to do) get only "tonight"
@@ -1048,7 +1048,7 @@ def _check_calendars(records: list[dict], calendars: dict[str, int]) -> None:
         except (ValueError, KeyError):
             continue
         r["calendar"] = cal.note(found)
-        if found and all(found.values()):
+        if cal.there(found):
             r["kind"], r["suggestion"] = "later", r["calendar"]
 
 
@@ -1108,7 +1108,7 @@ def _booked_check(state: dict, calendars: dict[str, int]) -> None:
                     if calendars else None
             except (KeyError, ValueError):
                 continue
-            if found and all(found.values()):
+            if cal.there(found):
                 continue
             h["calendar"] = cal.note(found)
         left.append(h)
@@ -1136,6 +1136,21 @@ def _booked_check(state: dict, calendars: dict[str, int]) -> None:
     state["booked_card"] = card if due else ""
 
 
+def _calendar_button(r: dict) -> tuple[str, str] | None:
+    """📅 Add to calendar, for a record with an event (its start, length and
+    place; the message itself as the description). Nothing is ever added
+    without this tap."""
+    e = r.get("event")
+    if not e:
+        return None
+    try:
+        begin = int(datetime.fromisoformat(e["start"]).timestamp() * 1000)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return ("📅 Add to calendar", android.cmd_calendar_insert(
+        e["title"], begin, begin + int(e.get("minutes") or 30) * 60_000, e.get("location", ""), r.get("text", "")))
+
+
 def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     """The card for one act_now / reply / schedule record. `book` caches the
     contacts (filled on first need)."""
@@ -1149,12 +1164,8 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
         whatsapp_reply_card(r, book)
         return
     icon = {"act_now": "❗", "reply": "💬", "schedule": "📅"}[r["kind"]]
-    buttons = []
-    if r["kind"] == "schedule" and r.get("event"):
-        e = r["event"]
-        begin = int(datetime.fromisoformat(e["start"]).timestamp() * 1000)
-        buttons.append(("📅 Add to calendar", android.cmd_calendar_insert(
-            e["title"], begin, begin + e["minutes"] * 60_000, e["location"], r["text"])))
+    add = _calendar_button(r) if r["kind"] == "schedule" else None
+    buttons = [add] if add else []
     approve = _approval_button([r.get("title"), r.get("text"), r.get("summary")], school)
     if approve:
         buttons.append(approve)
@@ -1264,10 +1275,15 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
     ask = entry.get("ask") or r                # a "later" message after a question keeps the question
     if ask.get("suggestion") and ask["kind"] in secretary.OWN_CARD:
         body += f"\n{dg.LTR}→ {ask['suggestion']}"
+    if ask["kind"] == "schedule" and ask.get("calendar"):
+        body += f"\n{dg.LTR}📅 {ask['calendar']}"
     if ask["kind"] == "reply" and ask.get("reply") and ask.get("package") == "com.whatsapp":
         whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body)
         return
     buttons = [_open_chat_button(entry["via"], book)] if entry.get("via") else []
+    add = _calendar_button(ask) if ask["kind"] == "schedule" else None
+    if add:                                    # an appointment sent by text or WhatsApp (a clinic's): add it from here
+        buttons.insert(0, add)
     if entry.get("called"):
         number = _contacts(book).get(_chat_name(r), "") or (
             _chat_name(r) if re.fullmatch(r"\+?[\d -]{7,}", _chat_name(r)) else "")
@@ -1757,7 +1773,8 @@ def _texted_offers(senders) -> list[str]:
     return out
 
 
-def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None = None, **_):
+def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None = None,
+                 calendars: dict | None = None, **_):
     """New messages from watched groups -> important ones get a card each,
     still-worth-knowing ones go on one 📰 summary card, unsure ones become
     questions. Nothing worth anything -> nothing shown."""
@@ -1791,7 +1808,21 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
             body = f"{r['line']}\n{dg.LTR}{who}"
             if r.get("times_from") and buttons:      # say where the ready answer comes from, so it can be checked
                 body += "".join(f"\n{dg.LTR}↪ {t}" for t in r["replies"]) + f"\n{dg.LTR}🕒 From {r['times_from']}"
-            _own_card(r["nid"], f"📣 {r['title']}", body, buttons, opens=_open_group_button(r))
+            ev = secretary._event(r.get("event")) if r.get("event") else None
+            if ev:                                 # a date and time: add it from the card (checked first)
+                try:
+                    found = cal.where(datetime.fromisoformat(ev["start"]), ev["title"], calendars) if calendars else None
+                except ValueError:
+                    found = None
+                if found:
+                    body += f"\n{dg.LTR}📅 {cal.note(found)}"
+                if not cal.there(found):
+                    buttons.insert(0, _calendar_button({"event": ev, "text": r["text"]}))
+            if ev or r.get("todo"):                # something to do or attend: "⏰ Remind me" too, where there's room
+                _card_with_reminders(r["nid"], f"📣 {r['title']}", body, buttons, "high", which=("evening", "morning"),
+                                     opens=_open_group_button(r))
+            else:
+                _own_card(r["nid"], f"📣 {r['title']}", body, buttons, opens=_open_group_button(r))
     if any(r["do"] == "summary" for r in decided):
         _groups_summary()
     if any(r["do"] == "ask" for r in decided):

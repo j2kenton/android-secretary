@@ -23,6 +23,11 @@ What it does, in short:
   Not Disturb; "maybe urgent" gets the same silently, and anyone else in your
   contacts only a silent card, only when it's certainly urgent.
 - **Appointments, parcels, declined charges** from SMS: a card with the right button.
+  Any card with a date and time (from an email, a chat or a group) gets "📅 Add
+  to calendar", after a look at your calendars: it says what's already there,
+  including an entry at that time with another title ("Family has "D: Dr Cohen"
+  then: the same?"). A group post asking you to bring or do something gets
+  "⏰ Remind me" buttons. Nothing is added without your tap.
 - **A secretary** that suggests how each notification could be handled, so
   repeated suggestions become rules. Confirmations of things you booked
   yourself get no card: if one hasn't reached your calendar half an hour later,

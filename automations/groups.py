@@ -269,6 +269,12 @@ For EACH message output one JSON object per line, nothing else:
  "line": "<for card/summary/daily/update: what the owner should know, English, under 100 chars>",
  "ref": "<for update: the id of the surfaced item it changes>",
  "url": "<a link copied exactly from the message, or empty>",
+ "event": <for card: when the message gives a date AND a time for something the owner or their family is to go to
+          (an appointment, a meeting, a visit, an event they're part of): {{"title": "<short, English, who and what,
+          e.g. 'Noa: developmental doctor'>", "start": "YYYY-MM-DDTHH:MM", "minutes": <its length; 30 if not
+          said>, "location": "<as written, or empty>"}}; never guess a date or time; otherwise null>,
+ "todo": <for card: true when it asks the owner or their family to do, bring or send something by some time
+         ("bring X tomorrow", "send the form by Thursday"); otherwise false>,
  "question": "<for ask: a short yes/no question to the owner about whether this kind of message matters to them>",
  "replies": [<for card: only when the message asks the group something the owner may answer and the answer is
              plain (a yes/no like "did the bus come?", a fact stated in these messages{times_replies}): up to 2
@@ -546,6 +552,8 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
                "line": clip(str(d.get("line", "")), 140), "url": url if url and url in m["text"] else "",
                "title": (str(d.get("title") or "").strip() or str(d.get("line", "")).strip())[:45],
                "question": str(d.get("question", "")).strip()[:150],
+               "event": d.get("event") if do == "card" and isinstance(d.get("event"), dict) else None,
+               "todo": do == "card" and d.get("todo") is True,
                "replies": [x.strip()[:120] for x in d.get("replies")
                            if isinstance(x, str) and x.strip() and script.same_language(m["text"], x)][:2]
                           if do == "card" and isinstance(d.get("replies"), list) else []}

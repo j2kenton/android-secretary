@@ -298,6 +298,7 @@ soon = true                          # phone in use: right away
 [[rule.actions]]
 type = "group_digest"
 groups = "@groups"
+calendars = "@calendars"             # a card with a date and time: checked against these, "📅 Add" if missing
 secretary_cfg = "@secretary"   # summary_max senders: their texts count as "heard before"
 
 # Leftovers: notifications from handled groups that arrived before the group was
