@@ -474,6 +474,7 @@ patterns = ['^WhatsApp\n\d+ messages? from \d+ chats?$',        # summary of mes
 "com.android.chrome" = ['(?i)\bdownload']
 "com.microsoft.emmx" = ['(?i)\bdownload']
 "com.sec.android.app.sbrowser" = ['(?i)\bdownload']
+"com.android.printspooler" = ['.']                              # "Printing <file>": the same, left as it is
 
 # Nightly encrypted backup of private.toml, var/'s decisions, Claude's memory
 # notes and the Tasker export to the repo's `backup` branch, when changed
