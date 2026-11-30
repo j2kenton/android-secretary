@@ -88,7 +88,8 @@ def where(start: datetime, title: str, calendars: dict[str, int]) -> dict[str, s
         return None
     out = {}
     for label, cid in calendars.items():
-        here = [e for e in found if e["calendar_id"] == cid and abs(e["begin"] - start) <= WINDOW]
+        here = sorted((e for e in found if e["calendar_id"] == cid and abs(e["begin"] - start) <= WINDOW),
+                      key=lambda e: abs(e["begin"] - start))          # the closest first
         hit = next((e["title"] for e in here if same(title, e["title"])), None)
         near = [e["title"] for e in here if abs(e["begin"] - start) <= NEAR and e["title"].strip()]
         out[label] = hit or (f"?{near[0]}" if near else "")
