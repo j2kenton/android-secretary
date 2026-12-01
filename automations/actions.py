@@ -803,7 +803,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     chats = {k: v for k, v in state.get("chats", {}).items() if k in live}   # a card swiped or tapped: start afresh
     # A chat with a card (one already up, or one this batch makes) takes all
     # its messages, whatever their kind: never a card and a 🗂 line both.
-    carded = (set(chats) | {_chat_nid(r) for r in records if r["kind"] in secretary.OWN_CARD
+    carded = (set(chats) | {_chat_nid(r) for r in records if (r["kind"] in secretary.OWN_CARD or _from_contact(r, capped))
                             and not r.get("judged") and not r.get("held")}) - {None}
     for r in records:     # "ignore" (spam, promos): swiped too, no line; "later": on 🗂, so swiped
         if r.get("marked"):
@@ -1238,6 +1238,15 @@ def _person(r: dict) -> str | None:
     if pkg in CHAT_APPS and not grp.parse(r.get("title", ""), "", lambda t: False)[0]:
         return re.sub(r"\s*\(\d+ (?:new )?messages?\)$", "", title) or None
     return None
+
+
+def _from_contact(r: dict, capped: set[str] = frozenset()) -> bool:
+    """A message from someone in the phone's contacts: always a card of its
+    own, never a 🗂 line, even a "good night" (owner, 2026-12-02). Not spam or
+    promos ("ignore"), not missed calls, not senders kept to the summary."""
+    who = _person(r)
+    return bool(who) and r.get("kind") != "ignore" and r.get("package") not in CALL_APPS \
+        and who.lower() not in capped and who.lower() in android.contact_names()
 
 
 def _chat_name(r: dict) -> str:
