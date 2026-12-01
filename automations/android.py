@@ -13,7 +13,7 @@ import re
 import shlex
 import urllib.parse
 import subprocess
-from .paths import VAR
+from .paths import VAR, TESTING
 
 PREFIX = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
 BIN = os.path.join(PREFIX, "bin")
@@ -61,8 +61,11 @@ _CONTACT_NAMES: dict = {"at": 0.0, "names": set()}
 
 def contact_names(max_age: float = 3600) -> set[str]:
     """The names saved in the phone's contacts, lower-case (read at most once an
-    hour; empty if they can't be read)."""
+    hour; empty if they can't be read, and under tests, which mustn't depend on
+    who is in this phone's contacts)."""
     import time
+    if TESTING:
+        return set()
     if time.time() - _CONTACT_NAMES["at"] > max_age:
         try:
             names = {n.strip().lower() for n in contacts() if n.strip()}

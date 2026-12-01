@@ -138,6 +138,7 @@ class SecretaryTests(unittest.TestCase):
              mock.patch.object(secretary, "JUDGED", secretary.DIR / "j.jsonl"), \
              mock.patch.object(actions.android, "snooze", return_value=True) as snooze, \
              mock.patch.object(actions.android, "notifications", return_value=[]), \
+             mock.patch.object(actions.android, "contact_names", return_value=set()), \
              mock.patch.object(actions.summaries, "post") as post:
             actions.secretary_triage({}, secretary_cfg={"judge": {blind: "taste here"}}, _state={})
         self.assertIn('"judge": true', seen["p"])
