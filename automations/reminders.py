@@ -12,6 +12,8 @@ afternoon until it's out): it moves to just after it ends.
 
 from __future__ import annotations
 
+import urllib.parse
+
 import json
 import re
 from datetime import date, datetime, time, timedelta
@@ -182,3 +184,47 @@ def pop_due(now: datetime | None = None) -> list[dict]:
             cards.pop(c["nid"], None)
         _save(cards)
     return due
+
+
+# A card's words "today" / "tomorrow" were true the day it was written. Brought
+# back on a later day it must say what's true now, in its text and in what its
+# ↪ Forward button sends (owner, 2026-12-01: a son's test reminder, snoozed to
+# the day itself, still said "tomorrow"). Only English words are changed: the
+# original message quoted below stays as it was written.
+RELATIVE = re.compile(r"\b(today|tomorrow|tonight|yesterday)\b", re.I)
+
+
+def _say(d: date, today: date, word: str) -> str:
+    if word == "tonight":
+        return "tonight" if d == today else "last night" if d == today - timedelta(days=1) \
+            else f"the evening of {d.strftime('%a %d/%m')}"
+    if d == today:
+        return "today"
+    if d == today + timedelta(days=1):
+        return "tomorrow"
+    if d == today - timedelta(days=1):
+        return "yesterday"
+    return f"on {d.strftime('%a %d/%m')}"
+
+
+def redate(text: str, written: date, today: date) -> str:
+    """'tomorrow' written on Monday reads 'today' on Tuesday."""
+    if written == today or not text:
+        return text
+    shift = {"today": 0, "tonight": 0, "tomorrow": 1, "yesterday": -1}
+
+    def sub(m):
+        w = m[0].lower()
+        out = _say(written + timedelta(days=shift[w]), today, w)
+        return out[0].upper() + out[1:] if m[0][0].isupper() else out
+    return RELATIVE.sub(sub, text)
+
+
+def redate_button(cmd: str, written: date, today: date) -> str:
+    """A ↪ Forward / 📋 Copy button's text, redated: in a wa.me link (encoded) or as it is."""
+    if written == today:
+        return cmd
+    if "wa.me/" in cmd and "?text=" in cmd:
+        return re.sub(r"(\?text=)([^'\s]+)", lambda m: m[1] + urllib.parse.quote(
+            redate(urllib.parse.unquote(m[2]), written, today)), cmd, count=1)
+    return redate(cmd, written, today)

@@ -389,11 +389,24 @@ def reminders_due(event, **_):
             continue
         day = date.fromisoformat(c["day"]) if c.get("day") else None
         title = c["title"] if c["title"].startswith("⏰") else f"⏰ {c['title']}"
+        written, today = _written(c), date.today()   # its "today" / "tomorrow" were true then
         if day:                                     # "Tomorrow: …" said yesterday is "Today: …" now
             title = re.sub(r"^(⏰ )?(\S+ )(Today|Tomorrow|\w{3} \d\d/\d\d): ",
                            lambda m: f"⏰ {m[2]}{sch.label(day.isoformat())}: ", title)
-        _card_with_reminders(c["nid"], title, c["text"], [tuple(b) for b in c["buttons"]], c["priority"], day,
+        else:
+            title = reminders.redate(title, written, today)
+        buttons = [(label, reminders.redate_button(cmd, written, today) if label.startswith(("↪", "📋")) else cmd)
+                   for label, cmd in c["buttons"]]
+        _card_with_reminders(c["nid"], title, reminders.redate(c["text"], written, today), buttons, c["priority"], day,
                              c.get("which") or ("evening", "morning"))
+
+
+def _written(c: dict) -> date:
+    """The day a saved card's words were written (it's saved afresh each time it's shown)."""
+    try:
+        return date.fromisoformat(c.get("saved", "")[:10])
+    except ValueError:
+        return date.today()
 
 
 def _email_card(item: dict, school: dict | None = None) -> bool:
