@@ -1,5 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# Termux:Boot script: starts Claude Code with Remote Control after the phone starts, so
-# you can reach it from the Claude app or claude.ai/code without opening Termux.
-# Optional: `bin/setup --claude-at-boot` installs it; delete ~/.termux/boot/start-claude to stop.
-exec /data/data/com.termux/files/home/phone-automations/bin/claude-session start
+# Termux:Boot script: starts the selected assistant ([assistant] provider in private.toml)
+# after the phone starts. For Claude Code that's with Remote Control, so you can reach it
+# from the Claude app or claude.ai/code without opening Termux; Codex and Antigravity get
+# their own tmux session. Optional: `bin/setup --claude-at-boot` installs it; delete
+# ~/.termux/boot/start-claude to stop.
+exec /data/data/com.termux/files/home/phone-automations/bin/automations assistant start

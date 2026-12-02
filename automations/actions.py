@@ -1914,9 +1914,17 @@ def ensemble_card(event, claude_session: str = "claude", unknown_after: int = 3,
     alert = st["kind"] == "needs" and (state.get("kind") != "needs" or woke)   # after 💤, still needed: a nudge
     state.update(shown=True, kind=st["kind"], last=[st["title"], st["detail"]])
     situation = re.sub(r"[^\w\s,.:;()'/-]", "", f"{st['title']}: {st['detail'].splitlines()[0]}").strip()
-    buttons = [("🤖 Ask Claude", android.cmd_ask_claude(
-        f"/ensemble-ops {situation}. What's waiting, and what should I click?", claude_session)
-        + f"; {android.cmd_remove_notification('ensemble')}"),       # handled in chat now: the card goes
+    try:                                   # the selected assistant; all three have the ensemble-ops skill
+        provider = assistant.settings().provider
+    except assistant.AssistantError:
+        provider = "claude"
+    if provider == "claude":
+        label, ask = "🤖 Ask Claude", android.cmd_ask_claude(
+            f"/ensemble-ops {situation}. What's waiting, and what should I click?", claude_session)
+    else:
+        label, ask = f"🤖 Ask {assistant.NAMES[provider]}", android.cmd_ask_claude(
+            f"Use the ensemble-ops skill: {situation}. What's waiting, and what should I click?", "=" + provider)
+    buttons = [(label, ask + f"; {android.cmd_remove_notification('ensemble')}"),   # handled in chat now: the card goes
                (f"💤 {_duration(snooze_minutes)}",
                 f"{shlex.quote(str(paths.ROOT / 'bin' / 'automations'))} ensemble-snooze {int(snooze_minutes)}")]
     android.notify(st["title"], dg.LTR + st["detail"], notif_id="ensemble",

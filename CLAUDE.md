@@ -44,6 +44,10 @@ it, and say what changed in a line or two. Setting up from scratch is in
   `connector_provider = "claude"` to opt into existing Gmail and Calendar
   connectors alongside Codex or Antigravity.
 - `var/`: what it remembers (decisions, logs: `var/automations.log`).
+- `var/assistant-notes.md` (private): the owner's standing instructions, shared
+  by every assistant (Claude Code, Codex, Antigravity), since each keeps its own
+  memory. Read it at the start; when the owner gives a lasting instruction
+  that isn't a rule or setting, add it there (dated) as well as to your own memory.
 - After a reboot (Termux:Boot, `boot/`): the daemon starts, and
   `bin/automations adb-wait` posts a card until the owner turns Wireless
   debugging back on, then reconnects adb. "adb isn't connected" → ask them to
