@@ -36,11 +36,18 @@ class Routing(unittest.TestCase):
                 patch.object(assistant, "ask", return_value="a reply") as text, \
                 patch.object(claude, "_ask_once") as connector:
             self.assertEqual(claude.ask("fictional input", [], timeout=10), claude.Answer("a reply", [], ""))
-            text.assert_called_once_with(config, "fictional input", 10)
+            text.assert_called_once_with(config, "fictional input", assistant.AGY_MIN_TIMEOUT)   # at least that long
             with self.assertRaisesRegex(claude.ClaudeError, "no connectors of its own"):
                 claude.ask("fictional input", ["ToolSearch"])
             connector.assert_not_called()
             text.assert_called_once()
+
+    def test_antigravity_gets_more_time(self):
+        config = assistant.Settings("agy", "claude")
+        with patch.object(assistant, "settings", return_value=config), \
+                patch.object(assistant, "ask", return_value="ok") as text:
+            claude.ask("fictional", [], timeout=60)
+        self.assertEqual(text.call_args.args[2], assistant.AGY_MIN_TIMEOUT)
 
     def test_codex_uses_its_own_connectors_by_default(self):
         config = self.config('[assistant]\nprovider = "codex"')

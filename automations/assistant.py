@@ -18,6 +18,7 @@ DISTRO = "ubuntu"
 NAMES = {"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity"}
 CONNECTORS = ("claude", "codex")      # assistants with their own Gmail and Google Calendar connectors
 AGY_AGENT_NAME = "android-secretary-text"
+AGY_MIN_TIMEOUT = 240                   # seconds: Antigravity's answers vary a lot in time
 
 
 class AssistantError(RuntimeError):

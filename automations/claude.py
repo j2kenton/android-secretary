@@ -115,6 +115,8 @@ def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120
             raise ClaudeError(f"Codex never called the stand-in for {require_tool} (called {called})")
         return Answer(text, called, output)
     if provider != "claude":
+        if provider == "agy":                    # its run times vary a lot (a group round-up: 25s to 3 min)
+            timeout = max(timeout, assistant.AGY_MIN_TIMEOUT)
         try:
             return Answer(assistant.ask(config, prompt, timeout), [], "")
         except assistant.AssistantError as e:
