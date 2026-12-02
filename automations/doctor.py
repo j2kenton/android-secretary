@@ -125,6 +125,53 @@ def selected_assistant() -> tuple[bool, str]:
     return True, f"{name} installed. To verify sign-in, run bin/automations assistant-check"
 
 
+CODEX_RELEASES = "https://api.github.com/repos/openai/codex/releases/latest"
+
+
+def _version(provider: str) -> str:
+    """'0.173.0' from the CLI's --version in Ubuntu, or '' if it isn't there."""
+    import re
+    try:
+        out = subprocess.run([*assistant.UBUNTU, 'export PATH="$HOME/.local/bin:$PATH"; exec "$1" --version',
+                              "assistant", provider], capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    m = re.search(r"\d+\.\d+\.\d+", out)
+    return m[0] if m else ""
+
+
+def _latest_codex() -> str:
+    import json
+    import re
+    import urllib.request
+    try:
+        with urllib.request.urlopen(urllib.request.Request(
+                CODEX_RELEASES, headers={"Accept": "application/vnd.github+json"}), timeout=15) as r:
+            tag = json.load(r).get("tag_name", "")
+    except (OSError, ValueError):
+        return ""
+    m = re.search(r"\d+\.\d+\.\d+", tag)
+    return m[0] if m else ""
+
+
+def other_assistants() -> tuple[bool, str]:
+    """The assistants installed besides Claude Code, ready to switch to. Codex
+    doesn't update itself (a standalone build): say when a newer one is out.
+    Antigravity updates itself."""
+    have = []
+    codex = _version("codex")
+    if codex:
+        latest = _latest_codex()
+        newer = latest and tuple(map(int, latest.split("."))) > tuple(map(int, codex.split(".")))
+        have.append(f"Codex {codex}" + (f" (update: {latest} is out)" if newer else ""))
+    agy = _version("agy")
+    if agy:
+        have.append(f"Antigravity {agy}")
+    if not have:
+        return False, "none installed (README: Choose an assistant)"
+    return not any("update:" in h for h in have), ", ".join(have)
+
+
 def adb() -> tuple[bool, str]:
     if android.adb_output("echo ok", timeout=40) == "ok\n":
         return True, "adb reaches the phone"
@@ -172,6 +219,7 @@ CHECKS: list[tuple[str, bool, Check]] = [
     ("Your settings", True, private_settings),
     ("Rules", True, rules),
     ("Assistant", False, selected_assistant),
+    ("Other assistants", False, other_assistants),
     ("adb", False, adb),
     ("Open apps", False, overlay),
     ("After reboot", False, boot),
