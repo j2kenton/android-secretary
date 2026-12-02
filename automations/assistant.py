@@ -62,8 +62,9 @@ def parse_settings(data: dict) -> Settings:
         provider = "agy"
     if not isinstance(provider, str) or provider not in NAMES:
         raise AssistantError('[assistant] provider must be "claude", "codex", or "agy"')
-    # Gmail and Calendar go through the selected assistant's own connectors where it has them.
-    connectors = config.get("connector_provider", provider if provider in CONNECTORS else "off")
+    # Gmail and Calendar go through the selected assistant's own connectors where it has them;
+    # Antigravity has none and borrows Codex's (owner, 2026-12-02).
+    connectors = config.get("connector_provider", provider if provider in CONNECTORS else "codex")
     if connectors not in (*CONNECTORS, "off"):
         raise AssistantError('[assistant] connector_provider must be "claude", "codex" or "off"')
     model = config.get("model", "")

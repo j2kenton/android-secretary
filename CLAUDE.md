@@ -43,7 +43,7 @@ it, and say what changed in a line or two. Setting up from scratch is in
   Termux, `bin/automations assistant` opens the selected session. Gmail and
   Calendar rules use the selected assistant's own connectors (Claude's, or
   Codex's apps, restricted per run: `assistant.CODEX_TOOLS`); Antigravity has
-  none, so `connector_provider = "claude"` or `"codex"` lends it another's.
+  none and borrows Codex's (`connector_provider` can name `"claude"` instead).
 - `var/`: what it remembers (decisions, logs: `var/automations.log`).
 - `var/assistant-notes.md` (private): the owner's standing instructions, shared
   by every assistant (Claude Code, Codex, Antigravity), since each keeps its own

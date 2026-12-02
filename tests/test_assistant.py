@@ -26,8 +26,12 @@ class Routing(unittest.TestCase):
         self.assertEqual(config.route(False), "claude")
         self.assertEqual(config.route(True), "claude")
 
+    def test_antigravity_borrows_codexs_connectors(self):
+        self.assertEqual(self.config('[assistant]\nprovider = "agy"').route(True), "codex")
+        self.assertEqual(self.config('[assistant]\nprovider = "agy"\nconnector_provider = "claude"').route(True), "claude")
+
     def test_text_uses_the_selected_provider_and_connector_requires_opt_in(self):
-        config = self.config('[assistant]\nprovider = "agy"\nmodel = "test-model"')
+        config = self.config('[assistant]\nprovider = "agy"\nconnector_provider = "off"\nmodel = "test-model"')
         with patch.object(assistant, "settings", return_value=config), \
                 patch.object(assistant, "ask", return_value="a reply") as text, \
                 patch.object(claude, "_ask_once") as connector:
