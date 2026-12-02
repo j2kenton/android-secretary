@@ -1,0 +1,190 @@
+"""Provider routing and headless protocol checks with no device or account access."""
+
+import io
+import json
+import signal
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from automations import __main__ as cli, actions, android, assistant, calendar_copy, claude, doctor
+
+
+class Routing(unittest.TestCase):
+    def config(self, content):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "private.toml")
+            path.write_text(content, encoding="utf-8")
+            with patch.object(assistant.paths, "PRIVATE", path):
+                return assistant.settings()
+
+    def test_claude_is_default_for_both_kinds_of_request(self):
+        config = self.config("")
+        self.assertEqual(config.route(False), "claude")
+        self.assertEqual(config.route(True), "claude")
+
+    def test_text_uses_the_selected_provider_and_connector_requires_opt_in(self):
+        config = self.config('[assistant]\nprovider = "codex"\nmodel = "test-model"')
+        with patch.object(assistant, "settings", return_value=config), \
+                patch.object(assistant, "ask", return_value="a reply") as text, \
+                patch.object(claude, "_ask_once") as connector:
+            self.assertEqual(claude.ask("fictional input", [], timeout=10), claude.Answer("a reply", [], ""))
+            text.assert_called_once_with(config, "fictional input", 10)
+            with self.assertRaisesRegex(claude.ClaudeError, "needs a Claude connector"):
+                claude.ask("fictional input", ["ToolSearch"])
+            connector.assert_not_called()
+            text.assert_called_once()
+
+    def test_connector_opt_in_uses_the_existing_claude_runner(self):
+        config = self.config('[assistant]\nprovider = "agy"\nconnector_provider = "claude"')
+        answer = claude.Answer("a reply", ["connector"], "result")
+        with patch.object(assistant, "settings", return_value=config), \
+                patch.object(assistant, "ask") as text, \
+                patch.object(claude, "_ask_once", return_value=answer) as connector:
+            self.assertIs(claude.ask("fictional input", ["connector"], require_tool="connector"), answer)
+            connector.assert_called_once()
+            text.assert_not_called()
+
+    def test_invalid_assistant_configuration_fails_before_either_provider(self):
+        with self.assertRaises(assistant.AssistantError):
+            self.config('[assistant]\nprovider = "typo"')
+        with self.assertRaises(assistant.AssistantError):
+            self.config('[assistant\nprovider = "agy"')
+
+    def test_card_prefills_selected_session_without_submitting(self):
+        config = self.config('[assistant]\nprovider = "antigravity"')
+        with patch.object(assistant, "settings", return_value=config):
+            command = android.cmd_ask_assistant("fictional\r\ninput")
+        self.assertIn("send-keys -t =agy -l 'fictional input'", command)
+        self.assertNotIn("Enter", command)
+        self.assertNotRegex(command, r"[\r\n]")
+
+    def test_group_question_uses_the_selected_session(self):
+        config = assistant.Settings("codex", "off")
+        with patch.object(assistant, "settings", return_value=config), \
+                patch.object(actions.grp, "open_questions", return_value=[{"question": "Fictional question?"}]), \
+                patch.object(actions.grp, "questions_prompt", return_value="Fictional question?"), \
+                patch.object(actions, "_own_card") as card:
+            actions._questions_card()
+        self.assertEqual(card.call_args.args[3][0][0], "🤖 Ask Codex")
+        self.assertIn("send-keys -t =codex -l 'Fictional question?'", card.call_args.args[3][0][1])
+
+    def test_alternate_provider_error_is_not_retried(self):
+        config = self.config('[assistant]\nprovider = "codex"')
+        with patch.object(assistant, "settings", return_value=config), \
+                patch.object(assistant, "ask", side_effect=assistant.AssistantError("rate limit")) as ask:
+            with self.assertRaisesRegex(claude.ClaudeError, "rate limit"):
+                claude.ask("fictional input", [])
+        ask.assert_called_once()
+
+
+class Commands(unittest.TestCase):
+    def test_assistant_provider_and_fictional_check(self):
+        out = io.StringIO()
+        config = assistant.Settings("agy", "off")
+        with patch.object(assistant, "settings", return_value=config), redirect_stdout(out), \
+                patch.object(claude, "ask", return_value=claude.Answer("ANDROID_SECRETARY_OK", [], "")) as ask:
+            self.assertEqual(cli.main(["assistant-provider"]), 0)
+            self.assertEqual(cli.main(["assistant-check"]), 0)
+        self.assertEqual(out.getvalue().splitlines(), ["agy", "Antigravity answered the test prompt"])
+        ask.assert_called_once_with("Reply with exactly ANDROID_SECRETARY_OK", [], timeout=90,
+                                    attempts=1, connect_wait=0, config=config)
+
+    def test_invalid_settings_fail_both_doctor_and_validate(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "private.toml")
+            path.write_text('[assistant]\nprovider = "typo"\n', encoding="utf-8")
+            with patch.object(assistant.paths, "PRIVATE", path), \
+                    patch.object(doctor.paths, "ROOT", path.parent), redirect_stderr(err):
+                self.assertEqual(cli.main(["validate"]), 2)
+                self.assertFalse(doctor.private_settings()[0])
+                self.assertFalse(doctor.selected_assistant()[0])
+        self.assertIn("provider must be", err.getvalue())
+
+    def test_doctor_reports_connector_problem_with_alternate_provider(self):
+        with patch.object(assistant, "settings", return_value=assistant.Settings("codex", "claude")), \
+                patch.object(doctor, "_ok", return_value=True), \
+                patch.object(doctor, "claude", return_value=(False, "sign in to Claude")):
+            ok, message = doctor.selected_assistant()
+        self.assertFalse(ok)
+        self.assertIn("sign in to Claude", message)
+
+    def test_stale_calendar_approval_leaves_the_card_and_state_alone(self):
+        with patch.object(assistant, "settings", return_value=assistant.Settings("agy", "off")), \
+                patch.object(android, "toast") as toast, patch.object(android, "remove") as remove, \
+                patch.object(calendar_copy, "answer") as answer:
+            self.assertEqual(cli.main(["calcopy", "yes", "fictional-event"]), 1)
+        toast.assert_called_once()
+        remove.assert_not_called()
+        answer.assert_not_called()
+
+
+class Protocol(unittest.TestCase):
+    def test_notification_text_is_only_passed_on_stdin(self):
+        for provider in ("codex", "agy"):
+            with self.subTest(provider=provider):
+                argv, stdin = assistant.invocation(assistant.Settings(provider, "off"), "fictional input")
+                self.assertNotIn("fictional input", " ".join(argv))
+                self.assertIn("fictional input", stdin)
+
+    def test_codex_requires_completed_turn_and_refuses_tool_events(self):
+        answer = '{"type":"item.completed","item":{"type":"agent_message","text":"  a reply  "}}\n'
+        complete = '{"type":"turn.completed"}\n'
+        self.assertEqual(assistant.parse_reply("codex", answer + complete), "a reply")
+        warning = '{"type":"item.completed","item":{"type":"error","message":"warning"}}\n'
+        self.assertEqual(assistant.parse_reply("codex", warning + answer + complete), "a reply")
+        with self.assertRaises(assistant.AssistantError):
+            assistant.parse_reply("codex", answer)
+        with self.assertRaises(assistant.AssistantError):
+            assistant.parse_reply("codex", '{"type":"item.started","item":{"type":"command_execution"}}\n'
+                                  + answer + complete)
+
+    def test_antigravity_requires_success_and_refuses_tool_events(self):
+        result = {"event": "result", "result": {"status": "SUCCESS", "response": "a reply{}\na reply",
+                                                "structured_output": {"answer": "a reply"}}}
+        init = {"event": "init", "init": {"agent": assistant.AGY_AGENT_NAME, "permission_mode": "strict"}}
+        before = json.dumps(init) + "\n"
+        self.assertEqual(assistant.parse_reply("agy", before + json.dumps(result)), "a reply")
+        with self.assertRaisesRegex(assistant.AssistantError, "restricted assistant session"):
+            assistant.parse_reply("agy", json.dumps(result))
+        with self.assertRaises(assistant.AssistantError):
+            assistant.parse_reply("agy", before + '{"event":"step_update","step_update":{"step_type":"tool"}}\n'
+                                  + json.dumps(result))
+        missing_structured = {"event": "result", "result": {"status": "SUCCESS", "response": "plain text"}}
+        with self.assertRaisesRegex(assistant.AssistantError, "no completed answer"):
+            assistant.parse_reply("agy", before + json.dumps(missing_structured))
+        result["result"]["status"] = "ERROR"
+        with self.assertRaises(assistant.AssistantError):
+            assistant.parse_reply("agy", before + json.dumps(result))
+
+    def test_codex_disables_independent_tools_before_launch(self):
+        argv, _ = assistant.invocation(assistant.Settings("codex", "off"), "fictional input")
+        disabled = {argv[i + 1] for i, value in enumerate(argv) if value == "--disable"}
+        self.assertTrue({"shell_tool", "unified_exec", "view_image", "computer_use", "browser_use",
+                         "image_generation"} <= disabled)
+
+    def test_timeout_gives_workspace_cleanup_time_before_killing(self):
+        config = assistant.Settings("codex", "off")
+        timeout = subprocess.TimeoutExpired("codex", 1)
+        with patch.object(subprocess, "Popen") as popen, \
+                patch.object(assistant.os, "killpg", create=True) as killpg:
+            proc = popen.return_value
+            proc.pid = 42
+            proc.communicate.side_effect = [timeout, timeout, ("", "")]
+            with self.assertRaisesRegex(assistant.AssistantError, "no Codex answer"):
+                assistant.ask(config, "fictional input", timeout=1)
+        self.assertEqual([call.args for call in killpg.call_args_list],
+                         [(42, signal.SIGTERM), (42, signal.SIGKILL)])
+
+    def test_cli_failure_identifies_common_error_without_exposing_stderr(self):
+        config = assistant.Settings("agy", "off")
+        with patch.object(subprocess, "Popen") as popen:
+            proc = popen.return_value
+            proc.returncode = 1
+            proc.communicate.return_value = ("", "authentication required: fictional input")
+            with self.assertRaisesRegex(assistant.AssistantError, r"^Antigravity couldn't authenticate in Ubuntu; check its sign-in$"):
+                assistant.ask(config, "fictional input", timeout=5)

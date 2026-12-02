@@ -3,13 +3,13 @@
 A personal assistant for an Android phone's notifications, running on the phone
 itself in [Termux](https://termux.dev/). A small rules engine: **sources** notice
 something new (an SMS, a notification, the time of day), **rules** decide whether
-it matters, **actions** do something about it. Claude reads what needs judgement:
-it sorts notifications, pulls what a parent must act on out of silent school
-groups, spots urgent messages from family, and writes one morning summary.
+it matters, **actions** do something about it. Claude Code, Codex CLI, or
+Antigravity CLI can sort notifications, pull what a parent must act on out of
+silent school groups, spot urgent messages from family, and write summaries.
 
-You don't configure it by hand. Claude Code, on the phone, sets it up with you
-([SETUP.md](SETUP.md)), and after that you just tell it what you want changed,
-from the phone or from anywhere else (see [From anywhere](#from-anywhere)).
+Your assistant can set it up with you ([SETUP.md](SETUP.md)). After that you
+can ask it for changes from the phone. Claude Code also has the existing
+[Remote Control](#from-anywhere) setup.
 
 What it does, in short:
 
@@ -113,9 +113,12 @@ makes it useful, and it's also the risk. Before you install it:
   Another device still needs you to accept its key on the phone: never tap
   "Allow" on a debugging prompt you didn't expect, and turn Wireless debugging
   off on networks you don't trust.
-- **Your notifications go to Claude.** The text of the notifications it judges,
-  including other people's messages, is sent to Anthropic to be processed, under
-  your Claude account's terms and privacy settings.
+- **Your notifications go to the assistant you select.** The text it judges,
+  including other people's messages, is processed under that provider's terms
+  and your account's privacy settings. Gmail and Calendar rules use Anthropic
+  when Claude connectors are enabled.
+- **Antigravity can retain background chats.** Its CLI may keep those runs in
+  conversation history. Use `bin/automations assistant` for phone chat.
 - **Backups** are encrypted to your own key and pushed only to a private repo.
   Keep the secret key off the phone.
 
@@ -161,6 +164,35 @@ attaches to the Claude Code session in tmux, starting it first, with Remote
 Control on. `alias cc=~/android-secretary/bin/claude-session` in Termux's
 `~/.bashrc` makes that one word.
 
+### Choose an assistant
+
+Claude Code is the default. To use [Codex CLI](https://developers.openai.com/codex/cli)
+or [Antigravity CLI](https://antigravity.google/docs/cli-getting-started), install
+it and sign in inside the same Ubuntu that runs under Termux. In Termux, open
+your Android Secretary checkout and add this to the ignored `private.toml`:
+
+```toml
+[assistant]
+provider = "codex"  # use "agy" for Antigravity or "claude" for Claude Code
+```
+
+Run `bin/automations assistant-check` in Termux to send a fictional prompt and
+verify sign-in. Run `bin/automations assistant` to open the selected assistant.
+
+To switch later, change `provider` in `private.toml` or ask your current assistant
+to change it for you. Background judgments use the new provider on the next
+request, and the same `bin/automations assistant` command opens its session. Each
+assistant keeps its own chat history. Cards already in the notification shade keep
+their original session target. New cards that use this setting prefill the selected
+session so you can review the prompt before submitting it.
+
+Codex and Antigravity handle text judgments such as group summaries and
+notification triage. For existing Gmail and Calendar rules, add
+`connector_provider = "claude"` to the same section and keep Claude Code signed
+in with those connectors. Otherwise, leave those rules off. Ensemble's card
+still opens its Claude `/ensemble-ops` skill. The Remote Control and
+`--claude-at-boot` instructions here cover Claude Code.
+
 ### After a reboot
 
 Nothing to type. With [Termux:Boot](https://github.com/termux/termux-boot)
@@ -190,7 +222,7 @@ What it needs:
   access, SMS and contacts permission, and Termux allowed to display over other
   apps (so it can open apps from the background).
 - Python 3.11+ in Termux: the engine uses the standard library only.
-- For Claude's parts: Claude Code, logged in, in Ubuntu inside Termux (above).
+- Your chosen assistant CLI, signed in, in Ubuntu inside Termux (above).
 - For clearing other apps' notifications, the calendar and screenshots: adb
   over Wireless debugging, put on a fixed port with `adb tcpip 5555` (again
   after each reboot). SETUP.md, step 5, has the steps.
@@ -221,15 +253,15 @@ bin/automations stop
 ```
 
 The daemon runs natively in Termux (Python 3.11+, stdlib only), not in the
-proot distro, so it keeps going when a proot/Claude session ends. After a
+proot distro, so it keeps going when an assistant session ends. After a
 phone reboot it starts by itself if the Termux:Boot app is installed and was
 opened once (`bin/setup` installs its script); otherwise `bin/automations start`.
 All of these work from Ubuntu too, except starting it while Termux's tmux isn't
-running (it would run inside Ubuntu, unable to call Claude), which is refused.
+running (the daemon needs native Termux to launch the assistant), which is refused.
 
 **Something stopped?** `bin/restart-all` brings everything back: it restarts
-the daemon, starts Claude Code (with Remote Control) if it isn't running
-(`--claude` restarts it too), reconnects adb and runs `doctor`. Claude Code
+the daemon, starts the selected assistant if it isn't running, reconnects adb
+and runs `doctor`. `--claude` explicitly restarts Claude Code. Claude Code
 picks up the conversation you used last, in its own folder, unless it's still
 open in a running Claude Code (`CLAUDE_NEW=1` starts a new one instead); the
 same happens after a reboot. Run it in Termux

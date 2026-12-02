@@ -27,6 +27,7 @@ from pathlib import Path
 
 from .paths import VAR
 from . import android
+from . import assistant
 from . import calendars as cal
 from . import claude
 
@@ -153,17 +154,26 @@ def due(items: list[dict], now: datetime | None = None) -> list[dict]:
     return [i for i in items if tried.get(i["id"], "") < cut]
 
 
-def copy(items: list[dict], personal: str, family: str, ask=None) -> list[dict]:
+def copy(items: list[dict], personal: str, family: str, ask=None, *,
+         config: assistant.Settings | None = None) -> list[dict]:
     """Copy through Google Calendar. Returns [{id, result, title, start}]."""
     if not items:
         return []
+    options = {}
+    if ask is None:
+        try:
+            config = config if config is not None else assistant.settings()
+            config.route(True)
+        except assistant.AssistantError as e:
+            raise claude.ClaudeError(str(e)) from e
+        options["config"] = config
     st = _load()
     st["tried"] = {**st.get("tried", {}), **{i["id"]: datetime.now().isoformat(timespec="minutes") for i in items}}
     _save(st)
     events = "\n".join(f"{i['id']} | {i['title']} | {i['start']}" for i in items)
     ans = (ask or claude.ask)(PROMPT.format(personal=personal, family=family, events=events), TOOLS,
                               model="sonnet", timeout=300, connect_wait=10,
-                              require_tool="mcp__claude_ai_Google_Calendar__get_event")
+                              require_tool="mcp__claude_ai_Google_Calendar__get_event", **options)
     known = {i["id"]: i for i in items}
     out = []
     for line in ans.text.splitlines():

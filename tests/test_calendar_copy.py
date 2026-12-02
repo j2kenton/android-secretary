@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from automations import actions, calendar_copy as cc, claude
+from automations import actions, assistant, calendar_copy as cc, claude
 
 NOW = datetime(2026, 11, 19, 12, 0)
 
@@ -108,6 +108,19 @@ class CalendarCopyTests(unittest.TestCase):
              mock.patch.object(cc, "missing") as missing:
             actions.calendar_copy({}, calendars={"Personal": 6, "Family": 4}, copy_cfg={"personal": "a", "family": "b"})
         missing.assert_not_called()
+
+    def test_connectors_off_skips_calendar_access_and_does_not_record_an_attempt(self):
+        config = assistant.Settings("codex", "off")
+        with mock.patch.object(actions.urg, "quiet_now", return_value=False), \
+             mock.patch.object(assistant, "settings", return_value=config), \
+             mock.patch.object(cc, "missing") as missing, \
+             mock.patch.object(actions.android, "notify") as notify:
+            actions.calendar_copy({}, calendars={"Personal": 6, "Family": 4}, copy_cfg={"family": "test"})
+            with self.assertRaisesRegex(claude.ClaudeError, "needs a Claude connector"):
+                cc.copy([{"id": "fictional-event"}], "personal", "family")
+        missing.assert_not_called()
+        notify.assert_not_called()
+        self.assertFalse(cc.STATE.exists())
 
 
 if __name__ == "__main__":

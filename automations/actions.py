@@ -22,6 +22,7 @@ from . import owner
 from . import paths
 from .paths import VAR
 from . import android
+from . import assistant
 from . import claude
 from . import jobmail
 from . import digest as dg
@@ -546,6 +547,13 @@ def calendar_copy(event, calendars: dict | None = None, copy_cfg: dict | None = 
     cals, cfg = calendars or {}, copy_cfg or {}
     if urg.quiet_now() or not (cals.get("Personal") and cals.get("Family") and cfg.get("family")):
         return
+    try:
+        config = assistant.settings()
+    except assistant.AssistantError as e:
+        log.warning("calendar copy skipped: %s", e)
+        return FAILED
+    if config.connector_provider == "off":
+        return
     found = calcopy.missing(cals["Personal"], cals["Family"], cfg.get("skip", []), int(cfg.get("days", calcopy.DAYS)))
     if found is None:
         log.warning("calendar copy: couldn't read the calendars")
@@ -556,7 +564,7 @@ def calendar_copy(event, calendars: dict | None = None, copy_cfg: dict | None = 
     todo = calcopy.due([i for i in everything if i["id"] in approved and i["id"] not in never])
     if todo:
         try:
-            done = calcopy.copy(todo, cfg["personal"], cfg["family"])
+            done = calcopy.copy(todo, cfg["personal"], cfg["family"], config=config)
         except claude.ClaudeError as e:
             log.warning("calendar copy failed: %s", e)
             return FAILED
@@ -581,7 +589,7 @@ def _calrow(d: dict) -> str:
 def _calcopy_ask(items: list[dict]) -> None:
     """Up to three: a card each (✅ Copy / ✋ Don't copy). More (a batch of
     bookings): one card listing them, ✅ Copy all / ✋ None of these / 🤖 Choose
-    (Claude goes through them with the owner)."""
+    (the selected assistant goes through them with the owner)."""
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     if len(items) <= 3:
         for d in items:
@@ -589,7 +597,7 @@ def _calcopy_ask(items: list[dict]) -> None:
             why = f"\n{dg.LTR}{d['why']}" if d.get("why") else ""
             _own_card(nid, f"📅 Copy to Family? {d['title']}"[:60],
                       f"{_calrow(d)}{why}\n{dg.LTR}The copy has no reminders.",
-                      [("✅ Copy", f"{run} calcopy yes {shlex.quote(d['id'])}; {run} fire calendar-copy"),
+                      [("✅ Copy", f"{run} calcopy yes {shlex.quote(d['id'])} && {run} fire calendar-copy"),
                        ("✋ Don't copy", f"{run} calcopy no {shlex.quote(d['id'])}")], priority="default")
         return
     ids = shlex.quote(",".join(d["id"] for d in items))
@@ -599,9 +607,9 @@ def _calcopy_ask(items: list[dict]) -> None:
               "yes|no ID, then bin/automations fire calendar-copy): " + "; ".join(
                   f"{d['id']} = {_calrow(d)}" for d in items))
     _own_card("calcopy-batch", f"📅 Copy {len(items)} events to Family?", listing[:900] + f"\n{dg.LTR}Copies have no reminders.",
-              [("✅ Copy all", f"{run} calcopy yes {ids}; {run} fire calendar-copy"),
+              [("✅ Copy all", f"{run} calcopy yes {ids} && {run} fire calendar-copy"),
                ("✋ None", f"{run} calcopy no {ids}"),
-               ("🤖 Choose", android.cmd_ask_claude(prompt))], priority="default")
+               ("🤖 Choose", android.cmd_ask_assistant(prompt))], priority="default")
 
 
 def weekly_ideas(event, secretary_cfg: dict | None = None, model: str = "sonnet", **_):
@@ -618,7 +626,7 @@ def weekly_ideas(event, secretary_cfg: dict | None = None, model: str = "sonnet"
     for n, d in enumerate(picked, 1):
         seen = f"\n{dg.LTR}Came up {d['seen']} times this week" if d.get("seen", 0) > 1 else ""
         _own_card(d["id"], f"💡 Idea {n}/{len(picked)}: {d['title']}", d["idea"] + seen,
-                  [("✅ Build it", f"{run} idea yes {d['id']}; {android.cmd_ask_claude(ideas.build_prompt(d))}"),
+                  [("✅ Build it", f"{run} idea yes {d['id']}; {android.cmd_ask_assistant(ideas.build_prompt(d))}"),
                    ("✋ No thanks", f"{run} idea no {d['id']}")], priority="low")
 
 
@@ -1761,11 +1769,22 @@ def _questions_card() -> None:
     if not qs:
         android.remove("questions")                # all answered: the card goes
         return
-    _own_card("questions", f"❓ {len(qs)} question{'s' * (len(qs) != 1)} for you",
-              "\n".join(f"{dg.LTR}• {q['question']}" for q in qs[-5:]),
-              [("📋 Copy question, open Claude" if len(qs) == 1 else "📋 Copy questions, open Claude",
-                f"{android.cmd_copy(grp.questions_prompt(qs[-5:]))}; {android.cmd_open_app('com.anthropic.claude')}; "
-                f"{android.BIN}/termux-toast 'Copied: paste into the chat and answer'")], priority="default")
+    prompt = grp.questions_prompt(qs[-5:])
+    plural = "s" * (len(qs) != 1)
+    try:
+        provider = assistant.settings().provider
+    except assistant.AssistantError:
+        label, command = f"📋 Copy question{plural}", android.cmd_copy(prompt)
+    else:
+        if provider == "claude":
+            label = f"📋 Copy question{plural}, open Claude"
+            command = (f"{android.cmd_copy(prompt)}; {android.cmd_open_app('com.anthropic.claude')}; "
+                       f"{android.BIN}/termux-toast 'Copied: paste into the chat and answer'")
+        else:
+            label = f"🤖 Ask {assistant.NAMES[provider]}"
+            command = android.cmd_ask_claude(prompt, "=" + provider)
+    _own_card("questions", f"❓ {len(qs)} question{plural} for you",
+              "\n".join(f"{dg.LTR}• {q['question']}" for q in qs[-5:]), [(label, command)], priority="default")
 
 
 def _open_group_button(r: dict) -> tuple[str, str]:

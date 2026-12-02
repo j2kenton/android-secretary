@@ -467,12 +467,21 @@ def cmd_open_app(package: str) -> str:
 
 
 def cmd_ask_claude(prompt: str, session: str = "claude") -> str:
-    """Type `prompt` into the Claude Code session running in Termux's tmux
+    """Type `prompt` into the assistant running in Termux's tmux
     session `session` (not sent: the owner reads it and presses Enter), then
     bring Termux up. If that session isn't running, Termux just opens."""
     sock = f"$(ls -d {PREFIX}/var/run/tmux-*/default 2>/dev/null | head -n 1)"
+    prompt = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", prompt)  # paste one line without terminal control keys
     return (f"{BIN}/tmux -S {sock} send-keys -t {shlex.quote(session)} -l {shlex.quote(prompt)} 2>/dev/null; "
             f"{BIN}/am start --user 0 -n com.termux/.app.TermuxActivity")
+
+
+def cmd_ask_assistant(prompt: str) -> str:
+    from . import assistant
+    try:
+        return cmd_ask_claude(prompt, "=" + assistant.settings().provider)
+    except assistant.AssistantError:
+        return f"{BIN}/termux-toast 'Fix the assistant settings in private.toml'"
 
 
 def cmd_open_url(url: str) -> str:

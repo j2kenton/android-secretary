@@ -20,7 +20,7 @@ from dataclasses import replace
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import paths
+from . import assistant, paths
 from .paths import VAR
 from . import android
 from .engine import Engine
@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("run")
     sub.add_parser("validate")
     sub.add_parser("doctor", help="is everything in place? read-only checks, each with what to do")
+    sub.add_parser("assistant-provider", help="print the configured assistant CLI name")
+    sub.add_parser("assistant-check", help="send a fictional text prompt to check the selected assistant")
     r = sub.add_parser("replay")
     r.add_argument("--limit", type=int, default=200)
     g = sub.add_parser("groups")
@@ -97,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
 
     setup_logging(to_file=a.cmd == "run")
     if a.cmd == "run" and under_proot():
-        msg = ("The daemon was started inside Ubuntu (proot), where it can't call Claude and stops with "
+        msg = ("The daemon was started inside Ubuntu (proot), where it can't launch the assistant and stops with "
                "that session. Start it in Termux itself: bin/automations start")
         logging.getLogger("automations").error(msg)
         from . import android
@@ -106,6 +108,22 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "doctor":                      # works before anything is set up
         from . import doctor
         return 1 if doctor.run() else 0
+    if a.cmd in ("assistant-provider", "assistant-check"):
+        from . import claude
+        try:
+            config = assistant.settings()
+            if a.cmd == "assistant-provider":
+                print(config.provider)
+                return 0
+            result = claude.ask("Reply with exactly ANDROID_SECRETARY_OK", [], timeout=90,
+                                attempts=1, connect_wait=0, config=config)
+            if result.text != "ANDROID_SECRETARY_OK":
+                raise assistant.AssistantError("the test prompt got an unexpected answer")
+        except (assistant.AssistantError, claude.ClaudeError, OSError) as e:
+            print(f"assistant check failed: {e}", file=sys.stderr)
+            return 1
+        print(f"{assistant.NAMES[config.provider]} answered the test prompt")
+        return 0
     if a.cmd == "adb":                         # after a reboot: no config needed
         from . import adbwait
         return adbwait.run(a.wait)
@@ -113,9 +131,15 @@ def main(argv: list[str] | None = None) -> int:
         from . import summaries
         summaries.mark_seen(a.name, [i for i in a.ids.split(",") if i])
         return 0
-    if a.cmd == "calcopy":                     # from a tap: no config needed
+    if a.cmd == "calcopy":                     # from a tap: approvals require a connector
         from . import android, calendar_copy
         import hashlib
+        if a.answer == "yes":
+            try:
+                assistant.settings().route(True)
+            except assistant.AssistantError:
+                android.toast("Calendar copy requires Claude connectors. Check the assistant settings in private.toml.")
+                return 1
         ids = [i for i in a.event_id.split(",") if i]          # several: the batch card
         for i in ids:
             calendar_copy.answer(i, a.answer == "yes")
@@ -157,8 +181,10 @@ def main(argv: list[str] | None = None) -> int:
         if not paths.RULES.exists():
             raise SystemExit(f"No {paths.RULES.name}: copy rules.example.toml to rules.toml and make it yours "
                              "(and private.example.toml to private.toml).")
+        if a.cmd in ("validate", "run"):
+            assistant.settings()
         settings, rules = load(paths.RULES, ROOT / "private.toml")
-    except (ConfigError, OSError, ValueError) as e:
+    except (assistant.AssistantError, ConfigError, OSError, ValueError) as e:
         print(f"config error: {e}", file=sys.stderr)
         return 2
 

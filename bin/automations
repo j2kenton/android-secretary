@@ -7,6 +7,8 @@
 #   bin/automations adb                 # after a reboot: reconnect adb (once Wireless debugging is on)
 #   bin/automations adb-wait [MINUTES]  # the same in the background, with a card saying what to turn on
 #   bin/automations termux COMMAND...   # run COMMAND natively in Termux (from Ubuntu too) and wait for it
+#   bin/automations assistant [attach|start|status]  # open the selected assistant in Termux
+#   bin/automations assistant-check    # test the selected assistant with fictional text
 set -euo pipefail
 
 PREFIX=/data/data/com.termux/files/usr
@@ -49,18 +51,52 @@ termux_run() {
 }
 py() { (cd "$ROOT" && PREFIX=$PREFIX PATH="$PREFIX/bin:$PATH" "$PY" -m automations "$@"); }
 
-# From Ubuntu, a tmux server must already be running in Termux: one started from here
-# would run inside Ubuntu's proot, where the daemon can't call Claude (proot-distro
-# refuses to nest), and it would die when this Ubuntu session ends (2026-11-26).
+# From Ubuntu, use only a tmux server already running in native Termux.
 termux_server() {
   in_proot || return 0
-  tm list-sessions >/dev/null 2>&1 && return 0
-  echo "Termux's tmux isn't running, so the daemon can't be started from Ubuntu: it would" >&2
-  echo "run inside Ubuntu, unable to call Claude, and stop with this session. In Termux itself" >&2
-  echo "(swipe in from the left, New session), run: $ROOT/bin/automations start" >&2
+  [ -n "$(sock)" ] && tm list-sessions >/dev/null 2>&1 && return 0
+  echo "Termux's tmux isn't running. Open a new Termux session and run: $ROOT/bin/automations ${*:-start}" >&2
   return 1
 }
 CMD="cd '$ROOT' && $PREFIX/bin/termux-wake-lock; exec env PREFIX=$PREFIX PATH=$PREFIX/bin:\$PATH $PY -m automations run"
+
+assistant_session() {
+  local mode=${1:-attach} provider
+  case "$mode" in attach|start|status) ;; *) echo "usage: $0 assistant [attach|start|status]" >&2; return 2 ;; esac
+  if in_proot; then
+    case "$mode" in
+      attach) echo "To open the assistant, run $ROOT/bin/automations assistant in Termux." >&2; return 1 ;;
+      start) termux_server assistant start || return 1
+             termux_run "$ROOT/bin/automations" assistant start; return ;;
+      status) if [ -z "$(sock)" ]; then echo "not running"; return; fi ;;
+    esac
+  fi
+  provider=$(py assistant-provider) || return
+  if [ "$provider" = claude ]; then exec "$ROOT/bin/claude-session" "$mode"; fi
+  if [ "$mode" = status ]; then
+    if tm has-session -t "=$provider" 2>/dev/null; then echo "running (tmux session $provider)"; else echo "not running"; fi
+    return
+  fi
+  if ! tm has-session -t "=$provider" 2>/dev/null; then
+    if ! tm new-session -d -s "$provider" "$PREFIX/bin/bash" -c '
+      export PATH="$1/bin:$PATH"
+      termux-wake-lock
+      exec "$1/bin/proot-distro" login ubuntu -- bash -lc '\''
+        export PATH="$HOME/.local/bin:$PATH"
+        cd "$1" && exec "$2"
+      '\'' assistant "$2" "$3"
+    ' assistant "$PREFIX" "$ROOT" "$provider"; then return 1; fi
+    sleep 2
+    if ! tm has-session -t "=$provider" 2>/dev/null; then
+      echo "$provider did not start. Check its install and sign-in in Ubuntu." >&2
+      return 1
+    fi
+  fi
+  if [ "$mode" = start ]; then echo "running (tmux session $provider)"
+  elif [ -n "${TMUX:-}" ]; then tm switch-client -t "=$provider"
+  else tm attach-session -t "=$provider"
+  fi
+}
 
 case "${1:-status}" in
   start)
@@ -85,12 +121,14 @@ case "${1:-status}" in
     ;;
   logs)     tail -n "${2:-40}" "$ROOT/var/automations.log" ;;
   doctor)   if in_proot; then termux_run "$ROOT/bin/automations" doctor; else py doctor; fi ;;
+  assistant) shift; assistant_session "$@" ;;
+  assistant-check) if in_proot; then termux_run "$ROOT/bin/automations" assistant-check; else py assistant-check; fi ;;
   termux)   shift; termux_run "$@" ;;
   adb)      shift; if in_proot; then termux_run "$ROOT/bin/automations" adb "$@"; else py adb "$@"; fi ;;
   adb-wait) # after a reboot (boot/start-automations): wait for Wireless debugging, then reconnect
     if tm has-session -t adb-wait 2>/dev/null; then echo "already waiting"; exit 0; fi
     tm new-session -d -s adb-wait "exec '$ROOT/bin/automations' adb --wait ${2:-240}"
     echo "waiting for Wireless debugging in the background (tmux session adb-wait)" ;;
-  validate|replay|fire|groups|assign|resolve|seen|remind|sms|idea|calcopy|ensemble-snooze|claude-last) shift_cmd=$1; shift; py "$shift_cmd" "$@" ;;
-  *) echo "usage: $0 start|stop|restart|status|logs|doctor|adb|adb-wait [MINUTES]|termux COMMAND...|validate|replay|fire RULE|groups|assign GROUP PROFILE|resolve N|seen|remind NID WHEN|sms NUMBER TEXT|idea yes|no NID|calcopy yes|no ID|ensemble-snooze [MINUTES]|claude-last"; exit 2 ;;
+  validate|replay|fire|groups|assign|resolve|seen|remind|sms|idea|calcopy|ensemble-snooze|claude-last|assistant-provider) shift_cmd=$1; shift; py "$shift_cmd" "$@" ;;
+  *) echo "usage: $0 start|stop|restart|status|logs|doctor|assistant [attach|start|status]|assistant-check|adb|adb-wait [MINUTES]|termux COMMAND...|validate|replay|fire RULE|groups|assign GROUP PROFILE|resolve N|seen|remind NID WHEN|sms NUMBER TEXT|idea yes|no NID|calcopy yes|no ID|ensemble-snooze [MINUTES]|claude-last"; exit 2 ;;
 esac

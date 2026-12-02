@@ -1,8 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Bring everything back up, after a crash or when something seems stuck:
 #   - the automations daemon (restarted in place, or started),
-#   - Claude Code with Remote Control, resuming the conversation used last (started if it
-#     isn't running; --claude restarts it too, and it resumes the same conversation),
+#   - the selected assistant (started if it isn't running; --claude restarts Claude Code),
 #   - adb (reconnected, if Wireless debugging is on),
 # then `bin/automations doctor`.
 #
@@ -18,11 +17,15 @@ echo "== Automations"
 "$ROOT/bin/automations" restart
 
 echo
-echo "== Claude Code"
-if [ "${1:-}" = "--claude" ] && "$ROOT/bin/claude-session" status | grep -q '^running'; then
-  /data/data/com.termux/files/usr/bin/tmux kill-session -t "${CLAUDE_SESSION:-claude}" && echo "stopped"
+echo "== Assistant"
+if [ "${1:-}" = "--claude" ]; then
+  if "$ROOT/bin/claude-session" status | grep -q '^running'; then
+    /data/data/com.termux/files/usr/bin/tmux kill-session -t "${CLAUDE_SESSION:-claude}" && echo "stopped"
+  fi
+  "$ROOT/bin/claude-session" start
+else
+  "$ROOT/bin/automations" assistant start
 fi
-"$ROOT/bin/claude-session" start
 
 echo
 echo "== adb"

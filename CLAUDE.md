@@ -38,6 +38,11 @@ it, and say what changed in a line or two. Setting up from scratch is in
   actions: `ACTIONS` in `automations/actions.py`.
 - `private.toml`: people, groups, decisions, settings
   (`private.example.toml` documents every table).
+- `[assistant] provider` in `private.toml` chooses `claude`, `codex`, or `agy`.
+  `bin/automations assistant-check` verifies it with fictional text. In native
+  Termux, `bin/automations assistant` opens the selected session. Use
+  `connector_provider = "claude"` to opt into existing Gmail and Calendar
+  connectors alongside Codex or Antigravity.
 - `var/`: what it remembers (decisions, logs: `var/automations.log`).
 - After a reboot (Termux:Boot, `boot/`): the daemon starts, and
   `bin/automations adb-wait` posts a card until the owner turns Wireless
@@ -73,6 +78,9 @@ Common requests:
   /tmp/screen.png` (in Ubuntu), then look at it, and send it to them if they're
   on another device. Take one only when they ask: it shows whatever is on screen.
 - **"Is it working?"**: `bin/automations doctor` and `bin/automations status`.
+- **"Switch assistants"**: update `[assistant] provider` and run
+  `bin/automations assistant-check`. The next background request uses the new
+  setting. Open its interactive session from Termux.
 - **"Restart everything"**: `bin/restart-all` (or `up` in Termux). From Ubuntu it
   needs Termux's tmux running; if it isn't, ask the owner to run `up` in a new
   Termux session. Never start the daemon or a tmux server from Ubuntu otherwise.

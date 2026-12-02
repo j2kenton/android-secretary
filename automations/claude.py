@@ -1,4 +1,4 @@
-"""Ask Claude Code (installed in the proot Ubuntu) a one-off question, headless.
+"""Ask the configured assistant a one-off question, headless.
 
 The daemon runs natively in Termux, so this goes through `proot-distro login`.
 Only the tools named in `tools` are available (the run is non-interactive and
@@ -20,11 +20,12 @@ import signal
 import subprocess
 import time
 from dataclasses import dataclass
+from . import assistant
 from .paths import VAR
 
 CLAUDE = "/root/.local/bin/claude"
-DISTRO = "ubuntu"
-PROOT_DISTRO = os.environ.get("PREFIX", "/data/data/com.termux/files/usr") + "/bin/proot-distro"
+DISTRO = assistant.DISTRO
+PROOT_DISTRO = assistant.PROOT_DISTRO
 
 
 class ClaudeError(RuntimeError):
@@ -94,11 +95,22 @@ class Answer:
 
 
 def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120,
-        attempts: int = 3, require_tool: str | None = None, connect_wait: float = 10) -> Answer:
-    """Run the prompt, retrying a try that hangs (startup sometimes stalls in
+        attempts: int = 3, require_tool: str | None = None, connect_wait: float = 10,
+        *, config: assistant.Settings | None = None) -> Answer:
+    """Run the prompt. For Claude, retry a try that hangs (startup sometimes stalls in
     plugin sync), answers with a tool call written out as text, or never ran
     `require_tool` (a model that couldn't reach a connector may otherwise
     answer from imagination). A good run takes about 20-40s."""
+    try:
+        config = config if config is not None else assistant.settings()
+        provider = config.route(bool(tools or require_tool))
+    except assistant.AssistantError as e:
+        raise ClaudeError(str(e)) from e
+    if provider != "claude":
+        try:
+            return Answer(assistant.ask(config, prompt, timeout), [], "")
+        except assistant.AssistantError as e:
+            raise ClaudeError(str(e)) from e
     st = _block_state()
     if st.get("until", 0) > time.time():
         raise Blocked(f"API refusing us since {time.strftime('%H:%M', time.localtime(st['since']))}; "

@@ -1,13 +1,13 @@
 # Setting up android-secretary
 
-This file is written for **Claude Code** to follow, with you. Once Claude Code runs
-on your phone (see [the README](README.md#claude-code-on-the-phone)), paste this
-into it:
+This file is written for **Claude Code, Codex CLI, or Antigravity CLI** to follow
+with you. Once your assistant runs on your phone (see [Choosing an assistant](README.md#choose-an-assistant)),
+paste this into it:
 
 > Set up android-secretary on this phone for me, following
 > https://github.com/j2kenton/android-secretary/blob/main/SETUP.md
 
-Claude does the typing: it installs what's needed, checks every step, and asks
+Your assistant does the typing: it installs what's needed, checks every step, and asks
 you about yourself to fill in your settings. You do what only you can do on the
 phone: tap through Android's permission screens and answer its questions. It
 takes about half an hour, most of it the questions. You can stop at any point
@@ -17,7 +17,7 @@ You can also follow it yourself: each step says what to run.
 
 ---
 
-## For Claude: how to run this setup
+## For the assistant: how to run this setup
 
 The person may not be technical. Speak plainly, one step at a time, and say why
 each step matters before asking them to do something. Keep each message short:
@@ -46,7 +46,7 @@ can see where they are.
 Before installing anything, tell them in a few short lines what they're
 agreeing to, from the README's [Safety](README.md#safety) section: it reads
 their messages, contacts and notifications; the text of what it judges is sent
-to Claude; with Remote Control on, their Claude account becomes a key to the
+to the provider they select; with Claude Remote Control on, their Claude account becomes a key to the
 phone, so it needs two-step verification; and it comes with no warranty
 ([Disclaimer](README.md#disclaimer)). Ask if they want to go ahead, and stop if
 they don't.
@@ -64,7 +64,7 @@ Run `uname -r` and `echo $PREFIX`.
 - `$PREFIX` is `/data/data/com.termux/files/usr` and no `PRoot`: you're in
   Termux itself. Everything runs directly.
 - Anything else (a computer, the cloud): stop. This must run on the phone.
-  Tell them to start Claude Code on the phone first (README).
+  Tell them to start their assistant on the phone first (README).
 
 ### Step 2. Get the code and run the setup script
 
@@ -114,13 +114,21 @@ every table, with comments) and `rules.toml`. Ask **a few questions at a
 time**, explain what each answer is used for, and offer to skip anything.
 Write only what they tell you; don't guess names or numbers.
 
+Set `[assistant] provider` in `private.toml` to the CLI they want for background
+judgments and phone sessions (`"claude"`, `"codex"`, or `"agy"`). Confirm it is
+signed in inside Ubuntu by running `bin/automations assistant-check` before
+starting the daemon. It sends only a fictional test prompt.
+
 1. **What they want.** Show the list of features from the README ("What it
    does") and ask which they want. For rules they don't want, set
    `enabled = false` in `rules.toml` (or delete them). Some are for one kind of
    user only (the `ensemble-*` rules are for the Ensemble VS Code extension;
    school rules are for parents): ask before keeping those.
-2. **About them**, for Claude's prompts: `[owner] about`, one line (where they
-   live roughly, languages, family, work). Tell them it's sent to Claude with
+   If they use Codex or Antigravity without Claude connectors, turn off
+   `calendar-copy`, leave `email` and `newsletters` off in the summaries, and
+   leave the Gmail mailing lists off. The optional connector setup is in step 5.
+2. **About them**, for the assistant's prompts: `[owner] about`, one line (where they
+   live roughly, languages, family, work). Tell them it's sent to the selected assistant with
    the notifications it judges, so keep it general.
 3. **Where they are, roughly**, for the weather and quiet times: a town, turned
    into `[location]` lat/lon rounded to two decimals, and the same numbers in
@@ -168,6 +176,10 @@ Offer each, say what it adds, and skip any they don't want.
   email. It needs the Gmail connector turned on in their claude.ai settings;
   then `email = true` in the `morning-summary` rule's action, in `rules.toml`.
   It can only search and read.
+- **Gmail and Calendar connectors with Codex or Antigravity**: if they want
+  these integrations, keep Claude Code signed in inside Ubuntu and add
+  `connector_provider = "claude"` under `[assistant]` in `private.toml`.
+  Enable only the connector rules they want.
 - **Backups** of their settings and decisions, encrypted, to a **private**
   GitHub repo they create. They make an [age](https://age-encryption.org) key
   themselves (`age-keygen -o key.txt`), keep `key.txt` in their password
@@ -192,11 +204,13 @@ that nothing is ever sent or deleted for them.
 ### Step 7. Using it from now on
 
 Tell them they don't need to type commands or edit files from now on. They can
-ask Claude Code for any change in plain words ("stop showing me the Galaxy
+ask their assistant for any change in plain words ("stop showing me the Galaxy
 Store's update notices", "make messages from my sister loud too", "what did the
-school group say this week?"), and Claude follows `CLAUDE.md` in this folder.
+school group say this week?"). The assistant follows the project instructions in this folder.
+From Termux, `bin/automations assistant` opens the selected CLI. To switch,
+change `[assistant] provider` in `private.toml` and run the same command.
 
-Offer **Remote Control**, so they can do that from anywhere, from the Claude
+With Claude Code, offer **Remote Control**, so they can do that from anywhere, from the Claude
 app on this phone or another device, or from claude.ai/code on a computer.
 First make sure they understand that anyone who gets into their Claude account
 could then use the phone through it, and ask them to turn on two-step

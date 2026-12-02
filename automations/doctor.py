@@ -18,7 +18,7 @@ import sys
 import tomllib
 from typing import Callable
 
-from . import android, paths
+from . import android, assistant, paths
 
 PREFIX = android.PREFIX
 HOME = os.environ.get("HOME", "/data/data/com.termux/files/home")
@@ -75,8 +75,11 @@ def private_settings() -> tuple[bool, str]:
         return False, "no private.toml: run bin/setup, then fill it in (SETUP.md)"
     try:
         data = tomllib.loads(p.read_text(encoding="utf-8"))
+        assistant.parse_settings(data)
     except tomllib.TOMLDecodeError as e:
         return False, f"private.toml doesn't parse: {e}"
+    except assistant.AssistantError as e:
+        return False, str(e)
     if example.exists() and p.read_bytes() == example.read_bytes():
         return False, "private.toml is still the example: make it yours (SETUP.md, step 4)"
     return True, f"private.toml ({len(data)} tables)"
@@ -102,6 +105,24 @@ def claude() -> tuple[bool, str]:
     if not _ok([PROOT_DISTRO, "login", DISTRO, "--", "test", "-s", "/root/.claude/.credentials.json"], timeout=60):
         return False, "Claude Code isn't logged in: run claude in Ubuntu and /login"
     return True, "Claude Code installed and logged in"
+
+
+def selected_assistant() -> tuple[bool, str]:
+    try:
+        config = assistant.settings()
+    except assistant.AssistantError as e:
+        return False, str(e)
+    if config.provider == "claude":
+        return claude()
+    name = assistant.NAMES[config.provider]
+    if not _ok([*assistant.UBUNTU, 'export PATH="$HOME/.local/bin:$PATH"; exec "$1" --version',
+                "assistant", config.provider], timeout=60):
+        return False, f"{name} CLI did not start in Ubuntu (README: Choose an assistant)"
+    if config.connector_provider == "claude":
+        ok, detail = claude()
+        if not ok:
+            return False, f"{name} installed, but Claude connectors need attention: {detail}"
+    return True, f"{name} installed. To verify sign-in, run bin/automations assistant-check"
 
 
 def adb() -> tuple[bool, str]:
@@ -150,7 +171,7 @@ CHECKS: list[tuple[str, bool, Check]] = [
     ("Contacts", True, contacts),
     ("Your settings", True, private_settings),
     ("Rules", True, rules),
-    ("Claude", False, claude),
+    ("Assistant", False, selected_assistant),
     ("adb", False, adb),
     ("Open apps", False, overlay),
     ("After reboot", False, boot),
