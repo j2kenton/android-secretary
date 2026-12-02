@@ -5,7 +5,8 @@
 # Optional. Choose the background judgment provider and the interactive CLI.
 # [assistant]
 # provider = "claude"         # "claude", "codex", or "agy" (Antigravity)
-# connector_provider = "claude"  # opt in for existing Gmail/Calendar rules with Codex or agy; otherwise off
+# connector_provider = "codex"   # who runs the Gmail/Calendar rules: by default the selected assistant's own
+#                                connectors (claude or codex); Antigravity has none, so set "claude"/"codex" or "off"
 # model = ""                 # optional model ID for Codex or agy; leave blank for its default
 
 # Phone numbers, by alias: `from = ["@child"]` in a rule.

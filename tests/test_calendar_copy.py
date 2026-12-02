@@ -116,7 +116,7 @@ class CalendarCopyTests(unittest.TestCase):
              mock.patch.object(cc, "missing") as missing, \
              mock.patch.object(actions.android, "notify") as notify:
             actions.calendar_copy({}, calendars={"Personal": 6, "Family": 4}, copy_cfg={"family": "test"})
-            with self.assertRaisesRegex(claude.ClaudeError, "needs a Claude connector"):
+            with self.assertRaisesRegex(claude.ClaudeError, "needs Gmail or Google Calendar, and connectors are off"):
                 cc.copy([{"id": "fictional-event"}], "personal", "family")
         missing.assert_not_called()
         notify.assert_not_called()

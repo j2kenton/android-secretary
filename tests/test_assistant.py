@@ -27,16 +27,65 @@ class Routing(unittest.TestCase):
         self.assertEqual(config.route(True), "claude")
 
     def test_text_uses_the_selected_provider_and_connector_requires_opt_in(self):
-        config = self.config('[assistant]\nprovider = "codex"\nmodel = "test-model"')
+        config = self.config('[assistant]\nprovider = "agy"\nmodel = "test-model"')
         with patch.object(assistant, "settings", return_value=config), \
                 patch.object(assistant, "ask", return_value="a reply") as text, \
                 patch.object(claude, "_ask_once") as connector:
             self.assertEqual(claude.ask("fictional input", [], timeout=10), claude.Answer("a reply", [], ""))
             text.assert_called_once_with(config, "fictional input", 10)
-            with self.assertRaisesRegex(claude.ClaudeError, "needs a Claude connector"):
+            with self.assertRaisesRegex(claude.ClaudeError, "no connectors of its own"):
                 claude.ask("fictional input", ["ToolSearch"])
             connector.assert_not_called()
             text.assert_called_once()
+
+    def test_codex_uses_its_own_connectors_by_default(self):
+        config = self.config('[assistant]\nprovider = "codex"')
+        self.assertEqual(config.route(True), "codex")
+        tools = ["ToolSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread"]
+        with patch.object(assistant, "settings", return_value=config), \
+                patch.object(assistant, "ask_tools", return_value=(
+                    "t1 | A: b", ["mcp__claude_ai_Gmail__search_threads"], '{"thread_id": "t1"}')) as run, \
+                patch.object(claude, "_ask_once") as claude_run:
+            ans = claude.ask("fictional", tools, require_tool="mcp__claude_ai_Gmail__search_threads", timeout=9)
+            run.assert_called_once_with(config, "fictional", tools, 9)
+            claude_run.assert_not_called()
+        self.assertEqual(ans.tool_output, '{"thread_id": "t1"}')
+        with patch.object(assistant, "settings", return_value=config), \
+                patch.object(assistant, "ask_tools", return_value=("made up", [], "")):
+            with self.assertRaisesRegex(claude.ClaudeError, "never called"):
+                claude.ask("fictional", tools, require_tool="mcp__claude_ai_Gmail__search_threads")
+
+    def test_codex_connector_run_switches_on_only_the_stand_ins(self):
+        argv, prompt = assistant.codex_tool_invocation(
+            assistant.Settings("codex", "codex"), "fictional",
+            ["ToolSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__unlabel_thread"])
+        line = " ".join(argv)
+        gmail = assistant.CODEX_APPS["gmail"]
+        self.assertIn("apps._default.enabled=false", line)
+        self.assertIn(f"apps.{gmail}.default_tools_enabled=false", line)
+        enabled = sorted(a.split(".tools.")[1].split(".")[0] for a in argv if a.endswith(".enabled=true") and ".tools." in a)
+        self.assertEqual(enabled, ["batch_modify_email", "read_email_thread", "search_emails"])
+        self.assertNotIn("send", line)
+        self.assertNotIn(assistant.CODEX_APPS["google_calendar"], line)
+        self.assertNotIn("--disable apps", line)
+        self.assertIn("--disable shell_tool", line)
+        self.assertIn("a \"thread id\" below always means `thread_id`", prompt)
+        _argv, prompt = assistant.codex_tool_invocation(assistant.Settings("codex", "codex"),
+                                                        "Search 'label:\"@FE\" newer_than:2d' and 'label:\"My List\"'",
+                                                        ["mcp__claude_ai_Gmail__search_threads"])
+        self.assertIn("'label:@fe newer_than:2d' and 'label:my-list'", prompt)
+
+    def test_codex_connector_run_refuses_any_other_tool(self):
+        allowed = assistant.codex_tools(["mcp__claude_ai_Gmail__search_threads"])
+        call = lambda tool: json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "tool": tool,
+                                                                         "result": {"emails": [{"thread_id": "abc"}]}}})
+        done = [json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "abc | A: b"}}),
+                json.dumps({"type": "turn.completed"})]
+        text, called, output = assistant.parse_codex_tools("\n".join([call("gmail.search_emails"), *done]), allowed)
+        self.assertEqual((text, called), ("abc | A: b", ["mcp__claude_ai_Gmail__search_threads"]))
+        self.assertIn('"thread_id": "abc"', output)
+        with self.assertRaisesRegex(assistant.AssistantError, "outside this rule's list"):
+            assistant.parse_codex_tools("\n".join([call("gmail.send_email"), *done]), allowed)
 
     def test_connector_opt_in_uses_the_existing_claude_runner(self):
         config = self.config('[assistant]\nprovider = "agy"\nconnector_provider = "claude"')

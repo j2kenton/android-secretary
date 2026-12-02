@@ -62,8 +62,8 @@ def _save(st: dict) -> None:
 
 
 def threads_in(tool_output: str) -> set[str]:
-    """The thread ids Gmail's search returned."""
-    return set(re.findall(r'"threadId"\s*:\s*"([0-9a-f]{12,})"', tool_output)) | \
+    """The thread ids Gmail's search returned (Claude's "threadId", Codex's "thread_id")."""
+    return set(re.findall(r'"(?:threadId|thread_id)"\s*:\s*"([0-9a-f]{12,})"', tool_output)) | \
         set(re.findall(r'"id"\s*:\s*"([0-9a-f]{12,})"\s*,\s*"messageCount"', tool_output))
 
 

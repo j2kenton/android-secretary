@@ -115,8 +115,8 @@ makes it useful, and it's also the risk. Before you install it:
   off on networks you don't trust.
 - **Your notifications go to the assistant you select.** The text it judges,
   including other people's messages, is processed under that provider's terms
-  and your account's privacy settings. Gmail and Calendar rules use Anthropic
-  when Claude connectors are enabled.
+  and your account's privacy settings. Gmail and Calendar rules go through the
+  connectors of the assistant that runs them (Claude's, or Codex's ChatGPT apps).
 - **Antigravity can retain background chats.** Its CLI may keep those runs in
   conversation history. Use `bin/automations assistant` for phone chat.
 - **Backups** are encrypted to your own key and pushed only to a private repo.
@@ -186,12 +186,17 @@ assistant keeps its own chat history. Cards already in the notification shade ke
 their original session target. New cards that use this setting prefill the selected
 session so you can review the prompt before submitting it.
 
-Codex and Antigravity handle text judgments such as group summaries and
-notification triage. For existing Gmail and Calendar rules, add
-`connector_provider = "claude"` to the same section and keep Claude Code signed
-in with those connectors. Otherwise, leave those rules off. Ensemble's card
-still opens its Claude `/ensemble-ops` skill. The Remote Control and
-`--claude-at-boot` instructions here cover Claude Code.
+All three handle text judgments such as group summaries and notification
+triage. Gmail and Calendar rules (the morning email check, newsletters, mailing
+lists, job alerts, calendar copy) use the selected assistant's own connectors:
+Claude's claude.ai connectors, or Codex's Gmail and Google Calendar apps
+connected in your ChatGPT account. A Codex run switches on only the few app
+tools that rule needs (say, search and read; or mark read), never send,
+forward or delete. Antigravity has no connectors of its own: with it, set
+`connector_provider = "claude"` or `"codex"` in the same section (that
+assistant must stay signed in), or leave those rules off. Ensemble's card asks
+the selected assistant, which has the `ensemble-ops` skill when it's installed
+for it. The Remote Control instructions here cover Claude Code.
 
 ### After a reboot
 

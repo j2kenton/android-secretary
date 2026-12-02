@@ -124,7 +124,7 @@ starting the daemon. It sends only a fictional test prompt.
    `enabled = false` in `rules.toml` (or delete them). Some are for one kind of
    user only (the `ensemble-*` rules are for the Ensemble VS Code extension;
    school rules are for parents): ask before keeping those.
-   If they use Codex or Antigravity without Claude connectors, turn off
+   If they use Antigravity without another assistant's connectors, turn off
    `calendar-copy`, leave `email` and `newsletters` off in the summaries, and
    leave the Gmail mailing lists off. The optional connector setup is in step 5.
 2. **About them**, for the assistant's prompts: `[owner] about`, one line (where they
@@ -176,10 +176,11 @@ Offer each, say what it adds, and skip any they don't want.
   email. It needs the Gmail connector turned on in their claude.ai settings;
   then `email = true` in the `morning-summary` rule's action, in `rules.toml`.
   It can only search and read.
-- **Gmail and Calendar connectors with Codex or Antigravity**: if they want
-  these integrations, keep Claude Code signed in inside Ubuntu and add
-  `connector_provider = "claude"` under `[assistant]` in `private.toml`.
-  Enable only the connector rules they want.
+- **Gmail and Calendar with Codex or Antigravity**: Codex uses its own Gmail
+  and Google Calendar apps (connect them in their ChatGPT account's settings).
+  Antigravity has none: keep Claude Code or Codex signed in inside Ubuntu and
+  add `connector_provider = "claude"` (or `"codex"`) under `[assistant]` in
+  `private.toml`. Enable only the connector rules they want.
 - **Backups** of their settings and decisions, encrypted, to a **private**
   GitHub repo they create. They make an [age](https://age-encryption.org) key
   themselves (`age-keygen -o key.txt`), keep `key.txt` in their password

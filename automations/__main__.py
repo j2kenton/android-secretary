@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 assistant.settings().route(True)
             except assistant.AssistantError:
-                android.toast("Calendar copy requires Claude connectors. Check the assistant settings in private.toml.")
+                android.toast("Calendar copy needs Claude's or Codex's connectors. Check [assistant] in private.toml.")
                 return 1
         ids = [i for i in a.event_id.split(",") if i]          # several: the batch card
         for i in ids:

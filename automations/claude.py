@@ -106,6 +106,14 @@ def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120
         provider = config.route(bool(tools or require_tool))
     except assistant.AssistantError as e:
         raise ClaudeError(str(e)) from e
+    if provider == "codex" and (tools or require_tool):    # Codex's own Gmail / Calendar
+        try:
+            text, called, output = assistant.ask_tools(config, prompt, tools, timeout)
+        except assistant.AssistantError as e:
+            raise ClaudeError(str(e)) from e
+        if require_tool and require_tool not in called:
+            raise ClaudeError(f"Codex never called the stand-in for {require_tool} (called {called})")
+        return Answer(text, called, output)
     if provider != "claude":
         try:
             return Answer(assistant.ask(config, prompt, timeout), [], "")

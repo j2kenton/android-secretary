@@ -122,7 +122,9 @@ def selected_assistant() -> tuple[bool, str]:
         ok, detail = claude()
         if not ok:
             return False, f"{name} installed, but Claude connectors need attention: {detail}"
-    return True, f"{name} installed. To verify sign-in, run bin/automations assistant-check"
+    gmail = {"claude": "Gmail/Calendar via Claude", "codex": "Gmail/Calendar via Codex",
+             "off": "Gmail/Calendar rules off"}[config.connector_provider]
+    return True, f"{name} installed ({gmail}). To verify sign-in, run bin/automations assistant-check"
 
 
 CODEX_RELEASES = "https://api.github.com/repos/openai/codex/releases/latest"

@@ -11,7 +11,7 @@ private.toml [calendar_copy] skip (a recurring reminder of their own), declined 
 cancelled events. A repeating series that's in Family only partly is asked
 about with that said.
 
-Copying goes through Google Calendar (Claude with the Calendar tools), so the
+Copying goes through Google Calendar (Claude's or Codex's Calendar tools), so the
 copy can be made with no reminders at all, not even the Family calendar's
 default: same title, times, place, description and meeting link; no guests
 (a copy must never invite anyone); nothing is ever changed or deleted. Each
@@ -55,6 +55,30 @@ NO reminders. Copy each event below from calendar "{personal}" to calendar "{fam
    conferenceUrl (if any); visibility, availability and colorId as the original (if set); recurrenceData =
    its recurrence (only if the original is a repeating series); useDefaultReminders=false and NO
    overrideReminders, so the copy has no reminders at all; NO attendees; notificationLevel="NONE".
+Never change or delete any event, on any calendar. Nothing else.
+
+Events (id | title | start):
+{events}
+
+Finally output one JSON object per event, one per line, nothing else:
+{{"id": "<id>", "result": "created" | "exists" | "failed", "title": "<title>", "start": "<start as YYYY-MM-DD HH:MM>"}}"""
+
+
+# The same through Codex's own Google Calendar (assistant.py): its create_event adds a Meet link
+# and the owner as a guest unless told not to, so the prompt says so.
+CODEX_PROMPT = """The owner keeps a copy of each of their own events in the Family calendar, identical except that the copy
+has NO reminders. Copy each event below from calendar "{personal}" to calendar "{family}":
+1. read_event(calendar_id="{personal}", event_id=<id>).
+2. search_events(calendar_id="{family}") from 1 hour before to 1 hour after its start. If an event with the same
+   title at the same start is already there, do not create it (result "exists").
+3. Otherwise create_event with calendar_id="{family}" and: title exactly the same; start_time and end_time
+   exactly the same with timezone_str = the event's own time zone (for an all-day event, start_date and an
+   exclusive end_date instead); location and description exactly the same (if any); color_id, visibility and
+   transparency as the original (if set); recurrence = its recurrence lines (only if the original is a
+   repeating series); reminders = {{"use_default": false, "overrides": []}}, so the copy has no reminders at
+   all; attendees = [] and self_attendance = "omit" (NO guests, not even the owner); notify = false;
+   add_google_meet = false. If the original has a video-call link that isn't already in its description,
+   end the copy's description with a line "Meeting link: <that link>".
 Never change or delete any event, on any calendar. Nothing else.
 
 Events (id | title | start):
@@ -171,7 +195,8 @@ def copy(items: list[dict], personal: str, family: str, ask=None, *,
     st["tried"] = {**st.get("tried", {}), **{i["id"]: datetime.now().isoformat(timespec="minutes") for i in items}}
     _save(st)
     events = "\n".join(f"{i['id']} | {i['title']} | {i['start']}" for i in items)
-    ans = (ask or claude.ask)(PROMPT.format(personal=personal, family=family, events=events), TOOLS,
+    template = CODEX_PROMPT if config is not None and config.route(True) == "codex" else PROMPT
+    ans = (ask or claude.ask)(template.format(personal=personal, family=family, events=events), TOOLS,
                               model="sonnet", timeout=300, connect_wait=10,
                               require_tool="mcp__claude_ai_Google_Calendar__get_event", **options)
     known = {i["id"]: i for i in items}

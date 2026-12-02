@@ -40,9 +40,10 @@ it, and say what changed in a line or two. Setting up from scratch is in
   (`private.example.toml` documents every table).
 - `[assistant] provider` in `private.toml` chooses `claude`, `codex`, or `agy`.
   `bin/automations assistant-check` verifies it with fictional text. In native
-  Termux, `bin/automations assistant` opens the selected session. Use
-  `connector_provider = "claude"` to opt into existing Gmail and Calendar
-  connectors alongside Codex or Antigravity.
+  Termux, `bin/automations assistant` opens the selected session. Gmail and
+  Calendar rules use the selected assistant's own connectors (Claude's, or
+  Codex's apps, restricted per run: `assistant.CODEX_TOOLS`); Antigravity has
+  none, so `connector_provider = "claude"` or `"codex"` lends it another's.
 - `var/`: what it remembers (decisions, logs: `var/automations.log`).
 - `var/assistant-notes.md` (private): the owner's standing instructions, shared
   by every assistant (Claude Code, Codex, Antigravity), since each keeps its own
