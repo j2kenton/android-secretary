@@ -332,8 +332,11 @@ A message that only posts times is usually skip (they're saved for when someone 
 NO_PRAYER_TIMES = {k: "" for k in PRAYER_TIMES}
 
 
-OFFER_RULES = """Offers: a programme, activity, course, sign-up, event, sale or service advertised to everyone (by the
-municipality, a school network, a business, a news channel), not to the owner personally. They are mostly noise, heard again and again; what matters is hearing it the first time, a deadline, and whether
+OFFER_RULES = """Offers: a programme, activity, course, sign-up or event advertised to everyone (by the municipality, a
+school network, a business, a news channel), not to the owner personally: something the family would take part in.
+Not an offer but an ad (skip, "offer": null), even when it's aimed at families or "for the household": a hotel,
+holiday or vacation package, a travel or flight deal, a product, a store or online sale, a restaurant, a service
+promoted to customers (owner, 2026-12-03: a hotel chain's family Hanukkah package came as "worth knowing"). They are mostly noise, heard again and again; what matters is hearing it the first time, a deadline, and whether
 it fits the family. A course or other learning resource for the owner's own work, in a group whose profile covers
 it (e.g. professional updates), is not an offer: "offer" is null and "do" is as that profile says. For an offer, fill "offer", and always write "title" and "line" (what it is, for whom, and the
 deadline if any), whatever "do" you pick: the code decides from "offer" whether it's shown. In "offer":
