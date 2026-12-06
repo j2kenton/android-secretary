@@ -66,6 +66,9 @@ kids = "Noa: grade 1. Ari: grade 10. Ben: kindergarten."
 # [groups.keep_unread]
 # "Regional Alerts" = 'springfield|whole country'
 
+# [groups.paused]               # pause a profile or group until a time: skipped, still cleared
+# shuttle = "2030-01-04 16:30"
+
 [groups.profiles]
 news = "News groups, channels and bots. A card only for something that affects the owner today (a closure, a strike, a security alert); the rest at most a summary line."
 building = "The owner's apartment building group. Cards for water or power cuts and the lift; ignore chatter."

@@ -94,6 +94,22 @@ def parse(title: str, content: str, is_group=None) -> tuple[str, str, str]:
     return "", "", c
 
 
+def paused_until(group: str, now: datetime | None = None) -> str:
+    """private.toml [groups.paused]: a profile or group name -> "YYYY-MM-DD HH:MM". Until then
+    the group's messages are skipped without asking the assistant (its notifications are still
+    cleared, as for any watched group), and it resumes by itself. "" when not paused now."""
+    paused = owner.setting("groups", "paused", {}) or {}
+    if not isinstance(paused, dict):
+        return ""
+    now_s = (now or datetime.now()).strftime("%Y-%m-%d %H:%M")
+    g = group_name(group)
+    for key in (g, *(profile_of(g) or "").split(",")):
+        until = str(paused.get(key) or "").strip()
+        if until and now_s < until:
+            return until
+    return ""
+
+
 def known(title: str) -> bool:
     """A group we've seen: assigned, or with messages saved."""
     t = group_name(title)
@@ -504,7 +520,13 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
     post of the same thing isn't news."""
     msgs = _read(MESSAGES)
     new = [m for m in msgs if not m.get("done") and watched(m["group"]) and profile_of(m["group"]) not in ("school", *NATIVE, *TRIAGED)]
-    new = new[:60]
+    held = [m for m in new if paused_until(m["group"])]
+    for m in held:                          # paused by the owner: nothing shown, no assistant asked
+        log("paused", group=m["group"], line=m["text"][:80])
+        m["done"] = True
+    if held:
+        _write(MESSAGES, msgs)
+    new = [m for m in new if not m.get("done")][:60]
     if not new:
         return []
     used = {profile_of(m["group"]) for m in new}

@@ -1,6 +1,7 @@
 """WhatsApp groups: titles, assignment, collecting, digest decisions."""
 
 import json
+from datetime import datetime
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +51,27 @@ class GroupTests(unittest.TestCase):
     def tearDown(self):
         for p in self.patches:
             p.stop()
+
+    def test_a_paused_group_is_skipped_without_asking_until_its_time(self):
+        """Owner, 2026-12-06: the school bus group isn't relevant this week; resume at a set time."""
+        groups.assign("Bus 11", "shuttle")
+        groups.assign("Building", "building")
+        groups.collect("Bus 11", "Hana", "the bus is late")
+        groups.collect("Building", "Dov", "water cut at 10")
+        paused = {"paused": {"shuttle": "2030-01-04 16:30"}}
+        setting = lambda table, key, default=None: paused.get(key, default) if table == "groups" else default
+        ans = Answer(json.dumps({"i": 0, "do": "card", "title": "Water cut", "line": "Water cut at 10"}), [], "")
+        with mock.patch.object(groups.owner, "setting", side_effect=setting), \
+             mock.patch.object(groups.claude, "ask", return_value=ans) as ask:
+            out = groups.digest({"building": "..", "shuttle": ".."})
+        self.assertNotIn("the bus is late", ask.call_args.args[0])      # never sent to the assistant
+        self.assertEqual([r["group"] for r in out], ["Building"])
+        self.assertTrue(all(m["done"] for m in groups._read(groups.MESSAGES)))
+        self.assertIn("paused", [r["what"] for r in groups._read(groups.DIR / groups.LOG.name)])
+        with mock.patch.object(groups.owner, "setting", side_effect=setting):
+            self.assertEqual(groups.paused_until("Bus 11", datetime(2030, 1, 4, 16, 29)), "2030-01-04 16:30")
+            self.assertEqual(groups.paused_until("Bus 11", datetime(2030, 1, 4, 16, 30)), "")     # resumed
+            self.assertEqual(groups.paused_until("Building", datetime(2030, 1, 2, 9, 0)), "")
 
     def test_split_title(self):
         self.assertEqual(groups.split_title("‎Rakevet updates: Admin"), ("Rakevet updates", "Admin"))
