@@ -42,6 +42,17 @@ class Routing(unittest.TestCase):
             connector.assert_not_called()
             text.assert_called_once()
 
+    def test_codex_reasoning_effort(self):
+        config = self.config('[assistant]\nprovider = "codex"\nmodel = "m1"\nreasoning_effort = "high"')
+        argv, _ = assistant.invocation(config, "fictional")
+        self.assertIn("--model=m1", argv)
+        self.assertIn('model_reasoning_effort="high"', argv)
+        tool_argv, _ = assistant.codex_tool_invocation(config, "fictional", ["mcp__claude_ai_Gmail__search_threads"])
+        self.assertIn('model_reasoning_effort="high"', tool_argv)
+        self.assertNotIn("model_reasoning_effort", " ".join(assistant.invocation(self.config('[assistant]\nprovider = "codex"'), "x")[0]))
+        with self.assertRaisesRegex(assistant.AssistantError, "reasoning_effort"):
+            self.config('[assistant]\nprovider = "codex"\nreasoning_effort = "max; rm"')
+
     def test_antigravity_gets_more_time(self):
         config = assistant.Settings("agy", "claude")
         with patch.object(assistant, "settings", return_value=config), \

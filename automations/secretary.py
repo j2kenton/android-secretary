@@ -27,6 +27,7 @@ from . import owner
 from . import claude
 from . import script
 from . import digest as dg
+from . import groups
 
 log = logging.getLogger("automations")
 
@@ -177,6 +178,15 @@ def collect(event: dict, noise: dict | None = None, _state: dict | None = None) 
         recent = state["recent"] = {}
     if now - recent.get(key, 0) < REPOST_HOURS * 3600:   # same text again (group summaries, re-posts)
         return False
+    if n["packageName"] == "com.whatsapp":
+        group, sender, message = groups.parse(n["title"], n["content"], groups.known)
+        if group and sender and message:
+            sender_in_title = bool(groups.split_title(n["title"])[0])
+            # Match only the two renderings of the same group message within two minutes.
+            other = json.dumps(["whatsapp-group", group, sender, message, not sender_in_title])
+            if now - recent.get(other, 0) < 120:
+                return False
+            recent[json.dumps(["whatsapp-group", group, sender, message, sender_in_title])] = now
     recent[key] = now
     for k in [k for k, t in recent.items() if now - t >= REPOST_HOURS * 3600]:
         del recent[k]

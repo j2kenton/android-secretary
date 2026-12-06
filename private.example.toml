@@ -8,6 +8,7 @@
 # connector_provider = "codex"   # who runs the Gmail/Calendar rules: by default the selected assistant's own
 #                                connectors (claude or codex); Antigravity has none and borrows Codex's. Or "off".
 # model = ""                 # optional model ID for Codex or agy; leave blank for its default
+# reasoning_effort = "high"  # optional Codex reasoning effort
 
 # Phone numbers, by alias: `from = ["@child"]` in a rule.
 [contacts]

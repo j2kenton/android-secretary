@@ -50,6 +50,27 @@ class SecretaryTests(unittest.TestCase):
     def ev(self, title, body="", package="com.whatsapp"):
         return {"source": "notification", "package": package, "title": title, "body": body}
 
+    def test_a_group_message_posted_twice_is_queued_once(self):
+        """WhatsApp posts a group message as "Group: Sender" and as "Group" with
+        "Sender: text": the second copy, within two minutes, is left out."""
+        state = {}
+        with mock.patch.object(secretary.groups, "known", side_effect=lambda t: t == "Book club"):
+            self.assertTrue(secretary.collect(self.ev("Book club: Dana", "meeting moved to 8"), NOISE, state))
+            self.assertFalse(secretary.collect(self.ev("Book club", "Dana: meeting moved to 8"), NOISE, state))
+            self.assertTrue(secretary.collect(self.ev("Book club", "Dana: and bring snacks"), NOISE, state))
+            self.assertFalse(secretary.collect(self.ev("Book club: Dana", "and bring snacks"), NOISE, state))   # either order
+            self.assertTrue(secretary.collect(self.ev("Dana", "Book club: see you"), NOISE, state))   # a person, not a group
+        self.assertEqual(len(secretary._read(secretary.QUEUE)), 3)
+
+    def test_the_other_copy_after_two_minutes_is_kept(self):
+        state = {}
+        with mock.patch.object(secretary.groups, "known", return_value=True), \
+             mock.patch.object(secretary, "datetime") as dt:
+            dt.now.return_value = __import__("datetime").datetime(2026, 12, 6, 10, 0, 0)
+            self.assertTrue(secretary.collect(self.ev("Book club: Dana", "hi"), NOISE, state))
+            dt.now.return_value = __import__("datetime").datetime(2026, 12, 6, 10, 3, 0)
+            self.assertTrue(secretary.collect(self.ev("Book club", "Dana: hi"), NOISE, state))
+
     def test_collect_skips_noise_and_repeats(self):
         state = {}
         self.assertTrue(secretary.collect(self.ev("Mum", "call me"), NOISE, state))
