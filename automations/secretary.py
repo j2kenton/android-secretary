@@ -29,6 +29,7 @@ from . import script
 from . import digest as dg
 from . import groups
 from . import memory
+from .redact import redact
 
 log = logging.getLogger("automations")
 
@@ -205,6 +206,9 @@ def collect(event: dict, noise: dict | None = None, _state: dict | None = None) 
     item = {"at": datetime.now().strftime("%Y-%m-%d %H:%M"), "app": dg.app_name(n["packageName"]),
             "package": n["packageName"], "title": n["title"], "text": n["content"][:400], "key": n["key"]}
     item.update(_extras(n, item["app"]))
+    for k in ("title", "text", "context"):      # secrets never leave the phone (redact.py)
+        if item.get(k):
+            item[k] = redact(item[k])
     with open(QUEUE, "a", encoding="utf-8") as f:
         f.write(json.dumps(item, ensure_ascii=False) + "\n")
     return True

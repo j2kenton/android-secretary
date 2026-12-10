@@ -27,6 +27,7 @@ from . import claude
 from . import script
 from . import owner
 from . import memory
+from .redact import redact
 from .school import _read, _write, clean
 
 DIR = VAR / "groups"
@@ -221,7 +222,7 @@ def collect(group: str, sender: str, text: str, app: str = "whatsapp") -> bool:
     if not group or not text.strip() or profile_of(group) in LEFT_ALONE:
         return False
     msgs = _read(MESSAGES)
-    text = clean(text)
+    text = redact(clean(text))                 # secrets never leave the phone (redact.py)
     if any(m["group"] == group and m["sender"] == sender and m.get("full_text", m["text"]) == text
            for m in msgs[-300:]):
         return False

@@ -32,6 +32,10 @@ What it does, in short:
   repeated suggestions become rules. Confirmations of things you booked
   yourself get no card: if one hasn't reached your calendar half an hour later,
   a single card lists those that are missing.
+- **Secrets stay on the phone**: before any message is stored or sent to an
+  assistant, one-time codes, PINs, passwords, API keys, card numbers, IBANs and
+  labelled bank account and ID numbers are blanked out ("[code]", "[card]"),
+  on the phone itself. The notification keeps the real text.
 - **Chat memory** so a suggested reply can follow the conversation: what people
   wrote lately is kept on the phone only, each message judged first. Secrets
   (codes, card and account numbers) are dropped; sensitive messages (health,

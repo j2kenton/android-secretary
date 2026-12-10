@@ -26,6 +26,7 @@ from pathlib import Path
 from .paths import VAR
 from . import owner
 from . import claude, reminders
+from .redact import redact
 
 DIR = VAR / "school"
 MESSAGES = DIR / "messages.jsonl"
@@ -103,10 +104,11 @@ def collect(title: str, text: str, groups: list[str], messages: Path | None = No
         return False                              # "2 new messages": WhatsApp's count, not a message
     msgs = _read(messages)
     sender = clean(title).split(":", 1)[1].strip() if ":" in clean(title) else ""
-    if any(m["text"] == clean(text) and m["sender"] == sender for m in msgs[-100:]):
+    text = redact(clean(text))                    # secrets never leave the phone (redact.py)
+    if any(m["text"] == text and m["sender"] == sender for m in msgs[-100:]):
         return False                              # WhatsApp re-posts the same message
     msgs.append({"at": datetime.now().strftime("%Y-%m-%d %H:%M"), "group": clean(group),
-                 "sender": sender, "text": clean(text)[:1500], "done": False})
+                 "sender": sender, "text": text[:1500], "done": False})
     _write(messages, msgs[-1000:])
     return True
 
@@ -118,7 +120,7 @@ def collect_app(event: dict, group: str, messages: Path | None = None) -> bool:
     title, body = clean(event.get("title", "")), clean(event.get("body", ""))
     if not body:                                  # the app's group summary
         return False
-    text = f"{title}: {body}" if title else body
+    text = redact(f"{title}: {body}" if title else body)     # secrets never leave the phone (redact.py)
     msgs = _read(messages)
     seen = next((m for m in reversed(msgs[-300:]) if m["text"] == text and m["group"] == group), None)
     if seen:

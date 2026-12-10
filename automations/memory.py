@@ -135,7 +135,8 @@ def _ident(r: dict) -> tuple:
 
 def add(chat: str, name: str, sender: str, text: str, at: str | None = None) -> bool:
     """Queue a message for judging. False if there's nothing to remember in it."""
-    text = (text or "").strip()
+    from .redact import redact
+    text = redact((text or "").strip())       # already done where messages come in; never kept raw here either
     if not chat or not text or EMPTY.match(text):
         return False
     row = {"at": at or datetime.now().strftime(FMT), "chat": chat, "name": (name or "").strip()[:60],

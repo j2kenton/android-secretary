@@ -120,7 +120,8 @@ def urgency(text: str, ask=None, who: str = "family", trust_words: bool = True) 
     if NOT_URGENT.search(text):
         return None
     try:
-        ans = (ask or claude.ask)(PROMPT.format(who=who, text=text[:1000]), [], model="haiku", timeout=60,
+        from .redact import redact               # secrets never leave the phone
+        ans = (ask or claude.ask)(PROMPT.format(who=who, text=redact(text)[:1000]), [], model="haiku", timeout=60,
                                   attempts=2, connect_wait=0)
     except claude.ClaudeError as e:
         log.warning("urgent check failed: %s", e)
