@@ -87,6 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("claude-last", help="the Claude Code conversation bin/claude-session resumes: folder and id")
     es = sub.add_parser("ensemble-snooze", help="the Ensemble card's 💤 button: no card until then; then a card only if still needed")
     es.add_argument("minutes", type=float, nargs="?", default=60)
+    mm = sub.add_parser("memory", help="the chat memory (memory.py): what's kept, or forget a chat")
+    mm.add_argument("forget", nargs="?", choices=("forget",))
+    mm.add_argument("name", nargs="?", help="the chat's name, as on its card")
     rs = sub.add_parser("resolve")
     rs.add_argument("n", type=int)
     f = sub.add_parser("fire")
@@ -171,6 +174,16 @@ def main(argv: list[str] | None = None) -> int:
         until = ensemble.snooze(a.minutes)
         android.remove("ensemble")
         android.toast(f"Ensemble: I'll check again at {datetime.fromtimestamp(until):%H:%M}")
+        return 0
+    if a.cmd == "memory":                      # no config needed
+        from . import memory
+        if a.forget:
+            if not a.name:
+                print("Which chat? e.g. memory forget \"Dana\"")
+                return 2
+            print(f"Forgot {memory.forget(a.name)} entries about {a.name}.")
+            return 0
+        print(memory.overview())
         return 0
     if a.cmd == "remind":                      # from a tap: no config needed
         from . import android, reminders

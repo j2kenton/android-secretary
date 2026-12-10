@@ -32,6 +32,13 @@ What it does, in short:
   repeated suggestions become rules. Confirmations of things you booked
   yourself get no card: if one hasn't reached your calendar half an hour later,
   a single card lists those that are missing.
+- **Chat memory** so a suggested reply can follow the conversation: what people
+  wrote lately is kept on the phone only, each message judged first. Secrets
+  (codes, card and account numbers) are dropped; sensitive messages (health,
+  money troubles, conflicts) are kept two days, then deleted; the rest is kept
+  60 days with any sensitive part redacted, then condensed into a short note
+  per chat. When only you know the answer, a card offers two replies to pick
+  from. `bin/automations memory` shows what's kept; `memory forget NAME` deletes a chat.
 
 <p>
   <img src="screenshots/screenshot-1.png" width="360" alt="The notification shade with android-secretary's cards: a morning summary, a school item, a suggested reply, an appointment and a parcel">

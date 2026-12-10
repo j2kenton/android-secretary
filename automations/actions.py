@@ -31,6 +31,7 @@ from . import ensemble
 from . import groups as grp
 from . import school as sch
 from . import secretary
+from . import memory
 from . import weather as wx
 from . import quiet
 from . import shabbat
@@ -901,6 +902,15 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     except claude.ClaudeError as e:
         log.warning("secretary triage failed (queue kept): %s", e)
         return FAILED
+    memory.run_soon()                            # judge the chat messages kept for context (memory.py)
+    if state.get("stripped") != date.today().isoformat():     # once a day: old messages' words go
+        state["stripped"] = date.today().isoformat()
+        try:
+            n = secretary.strip_old_text() + grp.strip_old_text()
+            if n:
+                log.info("secretary: removed the words of %d messages older than %d days", n, secretary.TEXT_DAYS)
+        except OSError as e:
+            log.warning("secretary: couldn't remove old messages' words (%s)", e)
     _booked_check(state, calendars or {})
     listed = _email_lists(email_lists or {}, groups or {}, secretary_cfg or {}, state)
     if not records and not listed:
@@ -1302,7 +1312,7 @@ def _message_deadline(r: dict) -> datetime | None:
 def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     """The card for one act_now / reply / schedule record. `book` caches the
     contacts (filled on first need)."""
-    if r["kind"] == "reply" and r.get("reply") and r.get("package") == "com.whatsapp":
+    if r["kind"] == "reply" and (r.get("reply") or r.get("replies")) and r.get("package") == "com.whatsapp":
         if not book:
             try:
                 book.update(android.contacts() or {"": ""})
@@ -1441,7 +1451,7 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
         body += f"\n{dg.LTR}→ {ask['suggestion']}"
     if ask["kind"] == "schedule" and ask.get("calendar"):
         body += f"\n{dg.LTR}📅 {ask['calendar']}"
-    if ask["kind"] == "reply" and ask.get("reply") and ask.get("package") == "com.whatsapp":
+    if ask["kind"] == "reply" and (ask.get("reply") or ask.get("replies")) and ask.get("package") == "com.whatsapp":
         whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body, deadline=deadline)
         return
     buttons = [_open_chat_button(entry["via"], book)] if entry.get("via") else []
@@ -1508,19 +1518,40 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
     _learn_jid(title)
     jid = _chat_jid(title)
     group = grp.parse(title, "", lambda t: False)[0]
-    if group:
-        reply = (f"{android.cmd_copy(r['reply'])}; {android.cmd_open_whatsapp_chat(jid)}; "
-                 f"{android.BIN}/termux-toast 'Reply copied: paste and send'") if jid \
-            else android.cmd_whatsapp_reply(r["reply"], None)      # chat unknown: WhatsApp asks which chat
-    else:
+    number = None
+    if not group:
         number = ("+" + jid.split("@")[0]) if jid and jid.endswith("@s.whatsapp.net") else book.get(title)  # WhatsApp's own id first
-        reply = android.cmd_whatsapp_reply(r["reply"], number)
-    second = ("💬 Open chat", android.cmd_open_whatsapp_chat(jid)) if jid else ("📋 Copy reply", android.cmd_copy(r["reply"]))
-    if not jid and not group and android.cmd_open_whatsapp_number(number or ""):
-        second = ("💬 Open chat", android.cmd_open_whatsapp_number(number))
-    _card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {r['reply']}",
-                         [("✏️ Open with reply", reply), second], "default", which=TONIGHT,
+
+    def typed(text: str) -> str:
+        """Open the chat with `text` typed in (a group's: copied, to paste)."""
+        if group:
+            return (f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "
+                    f"{android.BIN}/termux-toast 'Reply copied: paste and send'") if jid \
+                else android.cmd_whatsapp_reply(text, None)        # chat unknown: WhatsApp asks which chat
+        return android.cmd_whatsapp_reply(text, number)
+
+    options = [] if r.get("reply") else (r.get("replies") or [])[:2]
+    if options:                                 # only the owner knows which: one button each, either opens the chat
+        suggested = " / ".join(options)
+        buttons = [(f"✏️ {_label(o)}", typed(o)) for o in options]
+    else:
+        suggested = r["reply"]
+        second = ("💬 Open chat", android.cmd_open_whatsapp_chat(jid)) if jid else ("📋 Copy reply", android.cmd_copy(r["reply"]))
+        if not jid and not group and android.cmd_open_whatsapp_number(number or ""):
+            second = ("💬 Open chat", android.cmd_open_whatsapp_number(number))
+        buttons = [("✏️ Open with reply", typed(r["reply"])), second]
+    _card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {suggested}",
+                         buttons, "default", which=TONIGHT,
                          about="", deadline=deadline or _message_deadline(r))
+
+
+def _label(text: str, n: int = 22) -> str:
+    """A reply as a button label: short enough to fit."""
+    text = " ".join(text.split())
+    if len(text) <= n:
+        return text
+    cut = text[:n + 1]                         # a word ending right at n stays whole
+    return (cut.rsplit(" ", 1)[0] if " " in cut[n // 2:] else cut[:n - 1]).rstrip(" ,.") + "…"
 
 
 def _learn_jid(title: str) -> None:
@@ -1965,6 +1996,7 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
     except claude.ClaudeError as e:
         log.warning("group digest failed (messages kept): %s", e)
         return FAILED
+    memory.run_soon()                            # judge the group messages kept for context (memory.py)
     for r in decided:
         if r["do"] == "update":
             who = " · ".join(x for x in (r["group"], r["sender"]) if x)

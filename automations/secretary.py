@@ -28,6 +28,7 @@ from . import claude
 from . import script
 from . import digest as dg
 from . import groups
+from . import memory
 
 log = logging.getLogger("automations")
 
@@ -76,6 +77,10 @@ For EACH notification, output one JSON object per line (no other text, no code f
  "reply": "<only when someone expects an answer AND you are confident of a good short reply: the reply itself, in the
            same language as their message (an English message gets an English reply, however short; never switch to
            another language the owner speaks) and in its tone, ready to send; otherwise empty>",
+ "replies": [<when someone expects an answer but only the owner knows which answer is right, and the likely
+             answers are plain (yes or no, this or that, a time): two short alternative replies, each ready to send,
+             same language and tone as "reply", e.g. ["Yes, I've got them", "No, they're at home"]; never invent a
+             fact in them; otherwise []>],
  "event": <only for kind schedule, when a date and time are known:
            {{"title": "...", "start": "YYYY-MM-DDTHH:MM", "minutes": <duration>, "location": "..."}}; otherwise null>,
  "booked": <true when it confirms something the owner booked, bought or accepted themselves (a booking or
@@ -107,6 +112,12 @@ its own (act_now, reply, schedule), give the LAST message of each chat a summary
 80 chars: what all its messages here say and, when given, "earlier" (what it said before, already summarised and not
 yet read). That one line replaces the earlier ones, so leave nothing of them out that matters; its kind and
 suggestion are for them all.
+"history" (on a chat's first message here, when known): what this chat said before, oldest first: the other side
+only (the owner's own replies don't show), [private] marks removed parts. "about": what's known about this chat
+from before (what they're working on, plans). Use both to understand what a message refers to and to suggest a
+reply that continues the conversation (e.g. "for phone or computer?" after a question about the printer); never
+quote or bring up [private] parts. A reply needs a "reply" or "replies" whenever one can be offered: an empty one
+only when there's truly no way to suggest anything.
 """ + owner.VOICE + """
 {judge}"""
 
@@ -282,6 +293,11 @@ def parse(answer: str, count: int) -> dict[int, dict]:
         if isinstance(i, int) and 0 <= i < count and d.get("kind") in KINDS:
             out[i] = {k: str(d.get(k, "")).strip() for k in ("summary", "kind", "suggestion", "rule_idea", "reply")}
             out[i]["suggestion"] = for_owner(out[i]["suggestion"])
+            options = d.get("replies")
+            if isinstance(options, list) and not out[i]["reply"]:
+                options = [str(o).strip()[:200] for o in options if str(o).strip()][:2]
+                if len(options) == 2 and options[0] != options[1]:
+                    out[i]["replies"] = options
             out[i]["event"] = _event(d.get("event"))
             if d.get("booked") is True:
                 out[i]["booked"] = True
@@ -296,6 +312,50 @@ def parse(answer: str, count: int) -> dict[int, dict]:
                 for k, n in (("company", 40), ("role", 70), ("why", 70)):
                     out[i][k] = str(d.get(k) or "").strip()[:n]
     return out
+
+
+TEXT_DAYS = 30        # a chat message's own words stay in triaged.jsonl this long; its summary stays
+
+
+def strip_old_text(days: int = TEXT_DAYS, now: datetime | None = None, path: Path | None = None) -> int:
+    """Chat messages' words older than `days` leave the triage log (owner,
+    2026-12-10: keep what's useful, safely): what context they give lives on,
+    judged and redacted, in the chat memory. The summary, kind and rule idea
+    stay (the ideas review and "heard before" checks use them). Returns how many were stripped."""
+    from datetime import timedelta
+    path = path or TRIAGED
+    rows = _read(path)
+    since = ((now or datetime.now()) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
+    n = 0
+    for r in rows:
+        if r.get("at", "") < since and r.get("package") in CHAT_APPS and (r.get("text") or r.get("reply")
+                                                                          or r.get("replies")):
+            r["text"] = ""
+            for k in ("reply", "replies", "context"):
+                r.pop(k, None)
+            n += 1
+    if n:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        tmp.replace(path)
+    return n
+
+
+def remember(records: list[dict], chat_of) -> None:
+    """Chat messages go to the chat memory (memory.py), to be judged and kept
+    safely; spam and promotions ("ignore") don't."""
+    for r in records:
+        chat = chat_of(r)
+        if not chat or r.get("package") not in CHAT_APPS or r.get("kind") == "ignore":
+            continue
+        title = re.sub("[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", r.get("title", "")).strip()
+        title = re.sub(r"\s*\(\d+ (?:new )?messages?\)$", "", title)
+        group, sender = groups.split_title(title)
+        name, sender = (group, sender) if group else (title, title)
+        try:
+            memory.add(chat, name, sender, r.get("text", ""), r.get("at"))
+        except OSError as e:
+            log.warning("secretary: couldn't add a message to the chat memory (%s)", e)
 
 
 def _contacts() -> set[str]:
@@ -340,6 +400,11 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
                 chats[chat] = len(chats) + 1
                 if earlier.get(chat):
                     row["earlier"] = earlier[chat][-6:]
+                if it.get("package") in CHAT_APPS:
+                    if said := memory.history(chat):
+                        row["history"] = said
+                    if about := memory.note(chat):
+                        row["about"] = about
             row["chat"] = chats[chat]
         rows.append(json.dumps(row, ensure_ascii=False))
     listing = "\n".join(rows)
@@ -361,6 +426,11 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
         if r.get("reply") and not script.same_language(r.get("text", ""), r["reply"]):
             log.info("secretary: dropped a reply in another language than the message (%s)", r.get("app", ""))
             r["reply"] = ""
+        if r.get("replies") and not all(script.same_language(r.get("text", ""), o) for o in r["replies"]):
+            log.info("secretary: dropped reply options in another language than the message (%s)", r.get("app", ""))
+            r.pop("replies")
+    if chat_of:
+        remember(records, chat_of)
     for r in records:
         if r.get("package") in judge:
             r["judged"] = True
