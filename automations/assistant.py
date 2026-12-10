@@ -33,6 +33,8 @@ class Settings:
     reasoning_effort: str = ""
 
     def codex_model_args(self) -> list[str]:
+        if self.provider != "codex":
+            return []
         args = [f"--model={self.model}"] if self.model else []
         if self.reasoning_effort:
             args += ["-c", f'model_reasoning_effort="{self.reasoning_effort}"']
@@ -213,6 +215,8 @@ CODEX_TOOLS = {
     "mcp__claude_ai_Gmail__search_threads": [("gmail", "search_emails")],
     "mcp__claude_ai_Gmail__get_thread": [("gmail", "read_email_thread")],
     "mcp__claude_ai_Gmail__get_message": [("gmail", "read_email")],
+    "gmail_batch_modify_email": [("gmail", "batch_modify_email")],
+    "gmail_read_attachment": [("gmail", "read_attachment")],
     "mcp__claude_ai_Gmail__unlabel_thread": [("gmail", "read_email_thread"), ("gmail", "batch_modify_email")],
     "mcp__claude_ai_Google_Calendar__get_event": [("google_calendar", "read_event")],
     "mcp__claude_ai_Google_Calendar__list_events": [("google_calendar", "search_events")],
@@ -231,6 +235,7 @@ CODEX_GUIDE = {
         "Each email it returns has an `id` and a `thread_id`: a \"thread id\" below always means `thread_id`.",
     "mcp__claude_ai_Gmail__get_thread": "get_thread(threadId=T) -> Gmail read_email_thread(thread_id=T).",
     "mcp__claude_ai_Gmail__get_message": "get_message -> Gmail read_email.",
+    "gmail_read_attachment": "Read Gmail attachments only where the parent message says read_attachment_supported.",
     "mcp__claude_ai_Gmail__unlabel_thread": "unlabel_thread(threadId=T, labelIds=[L]) -> Gmail "
         "read_email_thread(thread_id=T) for its messages' ids, then Gmail batch_modify_email(message_ids=<those "
         "ids>, remove_labels=[L]). Never add a label.",

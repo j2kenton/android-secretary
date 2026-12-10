@@ -46,17 +46,35 @@ class ReminderTests(unittest.TestCase):
     def test_buttons(self):
         tue_noon, tue_late = datetime(2026, 11, 17, 12, 0), datetime(2026, 11, 17, 20, 0)
         labels = lambda now, day, **kw: [b[0] for b in reminders.buttons("n", now, day, **kw)]
-        self.assertEqual(labels(tue_noon, date(2026, 11, 18)), ["⏰ Remind me tonight", "⏰ Remind me tomorrow"])
-        self.assertEqual(labels(tue_late, date(2026, 11, 18)), ["⏰ Remind me tomorrow"])    # evening already here
+        self.assertEqual(labels(tue_noon, date(2026, 11, 18)), ["⏰ Remind me tonight"])
+        self.assertEqual(labels(tue_late, date(2026, 11, 18)), ["⏰ In an hour"])
 
-    def test_today_is_later_today_not_tonight(self):
+    def test_same_day_offers_time_to_act_or_keeps_the_card_up(self):
         tue = date(2026, 11, 17)
-        labels = lambda h, m=0, **kw: [b[0] for b in reminders.buttons("n", datetime(2026, 11, 17, h, m), tue, **kw)]
-        self.assertEqual(labels(6, 10), ["⏰ In an hour"])
-        self.assertEqual(labels(6, 10, deadline=datetime(2026, 11, 17, 13, 30)), ["⏰ At 13:15", "⏰ In an hour"])
-        self.assertEqual(labels(13, 0, deadline=datetime(2026, 11, 17, 13, 30)), ["⏰ At 13:15"])   # sooner than an hour
-        self.assertEqual(labels(17, 45), ["⏰ Remind me tonight"])          # nothing earlier fits: tonight still helps
-        self.assertEqual(labels(20, 0), [])
+        deadline = datetime(2026, 11, 17, 13, 30)
+        labels = lambda h, m=0: [b[0] for b in reminders.buttons(
+            "n", datetime(2026, 11, 17, h, m), tue, deadline=deadline)]
+        self.assertEqual(labels(6, 10), ["⏰ In an hour", "⏰ At 12:30"])
+        self.assertEqual(labels(12, 35), ["⏰ At 12:50"])
+        self.assertEqual(labels(12, 50), [])
+        self.assertEqual(labels(14, 0), [])
+
+    def test_dated_button_stays_on_its_original_day(self):
+        now = datetime(2026, 11, 17, 12)
+        deadline = datetime(2026, 11, 18, 6)
+        [(_, command)] = reminders.buttons("n", now, deadline=deadline, which=("morning",))
+        when = command.split()[-1]
+        reminders.offer("n", "Early meeting", "", [], now=now, deadline=deadline)
+        self.assertEqual(reminders.snooze("n", when, now), datetime(2026, 11, 18, 5))
+        self.assertIsNone(reminders.snooze("n", when, datetime(2026, 11, 18, 5, 1)))
+        self.assertIsNone(reminders.snooze("n", "morning", now))
+
+    def test_quiet_time_does_not_push_a_reminder_past_the_event(self):
+        now = datetime(2026, 11, 20, 11)
+        deadline = datetime(2026, 11, 21, 10)
+        with mock.patch.object(reminders.quiet, "_shabbat_place", return_value=(32.08, 34.78)):
+            [(_, command)] = reminders.buttons("n", now, deadline=deadline)
+            self.assertTrue(command.endswith("2026-11-20T12:00"))
 
     def test_further_off_is_tonight_and_the_evening_before(self):
         tue_7 = datetime(2026, 11, 17, 7, 0)

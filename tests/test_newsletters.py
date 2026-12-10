@@ -1,6 +1,7 @@
 """Newsletters under a Gmail label: a few 📚 lines on the morning card, asked
 once a day, each newsletter summarised once."""
 
+import json
 import tempfile
 import unittest
 from datetime import datetime
@@ -10,7 +11,7 @@ from unittest import mock
 from automations import claude, newsletters as nl
 
 CFG = {"label": "@News", "max_lines": 3, "interests": "front-end"}
-TOOL = '{"threads":[{"id":"1a213f37610d8937","messageCount":1},{"id":"1a20ed02a162842a","messageCount":1}]}'
+TOOL = '{"threads":[{"id":"abcdef0000000001","messageCount":1},{"id":"abcdef0000000002","messageCount":1}]}'
 
 
 def answer(text, tool=TOOL):
@@ -19,12 +20,14 @@ def answer(text, tool=TOOL):
 
 class NewslettersTests(unittest.TestCase):
     def setUp(self):
-        p = mock.patch.object(nl, "STATE", Path(tempfile.mkdtemp()) / "nl.json")
-        p.start()
-        self.addCleanup(p.stop)
+        root = Path(tempfile.mkdtemp())
+        for name, path in (("STATE", root / "nl.json"), ("PRIORITY", root / "priority.json")):
+            patch = mock.patch.object(nl, name, path)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def test_lines_once_a_day_and_made_up_threads_dropped(self):
-        ans = answer("1a213f37610d8937 | Frontend Focus: new browser features\n"
+        ans = answer("abcdef0000000001 | Frontend Focus: new browser features\n"
                      "ffffffffffffffff | Made Up: not in the search\nchatter")
         with mock.patch.object(nl.claude, "ask", return_value=ans) as ask:
             first = nl.lines(CFG, datetime(2026, 11, 27, 5, 0))
@@ -38,9 +41,9 @@ class NewslettersTests(unittest.TestCase):
         with mock.patch.object(nl.claude, "ask", return_value=answer("NONE")):
             self.assertEqual(nl.lines(CFG, datetime(2026, 11, 27, 5, 0)), [])
         with mock.patch.object(nl.claude, "ask", return_value=answer(
-                "1a20ed02a162842a | JavaScript Weekly: imports without a bundler")) as ask:
+                "abcdef0000000002 | JavaScript Weekly: imports without a bundler")) as ask:
             out = nl.lines(CFG, datetime(2026, 11, 28, 5, 0))
-        self.assertIn("1a213f37610d8937", ask.call_args.args[0])   # told to skip what it read yesterday
+        self.assertIn("abcdef0000000001", ask.call_args.args[0])   # told to skip what it read yesterday
         self.assertEqual(out, [])                                   # and a line about one of them is dropped
 
     def test_a_failed_read_marks_nothing_and_is_tried_again(self):
@@ -50,6 +53,84 @@ class NewslettersTests(unittest.TestCase):
         with mock.patch.object(nl.claude, "ask", return_value=answer("NONE")) as ask:
             nl.lines(CFG, datetime(2026, 11, 27, 6, 10))
         ask.assert_called_once()
+
+    def test_adding_a_label_preserves_the_existing_labels_cached_summary(self):
+        now = datetime(2026, 11, 27, 5)
+        nl._save({"day": "2026-11-27", "lines": ["Front-end update"], "seen": {}})
+        with mock.patch.object(nl.claude, "ask", return_value=answer(
+                "abcdef0000000001 | Tool News: new model launch")) as ask:
+            self.assertEqual(nl.lines(CFG, now), ["Front-end update"])
+            self.assertEqual(nl.lines({"label": "@Models", "icon": "🤖"}, now),
+                             ["🤖 Tool News: new model launch"])
+            self.assertEqual(nl.lines(CFG, now), ["Front-end update"])
+        ask.assert_called_once()
+
+    def test_priority_posts_one_card_and_summarizes_only_daily_items(self):
+        cfg = {**CFG, "priority": True}
+        judged = answer("abcdef0000000001 | card | Release notes: breaking change tomorrow\n"
+                        "abcdef0000000002 | daily | Tech News: new browser feature\n"
+                        "ffffffffffffffff | card | Invented: missing from Gmail")
+        post = mock.Mock()
+        with mock.patch.object(nl.quiet, "active", return_value=False), \
+             mock.patch.object(nl.claude, "ask", return_value=judged) as ask:
+            self.assertEqual(nl.check_priority(cfg, post), {"classified": 2, "posted": 1})
+            self.assertEqual(nl.check_priority(cfg, post), {"classified": 0, "posted": 0})
+            self.assertIn("abcdef0000000001", ask.call_args.args[0])
+            self.assertEqual(nl.lines(cfg), ["📚 Tech News: new browser feature"])
+            self.assertEqual(ask.call_count, 2)
+        post.assert_called_once_with("abcdef0000000001", "Release notes: breaking change tomorrow")
+
+    def test_priority_keeps_unposted_card_when_post_fails(self):
+        judged = answer("abcdef0000000001 | card | Release notes: breaking change tomorrow")
+        post = mock.Mock(side_effect=[OSError("notify failed"), None])
+        with mock.patch.object(nl.quiet, "active", return_value=False), \
+             mock.patch.object(nl.claude, "ask", side_effect=[judged, answer("NONE")]):
+            with self.assertRaises(OSError):
+                nl.check_priority(CFG, post)
+            self.assertEqual(nl.check_priority(CFG, post), {"classified": 0, "posted": 1})
+
+    def test_marks_only_unread_messages_in_both_search_and_full_read(self):
+        threads = ["abcdef0000000001", "abcdef0000000002"]
+        good, unread_reply, search_only, personal = [
+            "1a33333333333331", "1a33333333333332", "1a33333333333333", "1a33333333333334"]
+        matching = ["Label_123", "UNREAD"]
+        tool = "\n".join(json.dumps({"structured_content": payload}) for payload in (
+            {"emails": [
+                {"id": good, "thread_id": threads[0], "labels": matching},
+                {"id": search_only, "thread_id": threads[1], "labels": matching},
+                {"id": personal, "thread_id": threads[1], "labels": matching},
+            ]},
+            {"messages": [
+                {"id": good, "thread_id": threads[0], "label_ids": matching, "payload": {"parts": []}},
+                {"id": unread_reply, "thread_id": threads[0], "label_ids": ["UNREAD"], "payload": {"parts": []}},
+                {"id": personal, "thread_id": threads[1], "label_ids": matching, "payload": {"parts": []}},
+            ]},
+        ))
+        judged = answer(f"{threads[0]} | Frontend Focus: new browser feature\n{threads[1]} | leave", tool)
+        with mock.patch.object(nl.claude, "ask", return_value=judged), \
+             mock.patch.object(nl, "_mark_messages_read") as mark:
+            self.assertEqual(nl.lines({**CFG, "mark_read_label_id": "Label_123"}),
+                             ["📚 Frontend Focus: new browser feature"])
+        mark.assert_called_once_with([good])
+
+    def test_priority_marks_read_after_the_card_is_posted(self):
+        thread = "abcdef0000000001"
+        mid = "1a33333333333331"
+        labels = ["Label_123", "UNREAD"]
+        tool = "\n".join(json.dumps({"structured_content": payload}) for payload in (
+            {"emails": [{"id": mid, "thread_id": thread, "labels": labels}]},
+            {"messages": [{"id": mid, "thread_id": thread, "label_ids": labels, "payload": {"parts": []}}]},
+        ))
+        judged = answer(f"{thread} | card | Tool News: breaking change tomorrow", tool)
+        post = mock.Mock(side_effect=[OSError("notification failed"), None])
+        with mock.patch.object(nl.quiet, "active", return_value=False), \
+             mock.patch.object(nl.claude, "ask", return_value=judged), \
+             mock.patch.object(nl, "_mark_messages_read") as mark:
+            with self.assertRaises(OSError):
+                nl.check_priority({**CFG, "mark_read_label_id": "Label_123"}, post)
+            mark.assert_not_called()
+            nl.check_priority({**CFG, "mark_read_label_id": "Label_123"}, post)
+        mark.assert_called_once_with([mid])
 
     def test_no_label_no_call(self):
         with mock.patch.object(nl.claude, "ask") as ask:

@@ -15,6 +15,7 @@ can report what was cleared and what was surfaced.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import re
@@ -220,10 +221,12 @@ def collect(group: str, sender: str, text: str, app: str = "whatsapp") -> bool:
         return False
     msgs = _read(MESSAGES)
     text = clean(text)
-    if any(m["group"] == group and m["sender"] == sender and m["text"] == text for m in msgs[-300:]):
+    if any(m["group"] == group and m["sender"] == sender and m.get("full_text", m["text"]) == text
+           for m in msgs[-300:]):
         return False
     msgs.append({"at": datetime.now().strftime("%Y-%m-%d %H:%M"), "group": group, "sender": sender,
-                 "text": text[:1500], "done": False, **({"app": app} if app != "whatsapp" else {})})
+                 "text": text[:1500], "done": False, **({"app": app} if app != "whatsapp" else {}),
+                 **({"full_text": text} if len(text) > 1500 and owner.setting("groups", "prayer_times", False) else {})})
     _write(MESSAGES, msgs[-3000:])
     return True
 
@@ -327,22 +330,31 @@ only once it's clearly too late to help or attend, e.g. well past the stated tim
 # Prayer times (private.toml [groups] prayer_times = true): shuls post the week's times in their
 # groups; they're kept, and a question like "when is mincha?" gets a reply from them.
 PRAYER_TIMES = {
-    "times_section": """Prayer times posted for this week (Shabbat {shabbat}), the newest per shul. These are the ONLY times you may
-put in a reply:
+    "times_section": """Available prayer schedules (approaching Shabbat: {shabbat}). A regular schedule is a
+fallback only. Use the right shul and day; keep weekday, Friday, Shabbat and holiday schedules distinct.
 {times}
 
 """,
-    "times_replies": ', or a shul\'s times from\n             "Prayer times posted for this week"',
-    "times_example": ', "בית הכנסת הגדול מנחה 13:30"',
-    "times_answer": " For times, answer just what was asked, the way a neighbour would write it.",
+    "times_replies": ", or a shul's posted schedule",
+    "times_example": "",
+    "times_answer": " For a prayer-time question use uses_times; the full schedule will be attached automatically.",
     "times_fields": """,
- "uses_times": [<names of the shuls whose posted times a reply uses, exactly as listed above; else []>],
- "times": <for a message that posts a shul's prayer or shiur times (a schedule, not a question): {{"shul": "<its name
-          as listed above if it's the same shul, else as the message writes it>", "parsha": "<the parsha or date it's
-          for, if stated>", "text": "<the times, copied exactly, compact, in the message's language>"}}; else null>""",
-    "times_rules": """Only when the message names the shul; a schedule that doesn't say whose it is gets "times": null (never guess),
-and so does one whose stated date or parsha is clearly already past (a repost of an old schedule).
-A message that only posts times is usually skip (they're saved for when someone asks).
+ "uses_times": [<exact schedule keys above, or "new:<index>" for an applicable timetable in this batch; else []>],
+ "times": <for a posted timetable with a clearly named shul, else null: {{"shul": "<the shul's name>",
+   "parsha": "<parsha or named period, if stated>", "kind": "weekday" | "shabbat" | "holiday" | "general",
+   "first_line": "<first exact line of the timetable>", "last_line": "<last exact line of the timetable>",
+   "fixed": [{{"section": "<exact heading from the schedule, or empty>", "line": "<exact recurring schedule line>"}}]}}>""",
+    "times_rules": """For a prayer-times question select the applicable schedule key(s) in uses_times and make it a
+card, even without a drafted reply. The code copies each selected schedule in full. Name only schedules that
+contain the time asked for. If no current schedule or regular time applies, leave uses_times and replies empty.
+Do not write any prayer times in replies yourself. A request is never a new timetable. Never record a
+one-off comment, an isolated answer to a question, or an old repost as a schedule. An actual timetable can
+be saved while its digest decision is skip. Capture the whole schedule, including its headings, exceptions,
+and service times, stopping before unrelated promotional or donation footers. Fixed entries must be explicit
+regular hours from a normal schedule, such as Shacharit, early Mincha and late Maariv, never a temporary,
+holiday, or sunset-dependent clock time. Use only recurring day headings for fixed entries.
+At a shul whose regular schedule follows sunset, an explicitly recurring offset can itself be fixed;
+quote the formula without including a clock time from a particular date.
 """,
 }
 NO_PRAYER_TIMES = {k: "" for k in PRAYER_TIMES}
@@ -498,19 +510,130 @@ def saved_times() -> dict:
         return {}
 
 
-def save_times(shul: str, text: str, parsha: str, m: dict) -> None:
-    """Keep a shul's newest posted times (a later post the same week replaces it)."""
-    t = saved_times()
-    t[shul] = {"week": shabbat_of(m["at"]), "at": m["at"], "group": m["group"], "parsha": parsha, "text": text}
+def _prayer_names() -> dict:
+    return owner.setting("groups", "prayer_names", {}) or {}
+
+
+def _shul_name(name: str) -> str:
+    def key(value: str) -> str:
+        return re.sub(r"[^\w]", "", clean(value).casefold())
+
+    folded = key(name)
+    for official, aliases in _prayer_names().items():
+        if folded in {key(value) for value in [official, *aliases]}:
+            return official
+    return name
+
+
+def _schedule_text(tm: dict, original: str) -> str:
+    """Take the continuous timetable from the original post."""
+    lines = original.splitlines()
+    first = str(tm.get("first_line") or "").strip()
+    last = str(tm.get("last_line") or "").strip()
+    if first and last:
+        start = next((i for i, line in enumerate(lines) if line.strip() == first), None)
+        if start is not None:
+            end = next((i for i in range(len(lines) - 1, start - 1, -1) if lines[i].strip() == last), None)
+            if end is not None:
+                return "\n".join(lines[start:end + 1])
+    return str(tm.get("text") or "").strip()
+
+
+def save_times(tm: dict, m: dict) -> None:
+    """Store the source post and the whole timetable, retaining older schedules."""
+    original = m.get("full_text", m["text"])
+    text = _schedule_text(tm, original)
+    name = str(tm.get("shul") or "").strip()
+    if not name or not text:
+        return
+    shul = _shul_name(name)
+    kind = tm.get("kind", "legacy")
+    if kind not in ("weekday", "shabbat", "holiday", "general", "legacy"):
+        return
+    fixed = []
+    source_lines = set(line.strip() for line in text.splitlines())
+    if kind != "holiday" and isinstance(tm.get("fixed"), list):
+        relative = shul in (owner.setting("groups", "prayer_sunset_relative", []) or [])
+        for entry in tm["fixed"]:
+            if not isinstance(entry, dict):
+                continue
+            section, line = (str(entry.get(k) or "").strip() for k in ("section", "line"))
+            if line not in source_lines or not line or (section and section not in source_lines):
+                continue
+            if re.search(r"שקיע|sunset|shkiah|צאת הכוכבים", line, re.I):
+                if not relative or re.search(r"\d{1,2}[:.]\d{2}", line):
+                    continue
+            fixed.append({"section": section, "line": line})
     DIR.mkdir(parents=True, exist_ok=True)
-    TIMES.write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
+    with TIMES.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        t = saved_times()
+        posts = t.get(shul, {}).get("posts", [])
+        if not posts and "text" in t.get(shul, {}):
+            posts = [t[shul]]
+        record = {"kind": kind, "week": shabbat_of(m["at"]), "at": m["at"], "group": m["group"],
+                  "parsha": str(tm.get("parsha") or "").strip(), "text": text, "original": original, "fixed": fixed}
+        if any(p["at"] == record["at"] and p.get("original") == original for p in posts):
+            return
+        t[shul] = {"posts": [*posts, record]}
+        tmp = TIMES.with_suffix(".tmp")
+        tmp.write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(TIMES)
     log("times", group=m["group"], line=f"{shul}: {text[:60]}")
 
 
 def current_times(now: datetime | None = None) -> dict:
-    """Only this week's times: last week's are never offered as an answer."""
-    week = shabbat_of((now or datetime.now()).strftime("%Y-%m-%d %H:%M"))
-    return {k: v for k, v in saved_times().items() if v.get("week") == week}
+    """Offer full current timetables or explicitly recurring lines from older posts."""
+    now = now or datetime.now()
+    week = shabbat_of(now.strftime("%Y-%m-%d %H:%M"))
+    cutoff = (now - timedelta(days=7)).isoformat(sep=" ", timespec="minutes")
+    by_kind = {}
+    for name, stored in saved_times().items():
+        shul = _shul_name(name)
+        for record in stored.get("posts", [stored]):
+            if record.get("at", "") and record.get("text"):
+                by_kind.setdefault((shul, record.get("kind", "legacy")), []).append(record)
+    available = {}
+    structured = {(shul, p["at"]) for (shul, kind), posts in by_kind.items() if kind != "legacy" for p in posts}
+    for (shul, kind), posts in by_kind.items():
+        newest = max(posts, key=lambda p: p["at"])
+        if kind == "legacy" and (shul, newest["at"]) in structured:
+            continue
+        key = shul if kind == "legacy" else f"{shul} [{kind}]"
+        if newest["at"] > cutoff and (kind not in ("shabbat", "legacy") or newest.get("week") == week):
+            available[key] = {**newest, "shul": shul}
+            continue
+        regular = next((p for p in sorted(posts, key=lambda p: p["at"], reverse=True) if p.get("fixed")), None)
+        if regular:
+            sections: dict[str, list[str]] = {}
+            for entry in regular["fixed"]:
+                sections.setdefault(entry["section"], []).append(entry["line"])
+            lines = [line for section, entries in sections.items() for line in ([section] if section else []) + entries]
+            available[key] = {**regular, "shul": shul, "text": "\n".join(lines), "regular_only": True}
+    return available
+
+
+def _schedule_replies(refs, times: dict, question: str) -> tuple[list[str], str, int | None]:
+    if not isinstance(refs, list) or not refs or any(not isinstance(k, str) or k not in times for k in refs):
+        return [], "", None
+    hebrew = bool(re.search(r"[\u0590-\u05ff]", question))
+    names = _prayer_names()
+    replies, sources, deadlines = [], [], []
+    for key in dict.fromkeys(refs):
+        row = times[key]
+        shul = row["shul"]
+        aliases = names.get(shul, [])
+        name = aliases[0] if hebrew and aliases else shul
+        note = (" (זמנים קבועים)" if hebrew else " (regular times)") if row.get("regular_only") else ""
+        replies.append(f"{name}{note}\n{row['text']}")
+        sources.append(f"{name} times posted {row['at'][5:]}")
+        if not row.get("regular_only"):
+            posted = datetime.fromisoformat(row["at"])
+            until = posted + timedelta(days=7)
+            if row.get("kind", "legacy") in ("shabbat", "legacy") and row.get("week"):
+                until = min(until, datetime.fromisoformat(row["week"] + "T12:00"))
+            deadlines.append(int(until.timestamp()))
+    return ["\n\n".join(replies)], "; ".join(sources), min(deadlines, default=None)
 
 
 def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[str] = ()) -> list[dict]:
@@ -536,24 +659,28 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
     surfaced = [f"{k}: [{r['group']}, {r['at']}] {r['line']}" for k, r in refs.items()]
     listing = "\n".join(json.dumps({"i": i, "group": m["group"], "profile": profile_of(m["group"]),
                                     **({"owner_note": note_of(m["group"])} if note_of(m["group"]) else {}),
-                                    "sender": m["sender"], "at": m["at"], "text": m["text"]}, ensure_ascii=False)
+                                    "sender": m["sender"], "at": m["at"], "text": m.get("full_text", m["text"])}, ensure_ascii=False)
                         for i, m in enumerate(new))
     now = datetime.now()
-    times = current_times(now)
-    others = sorted(set(saved_times()) - set(times))
-    listed = "\n".join(f"- {k} (posted {v['at']} in {v['group']}{', ' + v['parsha'] if v.get('parsha') else ''}): {v['text']}"
-                       for k, v in times.items()) or "(none yet this week)"
-    if others:
-        listed += "\nOther shuls with older times (don't use those times; reuse the names): " + ", ".join(others)
+    prayer_times = owner.setting("groups", "prayer_times", False)
+    times = current_times(now) if prayer_times else {}
+    listed = "\n".join(
+        f"- {key} ({'regular times only, ' if row.get('regular_only') else ''}posted {row['at']}"
+        f"{', ' + row['parsha'] if row.get('parsha') else ''}): {row['text']}"
+        for key, row in times.items()
+    ) or "(none available)"
+    if names := _prayer_names():
+        listed += "\nShul aliases: " + "; ".join(f"{name}: {', '.join(aliases)}" for name, aliases in names.items())
     offer_rules, offers, seen_texts = offer_context(kids, texted)
-    times_parts = PRAYER_TIMES if owner.setting("groups", "prayer_times", False) else NO_PRAYER_TIMES
+    times_parts = PRAYER_TIMES if prayer_times else NO_PRAYER_TIMES
     ans = claude.ask(DIGEST.format(now=now.strftime("%A %Y-%m-%d %H:%M"), offer_rules=offer_rules, about=owner.about(),
                                    profiles="\n".join(f"- {p}: {describe(p, profiles)}" for p in sorted(used)),
                                    surfaced="\n".join(f"- {s}" for s in surfaced) or "(nothing)",
                                    **{k: v.format(shabbat=shabbat_of(now.strftime("%Y-%m-%d %H:%M")), times=listed)
                                       for k, v in times_parts.items()},
                                    messages=listing), [], model=model, connect_wait=0)
-    out, seen = [], set()
+    out, seen, decisions = [], set(), []
+    new_schedules = {}
     for raw in ans.text.splitlines():
         raw = raw.strip().strip(",")
         if not raw.startswith("{"):
@@ -562,16 +689,29 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
             d = json.loads(raw)
         except ValueError:
             continue
+        if not isinstance(d, dict):
+            continue
         i, do = d.get("i"), d.get("do")
         if not (isinstance(i, int) and 0 <= i < len(new)) or do not in ("card", "summary", "daily", "skip", "ask", "update") \
                 or i in seen:
             continue
         seen.add(i)
-        m = new[i]
+        decisions.append(d)
         tm = d.get("times")
-        if isinstance(tm, dict) and str(tm.get("shul") or "").strip() and str(tm.get("text") or "").strip():
-            save_times(str(tm["shul"]).strip()[:40], str(tm["text"]).strip()[:600], str(tm.get("parsha") or "").strip()[:30], m)
-            times = current_times(now)
+        if prayer_times and isinstance(tm, dict):
+            message = new[i]
+            save_times(tm, message)
+            new_schedules[i] = (message["at"], message.get("full_text", message["text"]))
+    if new_schedules:
+        times = current_times(now)
+        for index, (posted, original) in new_schedules.items():
+            for row in list(times.values()):
+                if not row.get("regular_only") and row["at"] == posted and row.get("original") == original:
+                    times[f"new:{index}"] = row
+                    break
+    for d in decisions:
+        i, do = d["i"], d["do"]
+        m = new[i]
         url = str(d.get("url") or "").strip()
         rec = {"do": do, "group": m["group"], "sender": m["sender"], "at": m["at"], "text": m["text"],
                "telegram": m.get("app") == "telegram",
@@ -583,12 +723,10 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
                "replies": [x.strip()[:120] for x in d.get("replies")
                            if isinstance(x, str) and x.strip() and script.same_language(m["text"], x)][:2]
                           if do == "card" and isinstance(d.get("replies"), list) else []}
-        used_times = [times[k] | {"shul": k} for k in (d.get("uses_times") or []) if isinstance(k, str) and k in times]
-        if rec["replies"] and used_times:
-            rec["times_from"] = "; ".join(f"{t['shul']} times posted {t['at'][5:]}{' (' + t['parsha'] + ')' if t.get('parsha') else ''}"
-                                          for t in used_times)
-        elif rec["replies"] and d.get("uses_times"):
-            rec["replies"] = []                 # it used times we don't have for this week: no ready answer
+        if d.get("uses_times"):
+            rec["replies"], source, rec["times_until"] = _schedule_replies(d["uses_times"], times, m["text"])
+            if source:
+                rec["times_from"] = source
         if do == "update":
             ref = refs.get(str(d.get("ref", "")))
             if not ref or not rec["line"]:
@@ -625,6 +763,10 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
             # News channels: news that can wait, waits for the round-up; what
             # can't wait is a card (e.g. a recorded talk can wait for the round-up).
             do = rec["do"] = "daily"
+        if do in ("daily", "summary") and rec["url"] and "updates" in (profile_of(m["group"]) or "").split(","):
+            from . import mail_review
+            if mail_review.source_already_covered(rec["url"]):
+                do = rec["do"] = "skip"
         log(do, group=m["group"], line=rec["line"] or m["text"][:80])
         if do in ("card", "summary", "daily", "update") and rec["line"]:
             rec.setdefault("nid", item_id(rec))

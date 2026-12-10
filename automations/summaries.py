@@ -68,14 +68,15 @@ def page(pending: list[list[str]]) -> list[list[str]]:
 
 
 def post(name: str, title: str, items: list[tuple[str, str]], nid: str | None = None,
-         priority: str = "low", buttons=()) -> list[tuple[str, str]]:
+         priority: str = "low", buttons=(), on_tap: str | None = None) -> list[tuple[str, str]]:
     """Show the unseen `items` ((id, line), oldest first). Returns them.
     buttons: (label, command, item id): an extra button, shown while that
-    line is on the card (e.g. the morning weather line's "↪ Weather to …")."""
+    line is on the card (e.g. the morning weather line's "↪ Weather to …").
+    on_tap opens the source when the owner taps the card itself."""
     st = _load(name)
     seen = set(st.get("seen", []))
     st.update(pending=[[i, l] for i, l in items if i not in seen], title=title,
-              nid=nid or name, priority=priority, buttons=[list(b) for b in buttons])
+              nid=nid or name, priority=priority, buttons=[list(b) for b in buttons], on_tap=on_tap)
     _save(name, st)
     render(name)
     return [(i, l) for i, l in st["pending"]]
@@ -99,7 +100,7 @@ def render(name: str) -> None:
     cmd = f"{shlex.quote(str(ROOT / 'bin' / 'automations'))} seen {shlex.quote(name)} {shlex.quote(ids)}"
     android.notify(f"{st.get('title', name)} ({len(pending)})",
                    "\n".join(dg.LTR + l for _, l in shown) + f"\n{dg.LTR}{end}",
-                   notif_id=nid, priority=st.get("priority", "low"),
+                   notif_id=nid, priority=st.get("priority", "low"), on_tap=st.get("on_tap"),
                    buttons=[("✓ Hide these lines", cmd)]       # only these lines; the originals are untouched
                    + [(label, extra) for label, extra, item in st.get("buttons", []) if item in ids.split(",")])
 

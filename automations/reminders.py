@@ -16,6 +16,7 @@ import urllib.parse
 
 import json
 import re
+import shlex
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -36,20 +37,55 @@ def outside_quiet(t: datetime) -> datetime:
     return quiet.after(t)
 
 
-TIME = re.compile(r"(?<![\d:/.])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d/])")
-NOT_TODAY = re.compile(r"\btomorrow\b|מחר|next week|שבוע הבא|\b\d{1,2}/\d{1,2}\b", re.I)
-BEFORE = timedelta(minutes=15)      # "⏰ At …": this long before the time the item is about
-LATER = timedelta(hours=1)          # "⏰ In an hour"
+TIME = re.compile(r"(?<![\w:/.])([01]?\d|2[0-3])[:.]([0-5]\d)(?:\s*([ap])\.?m\.?)?(?![\d/])", re.I)
+DATE = re.compile(r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{4})?)(?=\b|T\d)")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+WEEKDAY = re.compile(r"\b(?:(next)\s+)?(" + "|".join(WEEKDAYS) + r")\b", re.I)
+LATER = timedelta(hours=1)
+SHORT = timedelta(minutes=15)
+MIN_LEAD = timedelta(minutes=30)
 
 
-def deadline_in(text: str, now: datetime) -> datetime | None:
-    """The time today an item is about ("pick up the kids by 12:30" -> 12:30
-    today), from times written in it; None if it names none, or another day.
-    The latest time counts (a reminder after it is useless)."""
-    if not text or NOT_TODAY.search(text):
+def deadline_in(text: str, now: datetime, day: date | None = None) -> datetime | None:
+    """Use the earliest stated time, or the start of a known day with no time."""
+    text = re.sub(r"https?://\S+", "", text or "")
+    if day is None:
+        if named := DATE.search(text):
+            try:
+                if "/" in named[0]:
+                    parts = list(map(int, named[0].split("/")))
+                    day = date(parts[2] if len(parts) == 3 else now.year, parts[1], parts[0])
+                else:
+                    day = date.fromisoformat(named[0])
+            except ValueError:
+                return None
+        elif re.search(r"\btomorrow\b|מחר", text, re.I):
+            day = now.date() + timedelta(days=1)
+        elif re.search(r"\byesterday\b|אתמול", text, re.I):
+            day = now.date() - timedelta(days=1)
+        elif named := WEEKDAY.search(text):
+            offset = (WEEKDAYS.index(named[2].lower()) - now.weekday()) % 7
+            day = now.date() + timedelta(days=offset or (7 if named[1] else 0))
+        elif re.search(r"\b(today|tonight)\b|היום|הלילה", text, re.I):
+            day = now.date()
+    text = re.sub(r"(\d{4}-\d\d-\d\d)T(?=\d\d:)", r"\1 ", text)
+    times = []
+    for hour, minute, meridiem in TIME.findall(DATE.sub("", text)):
+        h = int(hour)
+        if meridiem and 1 <= h <= 12:
+            h = h % 12 + 12 * (meridiem.lower() == "p")
+        times.append(time(h, int(minute)))
+    if times or day:
+        return datetime.combine(day or now.date(), min(times, default=time.min))
+    return None
+
+
+def local_time(value: str) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
         return None
-    times = [datetime.combine(now.date(), time(int(h), int(m))) for h, m in TIME.findall(text)]
-    return max(times) if times else None
+    return parsed.astimezone().replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
 def target(which: str, now: datetime, day: date | None = None) -> datetime:
@@ -72,42 +108,58 @@ def target(which: str, now: datetime, day: date | None = None) -> datetime:
 
 def buttons(nid: str, now: datetime, day: date | None = None,
             which: tuple[str, ...] = ("evening", "morning"), deadline: datetime | None = None) -> list[tuple[str, str]]:
-    """The reminder buttons that make sense now (at most two), for an item about
-    `day` (None: not tied to a day):
-    - a time today in it (`deadline`): "⏰ At …" shortly before it, if that's still ahead,
-      and never a reminder after it (an item due at noon gets no "remind me tonight");
-    - about today: later today, "⏰ In an hour" (unless "⏰ At …" comes sooner, or it
-      would be evening by then); "tonight" only when nothing earlier fits;
-    - about tomorrow: tonight, and tomorrow morning;
-    - further off: tonight (part of it, like signing up, may be sooner), and the
-      evening before it, not tomorrow;
-    - not tied to a day: tonight (and tomorrow, if asked for).
-    Tonight is only offered before the evening, and not on Saturday."""
-    import shlex
+    """Show at most two reminder options, checking the deadline when known."""
     cmd = f"{shlex.quote(str(ROOT / 'bin' / 'automations'))} remind {shlex.quote(nid)}"
-    out = []
-    evening = datetime.combine(now.date(), EVENING)
-    at = None
+    if not which:
+        return []
+    if deadline is None and day:
+        deadline = datetime.combine(day, time.min)
     if deadline is not None:
-        at = deadline - BEFORE
-        if at - now >= timedelta(minutes=10) and outside_quiet(at) == at:
-            out.append((f"⏰ At {at:%H:%M}", f"{cmd} {at:%H:%M}"))
-        else:
-            at = None
-    if day == now.date():
-        later = now + LATER
-        if later < evening - timedelta(hours=1) and (at is None or later < at) and outside_quiet(later) == later:
-            out.append(("⏰ In an hour", f"{cmd} hour"))
-    if deadline is not None and deadline <= evening:
-        return out
-    if "evening" in which and now.time() < time(18, 30) and now.weekday() != 5 and not (day == now.date() and out):
+        return _dated_buttons(cmd, now, which, deadline)
+    out = []
+    tonight = datetime.combine(now.date(), EVENING)
+    if "evening" in which and now.time() < time(18, 30) and outside_quiet(tonight) == tonight:
         out.append(("⏰ Remind me tonight", f"{cmd} evening"))
-    if "morning" in which and day is not None and day > now.date() + timedelta(days=1):
-        t = target("before", now, day)
-        out.append((f"⏰ {t:%a} eve", f"{cmd} before"))
-    elif "morning" in which and (day is None or day > now.date()):
+    morning = datetime.combine(now.date() + timedelta(days=1), MORNING)
+    if "morning" in which and outside_quiet(morning) == morning:
         out.append(("⏰ Remind me tomorrow", f"{cmd} morning"))
-    return out[:2]
+    return out
+
+
+def _dated_buttons(cmd: str, now: datetime, which: tuple[str, ...], deadline: datetime) -> list[tuple[str, str]]:
+    """Offer fixed times with room to act, accounting for quiet time."""
+    day = deadline.date()
+    today = now.date()
+    tonight = datetime.combine(today, EVENING)
+    eve = datetime.combine(day - timedelta(days=1), EVENING)
+    cutoff = deadline - LATER
+    candidates = []
+    if "evening" in which:
+        candidates.append((tonight, "Remind me tonight"))
+    if "morning" in which and day > today + timedelta(days=1):
+        candidates.append((eve, f"{eve:%a} eve"))
+    elif "morning" in which and day > today and deadline.time() != time.min:
+        candidates.append((datetime.combine(day, MORNING), "Remind me tomorrow"))
+    if day == today:
+        candidates.insert(0, (now + LATER, "In an hour"))
+    if deadline.time() != time.min and day <= today + timedelta(days=1):
+        label = f"At {cutoff:%H:%M}" if cutoff.date() == today else f"{cutoff:%a %H:%M}"
+        candidates.append((cutoff, label))
+    times = {}
+    for when, label in candidates:
+        when = when.replace(second=0, microsecond=0)
+        if now < when <= cutoff and outside_quiet(when) == when:
+            times.setdefault(when, label)
+    if not times:
+        later = (now + LATER).replace(second=0, microsecond=0)
+        if later <= cutoff and outside_quiet(later) == later:
+            times[later] = "In an hour"
+    if not times and deadline - now <= 2 * LATER:
+        soon = (now + SHORT).replace(second=0, microsecond=0)
+        if soon <= deadline - MIN_LEAD and outside_quiet(soon) == soon:
+            times[soon] = f"At {soon:%H:%M}"
+    return [(f"⏰ {label}", f"{cmd} {when.isoformat(timespec='minutes')}")
+            for when, label in sorted(times.items())[:2]]
 
 
 def describe(t: datetime, now: datetime | None = None) -> str:
@@ -138,12 +190,14 @@ def _save(cards: dict) -> None:
 
 def offer(nid: str, title: str, text: str, card_buttons: list[tuple[str, str]],
           priority: str = "high", day: date | None = None, now: datetime | None = None,
-          which: tuple[str, ...] = ("evening", "morning")) -> None:
+          which: tuple[str, ...] = ("evening", "morning"), deadline: datetime | None = None) -> None:
     """Remember a card that's up with reminder buttons, so it can come back."""
     now = now or datetime.now()
     cards = {k: v for k, v in _load().items()
              if v.get("due") or v.get("saved", "") >= (now - timedelta(days=KEEP_DAYS)).isoformat()}
-    cards[nid] = {"title": title, "text": text, "buttons": [list(b) for b in card_buttons],
+    if deadline is None and day:
+        deadline = datetime.combine(day, time.min)
+    cards[nid] = {"deadline": deadline.isoformat() if deadline else None, "title": title, "text": text, "buttons": [list(b) for b in card_buttons],
                   "priority": priority, "day": day.isoformat() if day else None,
                   "saved": now.isoformat(timespec="minutes"), "due": None, "which": list(which)}
     _save(cards)
@@ -157,8 +211,21 @@ def snooze(nid: str, which: str, now: datetime | None = None) -> datetime | None
     c = cards.get(nid)
     if not c:
         return None
-    day = date.fromisoformat(c["day"]) if which == "before" and c.get("day") else None
-    due = target(which, now, day)
+    day = date.fromisoformat(c["day"]) if c.get("day") else None
+    saved = local_time(c.get("saved") or "") or now
+    deadline = local_time(c.get("deadline") or "")
+    if "deadline" not in c:
+        deadline = deadline_in(c["title"], saved, day)
+    if re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", which):
+        due = local_time(which)
+        if due is None or due != outside_quiet(due):
+            return None
+    elif which in ("evening", "morning", "before", "hour") or re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", which):
+        due = target(which, now if which == "hour" else saved, day if which == "before" else None)
+    else:
+        return None
+    if due <= now or (deadline is not None and due > deadline - MIN_LEAD):
+        return None
     c["due"] = due.isoformat(timespec="minutes")
     _save(cards)
     return due

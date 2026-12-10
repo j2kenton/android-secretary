@@ -57,7 +57,8 @@ label = "📲 Approve in Mashov"
 # Groups get a profile automatically (or by asking); also built in: school, active.
 [groups]
 kids = "Noa: grade 1. Ari: grade 10. Ben: kindergarten."
-# prayer_times = true     # groups that post a weekly schedule: keep it, and answer questions about it from it
+# prayer_times = true     # keep full posted timetables and suggest them in replies
+# prayer_sunset_relative = ["Example Synagogue"]   # keep confirmed recurring sunset offsets for these shuls
 # never_fits = """Adults-only events are "" too"""   # offers that never fit the family, said to Claude as is
 
 # Chats where only some posts matter (a regional alerts channel): posts matching the
@@ -68,6 +69,9 @@ kids = "Noa: grade 1. Ari: grade 10. Ben: kindergarten."
 
 # [groups.paused]               # pause a profile or group until a time: skipped, still cleared
 # shuttle = "2030-01-04 16:30"
+
+# [groups.prayer_names]    # canonical name -> preferred Hebrew name, then any other aliases
+# "Example Synagogue" = ["בית כנסת לדוגמה", "Example Shul"]
 
 [groups.profiles]
 news = "News groups, channels and bots. A card only for something that affects the owner today (a closure, a strike, a security alert); the rest at most a summary line."
@@ -124,6 +128,15 @@ days = 90
 label = "Newsletters"
 max_lines = 3
 interests = "front-end developer (React, TypeScript); what changes their day-to-day work"
+# mark_read_label_id = "Label_123"   # exact Gmail ID, only for a label you want marked read after processing
+# priority = true                   # optional hourly card tier via the ai_newsletter_priority action
+
+# Optional Gmail review routes. Reference @mail_review from a gmail_review clock action.
+# Use gmail_review_summary for the daily summary, or weekly = true for the weekly one.
+# [mail_review.routes.learning]
+# query = "from:newsletter@example.com"
+# senders = ["newsletter@example.com"]
+# description = "Summarize useful training news. Keep messages needing action visible."
 
 # Mailing lists read as one daily line instead of email by email.
 [email_lists."green hills"]

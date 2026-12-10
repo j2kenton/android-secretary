@@ -632,11 +632,14 @@ def whatsapp_jids(refresh: bool = False) -> dict[str, str]:
     return known
 
 
-def jid_for(name: str) -> str | None:
-    """The chat id for a name (exact, else a chat whose name contains it)."""
+def jid_for(name: str, *, exact: bool = False) -> str | None:
+    """Find a chat by name, with an optional partial match."""
     known = whatsapp_jids()
     n = re.sub("[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", name).replace("׳", "'").strip()
-    return known.get(n) or next((j for k, j in known.items() if n and n in k), None)
+    jid = known.get(n)
+    if jid or exact:
+        return jid
+    return next((j for k, j in known.items() if n and n in k), None)
 
 
 def cmd_open_whatsapp_number(number: str) -> str | None:

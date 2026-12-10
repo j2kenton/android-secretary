@@ -41,6 +41,14 @@ class SummaryTests(unittest.TestCase):
         summaries.mark_seen("t", ["id7", "id8", "id9", "id10"])
         self.remove.assert_called_with("t")
 
+    def test_tap_action_survives_pagination(self):
+        items = [(f"id{n}", f"line {n} " + "x" * 30) for n in range(10)]
+        summaries.post("t", "Family chat", items, on_tap="open group")
+        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open group")
+        summaries.mark_seen("t", [f"id{n}" for n in range(7)])
+        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open group")
+        self.assertEqual(self.notify.call_args.kwargs["buttons"][0][0], "✓ Hide these lines")
+
     def test_an_extra_button_shows_while_its_line_is_on_the_card(self):
         summaries.post("t", "Title", [("w", "☁ 22°/12°"), ("x", "other")], buttons=[("↪ Weather to Dana", "CMD", "w")])
         self.assertEqual(self.notify.call_args.kwargs["buttons"][1], ("↪ Weather to Dana", "CMD"))

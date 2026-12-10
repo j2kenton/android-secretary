@@ -32,7 +32,7 @@ class GenericPromptTests(unittest.TestCase):
                 ("groups", "never_fits"): "Opera nights are \"\" too"}
         p = self.fill(lambda t, k, d=None: mine.get((t, k), d))
         self.assertIn("About the owner: Lives in Ruritania.", p)
-        self.assertIn("Prayer times posted for this week (Shabbat X)", p)
+        self.assertIn("Available prayer schedules (approaching Shabbat: X)", p)
         self.assertIn("doesn't say. Opera nights are \"\" too;", p)
 
 
@@ -364,8 +364,27 @@ class GroupTests(unittest.TestCase):
         with mock.patch.object(groups.claude, "ask", return_value=Answer(ans, [], "")) as ask:
             out = groups.digest({"minyan": ".."})
         self.assertIn("13:30 מנחה א'", ask.call_args.args[0])                # the saved times reach Claude
-        self.assertEqual(out[0]["replies"], ["בית הכנסת הגדול מנחה 13:30"])
+        self.assertEqual(out[0]["replies"], ["בית הכנסת הגדול\n13:30 מנחה א'"])
         self.assertIn("בית הכנסת הגדול times posted", out[0]["times_from"])
+
+    def test_prayer_timetable_keeps_whole_source_and_expires_only_variable_rows(self):
+        post = {"at": "2026-12-01 10:30", "group": "Times",
+                "text": "Regular weekday timetable\n06:30 Shacharit\n16:20 Mincha\n20:30 Maariv\nDonations"}
+        groups.save_times({"shul": "Hill", "kind": "weekday",
+                           "first_line": "Regular weekday timetable", "last_line": "20:30 Maariv",
+                           "fixed": [{"section": "Regular weekday timetable", "line": "06:30 Shacharit"},
+                                     {"section": "", "line": "20:30 Maariv"},
+                                     {"section": "", "line": "19:10 Made up"}]}, post)
+        latest = groups.saved_times()["Hill"]["posts"][-1]
+        self.assertEqual(latest["original"], post["text"])
+        fresh = groups.current_times(datetime(2026, 12, 8, 10, 29))
+        reply, _, expires = groups._schedule_replies(["Hill [weekday]"], fresh, "What time is Mincha?")
+        self.assertEqual(reply, ["Hill\nRegular weekday timetable\n06:30 Shacharit\n16:20 Mincha\n20:30 Maariv"])
+        self.assertEqual(expires, int(datetime(2026, 12, 8, 10, 30).timestamp()))
+        stale = groups.current_times(datetime(2026, 12, 8, 10, 30))
+        reply, _, expires = groups._schedule_replies(["Hill [weekday]"], stale, "What time is Maariv?")
+        self.assertEqual(reply, ["Hill (regular times)\nRegular weekday timetable\n06:30 Shacharit\n20:30 Maariv"])
+        self.assertIsNone(expires)
 
     def test_last_weeks_times_are_never_offered(self):
         groups.assign("Times", "minyan")

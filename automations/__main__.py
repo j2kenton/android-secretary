@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     sn.add_argument("ids", help="comma-separated line ids")
     rm = sub.add_parser("remind", help="a card's ⏰ button: bring the card back tonight (evening) or tomorrow (morning)")
     rm.add_argument("nid")
-    rm.add_argument("when", help="evening, morning, before (the evening before its day), hour, or HH:MM today")
+    rm.add_argument("when", help="evening, morning, before (the evening before its day), hour, HH:MM today, or a local ISO date and time")
     sm = sub.add_parser("sms", help="a card's send button: text, check it went, then remove the card")
     sm.add_argument("number")
     sm.add_argument("text")
@@ -175,8 +175,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "remind":                      # from a tap: no config needed
         from . import android, reminders
         due = reminders.snooze(a.nid, a.when)
-        android.toast(f"I'll remind you {reminders.describe(due)}" if due else "That card can't come back (too old)")
-        return 0
+        android.toast(f"I'll remind you {reminders.describe(due)}" if due else "That reminder time is no longer available")
+        return 0 if due else 1
     try:
         if not paths.RULES.exists():
             raise SystemExit(f"No {paths.RULES.name}: copy rules.example.toml to rules.toml and make it yours "

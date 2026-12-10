@@ -1,0 +1,65 @@
+"""Targeted Gmail review tests, with connector and phone calls captured."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from automations import claude, mail_review, newsletters
+
+
+ID = "abcdef1234567890"
+OTHER = "abcdef1234567891"
+ROUTES = {"school": {"query": "from:school@example.com", "senders": ["school@example.com"],
+                     "description": "School updates"}}
+
+
+def answer(tier="card", subject="Change of room", *, safe=True, attachment=False, read=True):
+    doc = {"id": ID, "thread_id": OTHER, "label_ids": ["UNREAD"],
+           "payload": {"mime_type": "text/plain", "headers": [{"name": "From", "value": "School <school@example.com>"},
+                                                               {"name": "Subject", "value": subject}],
+                       "body": {"content": "A class meets in room B."}}}
+    search = {"emails": [{"id": ID, "has_attachment": attachment}]}
+    results = [search, doc] if read else [search]
+    decision = {"id": ID, "route": "school", "title": "Class update", "line": "A class meets in room B.",
+                "safe_read": safe, "tier": tier}
+    return claude.Answer(json.dumps(decision), [], "\n".join(json.dumps({"structured_content": x}) for x in results))
+
+
+class GmailReviewTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(tempfile.mkdtemp())
+        self.enterContext(patch.object(mail_review, "STATE", root / "review.json"))
+        self.enterContext(patch.object(mail_review.quiet, "active", return_value=False))
+
+    def test_search_without_a_full_read_is_insufficient(self):
+        self.assertEqual(list(mail_review._match_mail(answer(read=False), ROUTES, set())), [])
+
+    def test_sensitive_notice_or_attachment_stays_unread(self):
+        for result in (answer(subject="Action required: permission slip"), answer(attachment=True)):
+            [row] = mail_review._match_mail(result, ROUTES, set())
+            self.assertFalse(row["safe"])
+
+    def test_mark_read_depends_on_successful_card_delivery(self):
+        post = Mock(side_effect=[OSError("notify failed"), None])
+        with patch.object(claude, "ask", side_effect=[answer(), claude.Answer("NONE", [], "")]), \
+             patch.object(newsletters, "_modify_messages") as modify:
+            with self.assertRaises(OSError):
+                mail_review.scan({"routes": ROUTES}, post, set(), Mock())
+            modify.assert_not_called()
+            counts = mail_review.scan({"routes": ROUTES}, post, set(), Mock())
+            self.assertEqual(counts["read"], 1)
+            modify.assert_called_once_with([ID], remove=["UNREAD"])
+
+    def test_summary_is_acknowledged_after_render(self):
+        post = Mock()
+        with patch.object(claude, "ask", return_value=answer("summary")), \
+             patch.object(newsletters, "_modify_messages") as modify, \
+             patch.object(mail_review.summaries, "post", return_value=[(ID, "A class meets in room B.")]), \
+             patch.object(mail_review.summaries, "seen", return_value=set()):
+            mail_review.scan({"routes": ROUTES}, post, set(), Mock())
+            modify.assert_not_called()
+            post.assert_not_called()
+            self.assertEqual(mail_review.post_summaries(), 1)
+            modify.assert_called_once_with([ID], remove=["UNREAD"])

@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import shlex
+import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -35,6 +36,7 @@ from . import quiet
 from . import shabbat
 from . import summaries
 from . import newsletters as newsl
+from . import mail_review
 from . import reminders
 from . import extract as ext
 from . import urgent as urg
@@ -219,7 +221,7 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
                 buttons = [b for b in buttons if b[1] != opener[1]]
     if len(buttons) >= 3:                       # three share the width: about 9 characters each show
         buttons = [(_short(label), cmd) for label, cmd in buttons]
-    buttons = [(label, f"{cmd}; {done}") for label, cmd in buttons]
+    buttons = [(label, f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}") for label, cmd in buttons]
     android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap)
 
 
@@ -353,7 +355,7 @@ def _school_card(r: dict, today=None, forward_to="", label: str = "", school: di
     body = f"{who}\n{original[:220]}{'…' if len(original) > 220 else ''}" if original else f"{line}\n{dg.LTR}{who}"
     _card_with_reminders(sch.item_id(r), f"🏫 {sch.label(r['date'], today)}: {line}",
                          body, [button] if button else [],
-                         day=date.fromisoformat(r["date"]))
+                         day=date.fromisoformat(r["date"]), about=f"{line}\n{original}")
 
 
 def _without_times(text: str) -> str:
@@ -364,15 +366,17 @@ def _without_times(text: str) -> str:
 
 def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[str, str]],
                          priority: str = "high", day=None, which=("evening", "morning"),
-                         about: str | None = None, opens: tuple[str, str] | None = None) -> None:
+                         about: str | None = None, opens: tuple[str, str] | None = None,
+                         deadline: datetime | None = None) -> None:
     """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
     many as fit in three: a reminder never pushes out the card's own button).
     A reminder takes the card away and brings it back then, with the same
     buttons (reminders.py)."""
-    reminders.offer(nid, title, text, buttons, priority, day, which=tuple(which))
     now = datetime.now()
-    extra = reminders.buttons(nid, now, day, which, deadline=None if day and day != now.date() else reminders.deadline_in(
-                                     about if about is not None else _without_times(f"{title}\n{text}"), now))
+    if deadline is None:
+        deadline = reminders.deadline_in(about if about is not None else _without_times(f"{title}\n{text}"), now, day)
+    reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline)
+    extra = reminders.buttons(nid, now, day, which, deadline=deadline)
     _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority, opens=opens)
 
 
@@ -399,7 +403,8 @@ def reminders_due(event, **_):
         buttons = [(label, reminders.redate_button(cmd, written, today) if label.startswith(("↪", "📋")) else cmd)
                    for label, cmd in c["buttons"]]
         _card_with_reminders(c["nid"], title, reminders.redate(c["text"], written, today), buttons, c["priority"], day,
-                             c.get("which") or ("evening", "morning"))
+                             c.get("which", ("evening", "morning")),
+                             deadline=reminders.local_time(c.get("deadline") or ""))
 
 
 def _written(c: dict) -> date:
@@ -424,12 +429,123 @@ def _email_card(item: dict, school: dict | None = None) -> bool:
     return True
 
 
+def ai_newsletter_priority(event, newsletters: dict | None = None, **_):
+    """Check the AI newsletter label without blocking the notification loop."""
+    config = newsletters or {}
+    if not config.get("priority"):
+        return
+
+    def post(thread: str, line: str) -> None:
+        sender, _, takeaway = line.partition(":")
+        url = f"https://mail.google.com/mail/#all/{thread}"
+        _own_card(f"ai-mail-{thread}", f"🤖 {sender}", takeaway.strip(),
+                  [("🔗 Open in Gmail", android.cmd_open_url(url))], priority="high")
+
+    def check():
+        try:
+            counts = newsl.check_priority(config, post)
+        except (claude.ClaudeError, android.AndroidError, OSError) as e:
+            log.warning("AI newsletter check failed: %s", e)
+            return FAILED
+        if counts:
+            log.info("AI newsletter check: %d classified, %d cards", counts["classified"], counts["posted"])
+
+    if event.get("test"):
+        return check()
+    threading.Thread(target=check, name="ai-newsletter-check", daemon=True).start()
+
+
+def gmail_review(event, config: dict | None = None, calendars: dict | None = None,
+                 school: dict | None = None, **_):
+    """Scan the approved Gmail sources in the background."""
+    config = config or {}
+
+    def already_booked(row):
+        event = secretary._event(row.get("event"))
+        if not event or not calendars or not calendars.get("Personal"):
+            return False
+        start = reminders.local_time(event["start"])
+        if start is None:
+            return False
+        hits = cal.events(start - timedelta(minutes=1), start + timedelta(minutes=1))
+        return any(e["calendar_id"] == calendars["Personal"] and e["begin"] == start
+                   and e["title"].strip().casefold() == event["title"].strip().casefold()
+                   for e in hits or [])
+
+    def post(row):
+        name = row["route"]
+        key = row["id"]
+        if name == "interviews":
+            key = f"{row['sender']}|{row['session']}" if row["session"] else row["thread"]
+        nid = "mail-review-" + hashlib.sha1(f"{name}|{key}".encode()).hexdigest()[:12]
+        title = f"{'🏫' if name == 'school' else '💼' if name == 'jobs' else '✉️'} {row['title']}"
+        url = f"https://mail.google.com/mail/#all/{row['thread']}"
+        opener = ("🔗 Open in Gmail", android.cmd_open_url(url))
+        buttons = [opener]
+        if name == "school":
+            approve = _approval_button([row["title"], row["line"]], school)
+            if approve:
+                buttons.insert(0, approve)
+        event = secretary._event(row.get("event")) if name in ("school", "interviews") else None
+        if event:
+            start = reminders.local_time(event["start"])
+            found = cal.where(start, event["title"], calendars) if start is not None and calendars else None
+            status = cal.note(found)
+            if status:
+                row = {**row, "line": f"{row['line']}\n{dg.LTR}📅 {status}"}
+            if not cal.there(found):
+                add = _calendar_button({"event": event, "text": row["line"]})
+                if add:
+                    buttons.insert(0, add)
+        _own_card(nid, title, row["line"], buttons[:3], priority="high")
+
+    def run():
+        try:
+            live = {n.get("tag") for n in android.notifications() if n.get("packageName") == "com.termux.api"}
+        except android.AndroidError:
+            live = set()
+        try:
+            counts = mail_review.scan(config, post, live, already_booked)
+        except (claude.ClaudeError, assistant.AssistantError, android.AndroidError, OSError) as e:
+            log.warning("Gmail review failed: %s", e)
+            return FAILED
+        if counts:
+            log.info("Gmail review: %d processed, %d cards, %d labelled, %d marked read",
+                     counts["new"], counts["cards"], counts["labelled"], counts["read"])
+
+    if not config or quiet.active():
+        return
+    if event.get("test"):
+        return run()
+    threading.Thread(target=run, name="gmail-review", daemon=True).start()
+
+
+def gmail_review_summary(event, weekly: bool = False, school: dict | None = None, **_):
+    """Post queued Gmail summary lines and acknowledge messages that were shown."""
+    def run():
+        try:
+            jobs = newsl._load(VAR / "state.json").get("actions", {}).get("secretary_triage", {}).get("jobs", [])
+            jobs = [job for job in jobs if job.get("ts", 0) >= time.time() - JOB_DAYS * 86400]
+            marked = mail_review.post_summaries(weekly=weekly, existing={
+                "jobs": ("jobs", lambda: _jobs_card(jobs)),
+                "school": ("school", lambda: _school_summary_card(school)),
+            })
+        except (claude.ClaudeError, assistant.AssistantError, android.AndroidError, OSError) as e:
+            log.warning("Gmail review summary failed: %s", e)
+            return FAILED
+        log.info("Gmail review summary: %d marked read", marked)
+
+    if event.get("test"):
+        return run()
+    threading.Thread(target=run, name="gmail-review-summary", daemon=True).start()
+
+
 def notification_digest(event, title: str = "☀️ Morning", noise: dict | None = None,
                         ignore_packages=(), ignore_titles=(), max_items: int = 8,
                         email: bool = False, email_since_hour: int = 17, email_max: int = 5,
                         ensemble_status: bool = False, school: dict | bool = False,
                         weather: dict | None = None, weather_tomorrow: bool = False,
-                        newsletters: dict | None = None, **_):
+                        newsletters: dict | list[dict] | None = None, **_):
     """The morning overview, as a summary card you page through like the others
     (summaries.py, "✓ Hide these lines"): the weather, then each notification
     on the phone that has no card of its own, one readable line each, then a
@@ -485,11 +601,12 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
                 extra.append((fwd[0].replace("↪ Forward to ", "↪ Weather to "), fwd[1], lines[0]))
         except (wx.WeatherError, KeyError) as e:
             log.warning("weather check failed: %s", e)
-    if newsletters:                                # 📚 the newsletters' best, read once a day (newsletters.py)
+    newsletter_configs = [newsletters] if isinstance(newsletters, dict) else newsletters or []
+    for config in newsletter_configs:
         try:
-            lines += newsl.lines(newsletters)
+            lines += newsl.lines(config)
         except claude.ClaudeError as e:
-            log.warning("newsletters check failed: %s", e)
+            log.warning("newsletters check failed for %s: %s", config.get("label"), e)
     status = []
     if ensemble_status:                            # only when it needs the owner
         st = ensemble.state()
@@ -921,11 +1038,12 @@ def _one_job_email(r: dict) -> bool:
     return not r.get("title", "").startswith("Snoozed:") and not re.search(r"\bother jobs?\b", r.get("text", ""), re.I)
 
 
-def _jobs_card(jobs: list[dict]) -> None:
+def _jobs_card(jobs: list[dict]) -> list[tuple[str, str]]:
     def line(j: dict) -> str:
         what = f"{j['company']} · {j['role']}" if j.get("role") else f"{j['company']}: new openings"
         return what + (f": {j['why']}" if j.get("why") else "")
-    summaries.post("jobs", "💼 Jobs", [(j["id"], line(j)) for j in jobs if j["tier"] == "maybe"], nid="jobs")
+    items = [(j["id"], line(j)) for j in jobs if j["tier"] == "maybe"]
+    return summaries.post("jobs", "💼 Jobs", items + mail_review.summary_items("jobs"), nid="jobs")
 
 
 def _mark_jobs_read(state: dict) -> None:
@@ -1172,6 +1290,15 @@ def _calendar_button(r: dict) -> tuple[str, str] | None:
         e["title"], begin, begin + int(e.get("minutes") or 30) * 60_000, e.get("location", ""), r.get("text", "")))
 
 
+def _message_deadline(r: dict) -> datetime | None:
+    """Use a calendar start or a deadline stated in the message."""
+    event = r.get("event") or {}
+    start = reminders.local_time(event.get("start") or "")
+    written = reminders.local_time(r.get("at") or "") or datetime.now()
+    summary = r.get("summary") or r.get("line") or ""
+    return start or reminders.deadline_in(summary, written) or reminders.deadline_in(r.get("text", ""), written)
+
+
 def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     """The card for one act_now / reply / schedule record. `book` caches the
     contacts (filled on first need)."""
@@ -1198,7 +1325,8 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     if r["kind"] == "schedule":                 # the calendar does the reminding
         _own_card(secretary.item_id(r), title, text, buttons, priority=priority)
     else:
-        _card_with_reminders(secretary.item_id(r), title, text, buttons, priority, which=TONIGHT)
+        _card_with_reminders(secretary.item_id(r), title, text, buttons, priority, which=TONIGHT,
+                             deadline=_message_deadline(r))
 
 
 def _matter_nid(matter: str) -> str:
@@ -1214,7 +1342,9 @@ def matter_card(matter: str, rs: list[dict], matters: dict, book: dict, school: 
     lines = (prev.get("lines", []) + [f"{r['at'][11:16]} {r['summary']}" for r in rs])[-6:]
     url = next((r["url"] for r in reversed(rs) if r.get("url")), prev.get("url", ""))
     kind = "act_now" if any(r["kind"] == "act_now" for r in rs) or prev.get("kind") == "act_now" else rs[-1]["kind"]
-    matters[matter] = {"lines": lines, "url": url, "kind": kind}
+    deadlines = [_message_deadline(r) for r in rs] + [reminders.local_time(prev.get("deadline") or "")]
+    deadline = min((d for d in deadlines if d is not None), default=None)
+    matters[matter] = {"lines": lines, "url": url, "kind": kind, "deadline": deadline.isoformat() if deadline else None}
     last = rs[-1]
     icon = {"act_now": "❗", "reply": "💬"}[kind]
     title = f"{icon} {last['summary']}" if len(lines) == 1 else f"{icon} {matter} ({len(lines)})"
@@ -1226,7 +1356,7 @@ def matter_card(matter: str, rs: list[dict], matters: dict, book: dict, school: 
     buttons.append(_approval_button([last.get("title"), last.get("text"), last.get("summary")], school)
                    or _open_chat_button(last, book))
     _card_with_reminders(_matter_nid(matter), title, "\n".join(body), buttons,
-                         "high" if kind == "act_now" else "default", which=TONIGHT)
+                         "high" if kind == "act_now" else "default", which=TONIGHT, deadline=deadline)
 
 
 CHAT_APPS = ("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger",
@@ -1302,13 +1432,17 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
     body = "\n".join(dg.LTR + l for l in entry["lines"])
     if r["kind"] in secretary.OWN_CARD:
         entry["ask"] = r
+    deadlines = (_message_deadline(r), reminders.local_time(entry.get("deadline") or ""))
+    deadline = min((d for d in deadlines if d is not None), default=None)
+    if deadline:
+        entry["deadline"] = deadline.isoformat()
     ask = entry.get("ask") or r                # a "later" message after a question keeps the question
     if ask.get("suggestion") and ask["kind"] in secretary.OWN_CARD:
         body += f"\n{dg.LTR}→ {ask['suggestion']}"
     if ask["kind"] == "schedule" and ask.get("calendar"):
         body += f"\n{dg.LTR}📅 {ask['calendar']}"
     if ask["kind"] == "reply" and ask.get("reply") and ask.get("package") == "com.whatsapp":
-        whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body)
+        whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body, deadline=deadline)
         return
     buttons = [_open_chat_button(entry["via"], book)] if entry.get("via") else []
     add = _calendar_button(ask) if ask["kind"] == "schedule" else None
@@ -1322,7 +1456,7 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
     if not buttons:
         buttons = [(f"Open {r['app']}", android.cmd_open_app(r["package"]))]
     _card_with_reminders(nid, head, body, buttons, "high" if entry["urgent"] else "default", which=TONIGHT,
-                         about=" ".join(l.split(" ", 1)[-1] for l in entry["lines"]))   # the messages, without their times
+                         about="", deadline=deadline)
 
 
 def _contacts(book: dict) -> dict:
@@ -1362,7 +1496,8 @@ def _chat_jid(title: str) -> str | None:
 
 
 def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
-                        head: str | None = None, body: str | None = None) -> None:
+                        head: str | None = None, body: str | None = None,
+                        deadline: datetime | None = None) -> None:
     """A suggested WhatsApp reply. "✏️ Open with reply" opens that chat: a
     contact's with the reply typed in, a group's (which can't be prefilled)
     with the reply copied, to paste. "💬 Open chat" just opens it. Either
@@ -1384,7 +1519,8 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
     if not jid and not group and android.cmd_open_whatsapp_number(number or ""):
         second = ("💬 Open chat", android.cmd_open_whatsapp_number(number))
     _card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {r['reply']}",
-                         [("✏️ Open with reply", reply), second], "default", which=TONIGHT)
+                         [("✏️ Open with reply", reply), second], "default", which=TONIGHT,
+                         about="", deadline=deadline or _message_deadline(r))
 
 
 def _learn_jid(title: str) -> None:
@@ -1501,13 +1637,11 @@ def school_app_collect(event, school: dict | None = None, **_):
         sch.collect_app(event, name)
 
 
-def _school_summary_card(school: dict | None, today=None) -> None:
-    """The school notes of the last week not yet marked seen, oldest first, on
-    one card you can finish (see summaries.py)."""
-    rows = list(reversed(sch.notes(days=7)))
-    summaries.post("school", "🏫 School summary",
-                   [(sch.item_id(r), _note_line(_class_label(school, r.get("group", "")), sch.headline(r))) for r in rows],
-                   nid="school-summary")
+def _school_summary_card(school: dict | None, today=None) -> list[tuple[str, str]]:
+    """The school notes of the last week not yet marked seen, oldest first."""
+    rows = reversed(sch.notes(days=7))
+    items = [(sch.item_id(r), _note_line(_class_label(school, r.get("group", "")), sch.headline(r))) for r in rows]
+    return summaries.post("school", "🏫 School summary", items + mail_review.summary_items("school"), nid="school-summary")
 
 
 def _note_line(label: str, line: str) -> str:
@@ -1751,7 +1885,8 @@ def _distinct(texts: list[str]) -> list[str]:
     return [" ".join(w[n:]) for w in words]
 
 
-def _group_reply_button(group: str, text: str, shown: str | None = None) -> tuple[str, str]:
+def _group_reply_button(group: str, text: str, shown: str | None = None,
+                        expires: int | None = None) -> tuple[str, str]:
     """💬 <reply>: copy the reply and open the group (a group chat can't be
     prefilled), or WhatsApp's share sheet with it if the group's chat id isn't known.
     `shown`: the part of it the label shows (see _distinct)."""
@@ -1759,9 +1894,14 @@ def _group_reply_button(group: str, text: str, shown: str | None = None) -> tupl
     shown = shown or text
     label = f"📋 Copy “{shown if len(shown) <= 14 else shown[:13] + '…'}”"
     if jid:
-        return (label, f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "
-                       f"{android.BIN}/termux-toast 'Copied: paste and send'")
-    return (label, android.cmd_whatsapp_reply(text, None))
+        command = (f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "
+                   f"{android.BIN}/termux-toast 'Copied: paste and send'")
+    else:
+        command = android.cmd_whatsapp_reply(text, None)
+    if expires is not None:
+        expired = android.cmd_toast("This prayer timetable has expired")
+        command = f'if [ "$(date +%s)" -lt {expires} ]; then {command}; else {expired}; fi'
+    return label, command
 
 
 def _questions_card() -> None:
@@ -1837,7 +1977,7 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
             forward = _forward_button(target, f"{r['line']}\n\n{r['text']}") if target else None
             if r.get("replies") and not r.get("telegram"):     # someone asked; the likely answers, ready to paste
                 replies = r["replies"][:3 - len(buttons)]
-                buttons += [_group_reply_button(r["group"], text, shown)
+                buttons += [_group_reply_button(r["group"], text, shown, expires=r.get("times_until"))
                             for text, shown in zip(replies, _distinct(replies))]
             elif forward:                          # forward or reply, not both: this profile forwards
                 buttons.append(forward)
@@ -1861,7 +2001,7 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
                     buttons.insert(0, _calendar_button({"event": ev, "text": r["text"]}))
             if ev or r.get("todo"):                # something to do or attend: "⏰ Remind me" too, where there's room
                 _card_with_reminders(r["nid"], f"📣 {r['title']}", body, buttons, "high", which=("evening", "morning"),
-                                     opens=_open_group_button(r))
+                                     opens=_open_group_button(r), deadline=_message_deadline(r))
             else:
                 _own_card(r["nid"], f"📣 {r['title']}", body, buttons, opens=_open_group_button(r))
     if any(r["do"] == "summary" for r in decided):
@@ -1870,12 +2010,30 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
         _questions_card()
 
 
+def _family_group_summary(group: str, rows: list[dict], today: str) -> None:
+    nid = "family-group-" + hashlib.sha1(group.encode()).hexdigest()[:12]
+    jid = android.jid_for(group, exact=True)
+    on_tap = android.cmd_open_whatsapp_chat(jid if jid and jid.endswith("@g.us") else None)
+    lines = [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}")
+             for s in rows]
+    summaries.post(nid, f"👨‍👩‍👧 {group} · Updates", lines, nid=nid, on_tap=on_tap)
+
+
 def _groups_summary() -> None:
     today = datetime.now().strftime("%Y-%m-%d")
+    items = grp.summary(hours=36)
+    family_groups = {}
+    for item in items:
+        group = item.get("group", "")
+        if "family" in (grp.profile_of(group) or "").split(","):
+            family_groups.setdefault(group, []).append(item)
+    for group, rows in family_groups.items():
+        _family_group_summary(group, rows, today)
+    other_groups = [s for s in items if s.get("group", "") not in family_groups]
     summaries.post("groups", "📰 Worth knowing",
                    [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}"
                                f"{grp.source(s.get('group', ''))}")
-                    for s in grp.summary(hours=36)], nid="groups-summary")
+                    for s in other_groups], nid="groups-summary")
 
 
 def news_roundup(event=None, **_):
@@ -2025,6 +2183,9 @@ ACTIONS = {
     "calendar_card": calendar_card,
     "alert_card": alert_card,
     "notification_digest": notification_digest,
+    "ai_newsletter_priority": ai_newsletter_priority,
+    "gmail_review": gmail_review,
+    "gmail_review_summary": gmail_review_summary,
     "school_collect": school_collect,
     "school_digest": school_digest,
     "school_app_collect": school_app_collect,

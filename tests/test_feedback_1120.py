@@ -16,7 +16,7 @@ class DeadlineReminderTests(unittest.TestCase):
         return [b[0] for b in reminders.buttons("n", now, which=("evening",), deadline=reminders.deadline_in(title, now))]
 
     def test_no_tonight_for_something_due_today(self):
-        self.assertEqual(self.labels("Dana: pick up kids by 12:30 today"), ["⏰ At 12:15"])
+        self.assertEqual(self.labels("Dana: pick up kids by 12:30 today"), [])
 
     def test_too_close_no_button_at_all(self):
         self.assertEqual(self.labels("Dana: pick up kids by 12:30", datetime(2026, 11, 19, 12, 10)), [])
@@ -25,8 +25,14 @@ class DeadlineReminderTests(unittest.TestCase):
         self.assertEqual(self.labels("Mum: call when you can"), ["⏰ Remind me tonight"])
 
     def test_tomorrow_or_evening_time_keeps_tonight(self):
-        self.assertEqual(self.labels("Meet tomorrow at 10:00"), ["⏰ Remind me tonight"])
-        self.assertIn("⏰ Remind me tonight", self.labels("Parents' meeting at 20:00"))
+        self.assertEqual(self.labels("Meet tomorrow at 10:00"), ["⏰ Remind me tonight", "⏰ Fri 09:00"])
+        self.assertEqual(self.labels("Parents' meeting at 20:00"), ["⏰ In an hour", "⏰ At 19:00"])
+
+    def test_range_uses_its_start_and_qualifies_the_date(self):
+        self.assertEqual(reminders.deadline_in("Tomorrow, 9:00–10:00", self.NOW),
+                         datetime(2026, 11, 20, 9))
+        self.assertEqual(reminders.deadline_in("Starts 2026-11-20T09:00", self.NOW),
+                         datetime(2026, 11, 20, 9))
 
     def test_message_times_on_a_chat_card_are_not_deadlines(self):
         self.assertIsNone(reminders.deadline_in(actions._without_times("‎12:24 Dana: 600 for these?"), self.NOW))

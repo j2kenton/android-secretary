@@ -53,6 +53,14 @@ class Routing(unittest.TestCase):
         with self.assertRaisesRegex(assistant.AssistantError, "reasoning_effort"):
             self.config('[assistant]\nprovider = "codex"\nreasoning_effort = "max; rm"')
 
+    def test_codex_connector_uses_its_default_model_with_antigravity(self):
+        config = assistant.Settings("agy", "codex", "gemini-4-neon-high")
+        text_argv, _ = assistant.invocation(config, "fictional")
+        connector_argv, _ = assistant.codex_tool_invocation(
+            config, "fictional", ["mcp__claude_ai_Gmail__search_threads"])
+        self.assertIn("--model=gemini-4-neon-high", text_argv)
+        self.assertNotIn("--model=gemini-4-neon-high", connector_argv)
+
     def test_antigravity_gets_more_time(self):
         config = assistant.Settings("agy", "claude")
         with patch.object(assistant, "settings", return_value=config), \
