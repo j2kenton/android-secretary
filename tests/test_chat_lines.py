@@ -19,7 +19,7 @@ class ChatLinesTests(unittest.TestCase):
              mock.patch.object(actions.android, "dismiss"), \
              mock.patch.object(actions.summaries, "post") as post:
             actions.secretary_triage({}, _state=state)
-        lines = [l for _i, l in post.call_args.args[2]] if post.called else []
+        lines = [x[1] for x in post.call_args.args[2]] if post.called else []
         return tri, lines
 
     def test_messages_at_different_times_make_one_line(self):

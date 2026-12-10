@@ -22,23 +22,26 @@ class LineSourceTests(unittest.TestCase):
         with mock.patch.object(grp, "summary", return_value=rows), \
              mock.patch.object(actions.summaries, "post") as post:
             actions._groups_summary()
-        [(nid, text)] = post.call_args.args[2]
+        [(nid, text, *_)] = post.call_args.args[2]
         self.assertIn("Ninja classes · ⁨Neighbours⁩", text)
 
-    def test_only_family_group_summary_taps_open_a_chat(self):
+    def test_group_updates_open_their_group_and_go_to_whom_they_concern(self):
         rows = [
             {"nid": "g1", "at": "2026-11-24 12:23", "line": "Dinner at six", "group": "Family"},
             {"nid": "g2", "at": "2026-11-24 12:23", "line": "Ninja classes", "group": "Neighbours"},
+            {"nid": "g3", "at": "2026-11-24 12:24", "line": "Layoffs at X", "group": "Alumni"},
         ]
+        profiles = {"Family": "family", "Neighbours": "community", "Alumni": "microsoft"}
         with mock.patch.object(grp, "summary", return_value=rows), \
-             mock.patch.object(grp, "profile_of", side_effect=["family", "community"]), \
-             mock.patch.object(actions.android, "jid_for", return_value="123@g.us") as jid, \
+             mock.patch.object(grp, "profile_of", side_effect=lambda g: profiles.get(g)), \
+             mock.patch.object(actions.android, "jid_for", return_value="123@g.us"), \
              mock.patch.object(actions.summaries, "post") as post:
             actions._groups_summary()
         family, shared = post.call_args_list
         self.assertEqual(family.kwargs["on_tap"], actions.android.cmd_open_whatsapp_chat("123@g.us"))
-        self.assertNotIn("on_tap", shared.kwargs)
-        jid.assert_called_once_with("Family", exact=True)
+        (_a, _l, neighbours), (_b, _m, alumni) = shared.args[2]
+        self.assertEqual(neighbours["open"], actions.android.cmd_open_whatsapp_chat("123@g.us"))
+        self.assertEqual((neighbours["to"], alumni["to"]), ("partner", "me"))        # community: the partner; work: me
 
     def test_a_message_line_names_the_chat(self):
         r = {"at": "2026-11-24 09:00", "app": "WhatsApp", "package": "com.whatsapp", "title": "Class parents",

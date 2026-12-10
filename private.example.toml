@@ -32,6 +32,14 @@ lon = 34.78
 # shabbat = true          # a weekly quiet time, worked out from [location]
 
 # Class WhatsApp groups (part of the group name is enough) and the school app.
+# Who an update is forwarded to: every summary update and email card has one "↪ To …"
+# button. Household things (school, the building, the neighbourhood, community events,
+# news, the weather) go to your partner; everything else (work, AI, tech) to you.
+[forward]
+partner = "Partner"                  # a contact name as the phone shows it (default: [school] forward_to)
+# me = "group:Me"                    # a WhatsApp group of just you, or your own number "+972...";
+                                     # unset or not known yet: WhatsApp's chat picker opens, text filled in
+
 [school]
 groups = ["Grade 1 Parents", "Grade 10 Updates"]
 forward_to = "Partner"                     # school cards offer "↪ Partner" (a contact name as the phone shows it)

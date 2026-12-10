@@ -387,8 +387,17 @@ def scan(cfg, post, live, calendar_has):
 def summary_items(route):
     """Released email lines for an existing Secretary summary card."""
     cutoff = (datetime.now() - timedelta(days=4)).isoformat()
-    return [(row["id"], row["line"]) for row in newsletters._load(STATE).get("items", {}).values()
+    return [(row["id"], row["line"], _meta(row)) for row in newsletters._load(STATE).get("items", {}).values()
             if row["route"] == route and row.get("released") and not row.get("duplicate") and row["at"] >= cutoff]
+
+
+def _meta(row):
+    """A summary line's forward target and source: tapping it opens the email."""
+    from . import android, forward
+    meta = {"to": forward.for_route(row["route"])}
+    if row.get("thread"):
+        meta["open"] = android.cmd_open_url(f"https://mail.google.com/mail/#all/{row['thread']}")
+    return meta
 
 
 def post_summaries(*, weekly=False, existing=None):
@@ -416,7 +425,7 @@ def post_summaries(*, weekly=False, existing=None):
                 _save(state)
                 pending = post()
             else:
-                pending = summaries.post(name, title, [(row["id"], row["line"]) for row in rows])
+                pending = summaries.post(name, title, [(row["id"], row["line"], _meta(row)) for row in rows])
             delivered = {mid for mid, _ in summaries.page(pending)} | summaries.seen(name)
             for row in rows:
                 if row["id"] in delivered:

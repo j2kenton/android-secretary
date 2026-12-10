@@ -32,6 +32,13 @@ What it does, in short:
   repeated suggestions become rules. Confirmations of things you booked
   yourself get no card: if one hasn't reached your calendar half an hour later,
   a single card lists those that are missing.
+- **Summaries one update at a time**: the morning overview, the 🗂 secretary,
+  📰 group news, school, jobs and email round-ups show one update per card,
+  with "↪ To <partner>" (household things: school, the building, the
+  neighbourhood, community events, news, the weather) or "↪ To Me" (work, AI,
+  tech; anything in doubt) on the left and "Next ›" on the right. Tapping an
+  update opens its source (the email, the app, the group). Email cards open
+  the email when tapped and have the same forward button.
 - **Secrets stay on the phone**: before any message is stored or sent to an
   assistant, one-time codes, PINs, passwords, API keys, card numbers, IBANs and
   labelled bank account and ID numbers are blanked out ("[code]", "[card]"),

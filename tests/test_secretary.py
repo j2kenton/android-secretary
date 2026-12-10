@@ -166,7 +166,7 @@ class SecretaryTests(unittest.TestCase):
         self.assertIn("taste here", seen["p"])
         self.assertEqual(seen["p"].count('"judge": true}'), 4)            # not Mum
         self.assertEqual(sorted(c.args[0] for c in snooze.call_args_list), ["k0", "k1"])
-        lines = [l for _, l in post.call_args.args[2]]
+        lines = [x[1] for x in post.call_args.args[2]]
         self.assertTrue(any(l.endswith("📰 Blind · s1") for l in lines))
         self.assertFalse(any("s0" in l or "s2" in l or "s3" in l for l in lines))
         self.assertTrue(any("s4" in l for l in lines))                      # Mum: an ordinary "later" line
@@ -200,7 +200,7 @@ class SecretaryTests(unittest.TestCase):
             actions.secretary_triage({}, _state={})
         self.assertEqual([c.args[2] for c in dismiss.call_args_list], ["k4", "k5"])  # spam: no line; statement: on 🗂
         snooze.assert_not_called()
-        lines = [l for _, l in post.call_args.args[2]]
+        lines = [x[1] for x in post.call_args.args[2]]
         self.assertEqual(len(lines), 1)
         self.assertIn("s5", lines[0])                   # the Gmail receipt (s0): neither swiped nor listed
 
@@ -271,7 +271,7 @@ class SecretaryTests(unittest.TestCase):
         card, post = triage([("loads", "later")], [nid], state)                  # card still up: joins it
         self.assertEqual(card.call_args.args[1], "💬 James · 4 messages")
         self.assertIn("James: loads", card.call_args.args[2])
-        self.assertFalse(any("loads" in l for _, l in post.call_args.args[2]) if post.called else False)
+        self.assertFalse(any("loads" in x[1] for x in post.call_args.args[2]) if post.called else False)
         card, _ = triage([(f"m{i}", "later") for i in range(4)], [nid], state)  # 8 in all, 6 listed
         self.assertEqual(card.call_args.args[1], "💬 James · 8 messages")
         self.assertEqual(card.call_args.args[2].count("James: "), 6)

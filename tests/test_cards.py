@@ -252,7 +252,7 @@ class MorningCardTests(unittest.TestCase):
                                         ensemble_status=True)
         name, title, items = post.call_args.args
         roundup.assert_called_once()                     # the morning news round-up comes with it
-        lines = [l for _, l in items]
+        lines = [x[1] for x in items]
         self.assertEqual(name, "morning")
         self.assertTrue(lines[0].startswith("Gmail · ⏰ Sam Taylor: project feedback"))
         self.assertGreater(len(lines[0]), 55)                          # readable, not cut at 55
@@ -260,8 +260,8 @@ class MorningCardTests(unittest.TestCase):
 
 
 class MorningWeatherTests(unittest.TestCase):
-    def test_the_weather_line_can_be_forwarded(self):
-        """The morning card's weather line, sent on to a partner."""
+    def test_the_weather_line_goes_to_the_partner(self):
+        """The morning weather is an update of its own, forwarded to the partner (no separate button)."""
         import tempfile
         from pathlib import Path
         res = {"line": "☁ 22°/12°, 2° warmer than yesterday", "new": {}, "day": "2026-11-19"}
@@ -269,16 +269,13 @@ class MorningWeatherTests(unittest.TestCase):
              mock.patch.object(actions.secretary, "recent", return_value=[]), \
              mock.patch.object(actions.wx, "check", return_value=res), \
              mock.patch.object(actions.sch, "due", return_value=[]), \
-             mock.patch.object(actions, "_number", return_value="+972500000000"), \
-             mock.patch.object(actions.android, "cmd_whatsapp_reply", return_value="WA") as wa, \
              mock.patch.object(actions, "DIGESTS", Path(tempfile.mkdtemp())), \
              mock.patch.object(actions, "news_roundup"), \
              mock.patch.object(actions.summaries, "post") as post:
             actions.notification_digest({}, weather={"lat": 1, "lon": 2}, school={"forward_to": "Dana"})
-        (label, cmd, item), = post.call_args.kwargs["buttons"]
-        self.assertEqual((label, cmd), ("↪ Weather to Dana", "WA"))
-        self.assertEqual(dict(post.call_args.args[2])[item], res["line"])
-        self.assertEqual(wa.call_args.args[0], "Weather today: " + res["line"])
+        self.assertNotIn("buttons", post.call_args.kwargs)
+        (_i, line, meta), = post.call_args.args[2]
+        self.assertEqual((line, meta["to"]), (res["line"], "partner"))
 
 
 class MediaPlayerTests(unittest.TestCase):

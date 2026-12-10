@@ -90,7 +90,10 @@ For EACH notification, output one JSON object per line (no other text, no code f
             about the same one (now or earlier: e.g. the case opened and a reply on it), e.g. 'AWS support case
             123456789', 'Meta Business billing'; it names their shared card. Empty for a chat message>",
  "url": "<a link copied exactly from the notification that opens the thing itself (the case, the bill, the
-         console page), else empty>"}}
+         console page), else empty>",
+ "household": <true when it's something the owner's partner would want to know too: the family, the home, the
+               kids, school, the neighbourhood or building, a community event; false for the owner's work and
+               professional interests (AI, tech, jobs), their own accounts, anything else, and when in doubt>}}
 
 Language: "summary", "suggestion", "matter" and the event's "title" are ALWAYS in English, whatever language the
 notification is in (Hebrew included); names, companies and quoted terms stay as written. Only "reply" follows the
@@ -305,6 +308,8 @@ def parse(answer: str, count: int) -> dict[int, dict]:
             out[i]["event"] = _event(d.get("event"))
             if d.get("booked") is True:
                 out[i]["booked"] = True
+            if d.get("household") is True:
+                out[i]["household"] = True
             for k, n in (("matter", 60), ("url", 500)):
                 v = str(d.get(k) or "").strip()
                 if v:

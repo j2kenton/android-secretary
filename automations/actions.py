@@ -32,6 +32,7 @@ from . import groups as grp
 from . import school as sch
 from . import secretary
 from . import memory
+from . import forward
 from . import weather as wx
 from . import quiet
 from . import shabbat
@@ -481,8 +482,7 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
         nid = "mail-review-" + hashlib.sha1(f"{name}|{key}".encode()).hexdigest()[:12]
         title = f"{'🏫' if name == 'school' else '💼' if name == 'jobs' else '✉️'} {row['title']}"
         url = f"https://mail.google.com/mail/#all/{row['thread']}"
-        opener = ("🔗 Open in Gmail", android.cmd_open_url(url))
-        buttons = [opener]
+        buttons = [forward.button(forward.for_route(name), f"{row['title']}: {row['line']}")]   # tapping opens the email
         if name == "school":
             approve = _approval_button([row["title"], row["line"]], school)
             if approve:
@@ -498,7 +498,8 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
                 add = _calendar_button({"event": event, "text": row["line"]})
                 if add:
                     buttons.insert(0, add)
-        _own_card(nid, title, row["line"], buttons[:3], priority="high")
+        _own_card(nid, title, row["line"], buttons[:3], priority="high",
+                  on_tap=f"{android.cmd_open_url(url)}; {android.cmd_remove_notification(nid)}")
 
     def run():
         try:
@@ -547,8 +548,9 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
                         ensemble_status: bool = False, school: dict | bool = False,
                         weather: dict | None = None, weather_tomorrow: bool = False,
                         newsletters: dict | list[dict] | None = None, **_):
-    """The morning overview, as a summary card you page through like the others
-    (summaries.py, "✓ Hide these lines"): the weather, then each notification
+    """The morning overview, as a summary card you page through like the others,
+    one update at a time (summaries.py, "↪ To …" and "Next ›"): the weather (forwarded
+    to the partner), then each notification
     on the phone that has no card of its own, one readable line each, then a
     short 🤖 Ensemble line. Each email that matters this morning (Claude reads
     Gmail, read-only, since `email_since_hour` yesterday) is a ✉️ line at the
@@ -587,7 +589,7 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
         for r in sch.due():                    # those whose time has come (most wait for their own time)
             _school_card(r, today, _forward_target(cfg, r.get("group", "")), _class_label(cfg, r.get("group", "")), cfg)
             separate.append(f"🏫 {sch.label(r['date'], today)}: {sch.headline(r)}")
-    extra = []                                      # (label, command, line) extra buttons on the card
+    weather_line = None                             # forwarded to the partner, like other household news
     if weather:
         try:
             when = (datetime.now() + timedelta(days=1)).replace(hour=6, minute=0) if weather_tomorrow else None
@@ -595,11 +597,8 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
             if res["new"]:
                 _weather_card(res, (school if isinstance(school, dict) else {}).get("forward_to", ""))
                 separate.append(f"🌦 {'; '.join(res['new'].values())}")
-            lines.insert(0, ("Tomorrow " if weather_tomorrow else "") + res["line"])
-            fwd = _forward_button((school if isinstance(school, dict) else {}).get("forward_to", ""),
-                                  f"Weather {'tomorrow' if weather_tomorrow else 'today'}: {res['line']}")
-            if fwd:                                # the morning weather can be sent on too
-                extra.append((fwd[0].replace("↪ Forward to ", "↪ Weather to "), fwd[1], lines[0]))
+            weather_line = ("Tomorrow " if weather_tomorrow else "") + res["line"]
+            lines.insert(0, weather_line)
         except (wx.WeatherError, KeyError) as e:
             log.warning("weather check failed: %s", e)
     newsletter_configs = [newsletters] if isinstance(newsletters, dict) else newsletters or []
@@ -618,13 +617,12 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
     with open(DIGESTS / f"{stamp[:10]}.txt", "a", encoding="utf-8") as f:
         f.write(f"{stamp}\n" + "".join(f"{l}\n" for l in (separate + lines + status) or ["(nothing)"]) + "\n")
     day = stamp[:10]
-    items = [(f"m-{day}-" + hashlib.sha1(l.encode()).hexdigest()[:10], l) for l in lines + status]
+    items = [(f"m-{day}-" + hashlib.sha1(l.encode()).hexdigest()[:10], l,
+              {"to": forward.PARTNER} if l == weather_line else {}) for l in lines + status]
     if not lines:
         items = []                                 # just the Ensemble line: no card for that
         log.info("morning digest: nothing to show, no card posted")
-    ids = {l: i for i, l in items}
-    summaries.post("morning", _fmt(title, event), items, nid="morning-digest", priority="default",
-                   buttons=[(label, cmd, ids[l]) for label, cmd, l in extra if l in ids])
+    summaries.post("morning", _fmt(title, event), items, nid="morning-digest", priority="default")
     news_roundup()                                  # the morning news round-up, on the 📰 card
 
 
@@ -994,7 +992,18 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
         return
     shown = [r for r in reversed(kept) if _on_summary(r)]                        # oldest first
     summaries.post("secretary", "🗂 Secretary",
-                   [(secretary.item_id(r), secretary.card_lines([r])[0]) for r in shown], nid="secretary")
+                   [(secretary.item_id(r), secretary.card_lines([r])[0],
+                     {"to": forward.PARTNER if r.get("household") else forward.ME,
+                      "open": _source_opener(r)}) for r in shown], nid="secretary")
+
+
+def _source_opener(r: dict) -> str | None:
+    """What tapping an update opens: its chat for a chat app, else the app it came from."""
+    if r.get("package") == "com.whatsapp":
+        jid = _chat_jid(r.get("title", ""))
+        if jid:
+            return android.cmd_open_whatsapp_chat(jid)
+    return android.cmd_open_app(r["package"]) if r.get("package") else None
 
 
 GMAIL = "com.google.android.gm"
@@ -1672,7 +1681,8 @@ def _school_summary_card(school: dict | None, today=None) -> list[tuple[str, str
     """The school notes of the last week not yet marked seen, oldest first."""
     rows = reversed(sch.notes(days=7))
     items = [(sch.item_id(r), _note_line(_class_label(school, r.get("group", "")), sch.headline(r))) for r in rows]
-    return summaries.post("school", "🏫 School summary", items + mail_review.summary_items("school"), nid="school-summary")
+    return summaries.post("school", "🏫 School summary", items + mail_review.summary_items("school"), nid="school-summary",
+                          to=forward.PARTNER)
 
 
 def _note_line(label: str, line: str) -> str:
@@ -2064,8 +2074,17 @@ def _groups_summary() -> None:
     other_groups = [s for s in items if s.get("group", "") not in family_groups]
     summaries.post("groups", "📰 Worth knowing",
                    [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}"
-                               f"{grp.source(s.get('group', ''))}")
+                               f"{grp.source(s.get('group', ''))}",
+                     {"to": forward.for_profiles(grp.profile_of(s.get("group", ""))), "open": _group_opener(s)})
                     for s in other_groups], nid="groups-summary")
+
+
+def _group_opener(s: dict) -> str | None:
+    """What tapping a group update opens: the link it gave, else the group's chat (when its id is known)."""
+    if s.get("url"):
+        return android.cmd_open_url(s["url"])
+    jid = android.jid_for(s.get("group", ""), exact=True)
+    return android.cmd_open_whatsapp_chat(jid) if jid and jid.endswith("@g.us") else None
 
 
 def news_roundup(event=None, **_):

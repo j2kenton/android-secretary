@@ -1,0 +1,50 @@
+"""Every update and email card forwards to whom it concerns; tapping an email card or line opens the email."""
+
+import unittest
+from unittest import mock
+
+from automations import actions, forward, mail_review
+
+
+class ForwardTests(unittest.TestCase):
+    def test_household_profiles_and_routes_go_to_the_partner_the_rest_to_me(self):
+        self.assertEqual(forward.for_profiles("building"), forward.PARTNER)
+        self.assertEqual(forward.for_profiles("news,community"), forward.PARTNER)
+        for profile in ("shul", "minyan", "microsoft", "updates", "family", "kid_care", None):
+            self.assertEqual(forward.for_profiles(profile), forward.ME, profile)
+        self.assertEqual(forward.for_route("school"), forward.PARTNER)
+        self.assertEqual(forward.for_route("shul"), forward.ME)
+        self.assertEqual(forward.for_route("ai"), forward.ME)
+
+    def test_a_group_of_one_is_found_however_many_repeated_letters(self):
+        with mock.patch.object(forward.android, "jid_for", return_value=None), \
+             mock.patch.object(forward.android, "whatsapp_jids", return_value={"Meeee!": "1@g.us", "Men": "2@g.us"}), \
+             mock.patch.object(forward, "target", return_value="group:Meeeeee!"):
+            label, cmd = forward.button(forward.ME, "note")
+        self.assertEqual(label, "↪ To Me")
+        self.assertIn("--es jid 1@g.us", cmd)
+
+    def test_an_email_card_opens_the_email_when_tapped_and_forwards(self):
+        row = {"id": "m1", "thread": "abc123def4567890", "route": "school", "title": "Trip on Sunday",
+               "line": "Bring a hat", "sender": "", "session": ""}
+        with mock.patch.object(actions.mail_review, "scan", side_effect=lambda cfg, post, live, booked: post(row)), \
+             mock.patch.object(actions.android, "notifications", return_value=[]), \
+             mock.patch.object(actions, "_approval_button", return_value=None), \
+             mock.patch.object(actions.forward, "target", return_value="Dana"), \
+             mock.patch.object(actions.forward, "_number", return_value="+972501234567"), \
+             mock.patch.object(actions, "_own_card") as card:
+            actions.gmail_review({"test": True}, config={"routes": {"school": {}}})
+        _nid, title, text, buttons = card.call_args.args
+        self.assertEqual(buttons[0][0], "↪ To Dana")
+        self.assertIn("wa.me/972501234567?text=Trip", buttons[0][1])
+        self.assertIn("mail.google.com/mail/#all/abc123def4567890", card.call_args.kwargs["on_tap"])
+
+    def test_an_email_line_opens_its_email_and_goes_to_whom_it_concerns(self):
+        meta = mail_review._meta({"route": "neighborhood", "thread": "abc123def4567890"})
+        self.assertEqual(meta["to"], forward.PARTNER)
+        self.assertIn("mail.google.com/mail/#all/abc123def4567890", meta["open"])
+        self.assertEqual(mail_review._meta({"route": "learning", "thread": ""}), {"to": forward.ME})
+
+
+if __name__ == "__main__":
+    unittest.main()

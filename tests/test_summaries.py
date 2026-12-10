@@ -1,4 +1,4 @@
-"""Summary cards you can finish; Claude backing off when the API refuses us."""
+"""Summary cards, one update at a time; Claude backing off when the API refuses us."""
 
 import json
 import tempfile
@@ -24,43 +24,50 @@ class SummaryTests(unittest.TestCase):
         content = self.notify.call_args.args[1]
         return [l.strip("‎") for l in content.split("\n")]
 
-    def test_page_ends_with_an_end_line_and_seen_marks_only_what_was_shown(self):
-        items = [(f"id{n}", f"line {n} " + "x" * 30) for n in range(10)]     # one row each
+    def test_one_update_per_card_next_shows_the_next_and_done_ends(self):
+        items = [(f"id{n}", f"line {n}") for n in range(3)]
         summaries.post("t", "Title", items)
-        lines = self.shown()
-        self.assertEqual(len(lines), summaries.ROWS + 1)
-        self.assertEqual(lines[-1], "— end · 3 more after ✓ —")
-        label, cmd = self.notify.call_args.kwargs["buttons"][0]
-        self.assertEqual(label, "✓ Hide these lines")
-        self.assertIn("seen t id0,id1,id2,id3,id4,id5,id6", cmd)
-        summaries.mark_seen("t", [f"id{n}" for n in range(7)])
-        self.assertEqual(self.shown()[-1], "— end —")
-        self.assertEqual(self.notify.call_args.kwargs["buttons"][0][0], "✓ Hide these lines")
-        summaries.post("t", "Title", items + [("id10", "new one")])         # seen ones don't come back
-        self.assertEqual(len(self.shown()), 5)
-        summaries.mark_seen("t", ["id7", "id8", "id9", "id10"])
+        self.assertEqual(self.shown(), ["line 0"])
+        self.assertEqual(self.notify.call_args.args[0], "Title (3)")
+        (fwd, _), (label, cmd) = self.notify.call_args.kwargs["buttons"]
+        self.assertEqual((fwd, label), ("↪ To Me", "Next ›"))            # forward left, Next right
+        self.assertIn("seen t id0", cmd)
+        summaries.mark_seen("t", ["id0"])
+        self.assertEqual(self.shown(), ["line 1"])
+        summaries.mark_seen("t", ["id1"])
+        self.assertEqual(self.notify.call_args.kwargs["buttons"][-1][0], "✓ Done")
+        summaries.post("t", "Title", items + [("id3", "new one")])          # seen ones don't come back
+        self.assertEqual(self.notify.call_args.args[0], "Title (2)")
+        summaries.mark_seen("t", ["id2"])
+        summaries.mark_seen("t", ["id3"])
         self.remove.assert_called_with("t")
 
-    def test_tap_action_survives_pagination(self):
-        items = [(f"id{n}", f"line {n} " + "x" * 30) for n in range(10)]
-        summaries.post("t", "Family chat", items, on_tap="open group")
-        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open group")
-        summaries.mark_seen("t", [f"id{n}" for n in range(7)])
-        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open group")
-        self.assertEqual(self.notify.call_args.kwargs["buttons"][0][0], "✓ Hide these lines")
+    def test_each_update_forwards_itself_to_whom_it_concerns(self):
+        with mock.patch.object(summaries.forward, "target",
+                               side_effect=lambda who: {"partner": "Dana", "me": "group:Notes"}[who]), \
+             mock.patch.object(summaries.forward.android, "contacts", return_value={"Dana": "+972501234567"}), \
+             mock.patch.object(summaries.forward.android, "jid_for", return_value=None):
+            summaries.forward._BOOK["at"] = 0
+            summaries.post("t", "Title", [("w", "Rain at 16:00", {"to": "partner"}), ("x", "New AI model out")])
+            fwd, cmd = self.notify.call_args.kwargs["buttons"][0]
+            self.assertEqual(fwd, "↪ To Dana")
+            self.assertIn("wa.me/972501234567?text=Rain", cmd)
+            summaries.mark_seen("t", ["w"])
+            fwd, cmd = self.notify.call_args.kwargs["buttons"][0]
+            self.assertEqual(fwd, "↪ To Me")
+            self.assertIn("android.intent.action.SEND", cmd)                  # its chat id unknown: the picker
 
-    def test_an_extra_button_shows_while_its_line_is_on_the_card(self):
-        summaries.post("t", "Title", [("w", "☁ 22°/12°"), ("x", "other")], buttons=[("↪ Weather to Dana", "CMD", "w")])
-        self.assertEqual(self.notify.call_args.kwargs["buttons"][1], ("↪ Weather to Dana", "CMD"))
-        summaries.mark_seen("t", ["w"])
-        self.assertEqual(len(self.notify.call_args.kwargs["buttons"]), 1)
+    def test_tapping_opens_the_updates_own_source_else_the_cards(self):
+        summaries.post("t", "Family chat", [("a", "one", {"open": "open email"}), ("b", "two")], on_tap="open group")
+        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open email")
+        summaries.mark_seen("t", ["a"])
+        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open group")
 
-    def test_long_lines_take_more_rows_and_a_huge_one_is_cut(self):
-        self.assertEqual(len(summaries.page([["a", "x" * 100], ["b", "x" * 100], ["c", "x" * 100]])), 2)
-        one = summaries.page([["a", "x" * 1000]])
-        self.assertEqual(len(one), 1)
-        self.assertTrue(one[0][1].endswith("… (cut)"))
-        self.assertLessEqual(summaries.rows(one[0][1]), summaries.ROWS)
+    def test_a_huge_update_is_cut_and_page_gives_the_one_shown(self):
+        summaries.post("t", "Title", [("a", "x" * 5000), ("b", "y")])
+        self.assertTrue(self.shown()[0].endswith("… (cut)"))
+        self.assertEqual(summaries.page([["a", "x", {}], ["b", "y", {}]]), [("a", "x")])
+        self.assertEqual(summaries.page([]), [])
 
 
 class BlockedTests(unittest.TestCase):

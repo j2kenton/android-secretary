@@ -22,7 +22,7 @@ class ContactCardTests(unittest.TestCase):
              mock.patch.object(actions, "chat_card") as card, \
              mock.patch.object(actions.summaries, "post") as post:
             actions.secretary_triage({}, _state={})
-        lines = [l for c in post.call_args_list if c.args[0] == "secretary" for _i, l in c.args[2]]
+        lines = [x[1] for c in post.call_args_list if c.args[0] == "secretary" for x in c.args[2]]
         return [c.args[0]["title"] for c in card.call_args_list], lines, dismiss
 
     def test_a_contacts_message_is_a_card_and_left_in_the_shade(self):
