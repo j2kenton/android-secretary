@@ -46,7 +46,7 @@ class ForwardTests(unittest.TestCase):
              mock.patch.object(actions, "_own_card") as card:
             actions.gmail_review({"test": True}, config={"routes": {"school": {}}})
         _nid, title, text, buttons = card.call_args.args
-        self.assertEqual([b[0] for b in buttons], ["↪ To Dana", "🔗 Open in Gmail"])
+        self.assertEqual([b[0] for b in buttons], ["↪ To Dana"])          # no Open button: the tap opens it
         self.assertIn("wa.me/972501234567?text=Trip", buttons[0][1])
         self.assertIn("mail.google.com/mail/#all/abc123def4567890", card.call_args.kwargs["on_tap"])
 

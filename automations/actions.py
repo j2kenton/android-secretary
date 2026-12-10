@@ -482,8 +482,7 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
         nid = "mail-review-" + hashlib.sha1(f"{name}|{key}".encode()).hexdigest()[:12]
         title = f"{'🏫' if name == 'school' else '💼' if name == 'jobs' else '✉️'} {row['title']}"
         url = f"https://mail.google.com/mail/#all/{row['thread']}"
-        buttons = [forward.button(forward.for_route(name), f"{row['title']}: {row['line']}"),
-                   ("🔗 Open in Gmail", android.cmd_open_url(url))]          # tapping opens it too
+        buttons = [forward.button(forward.for_route(name), f"{row['title']}: {row['line']}")]   # tapping opens the email
         if name == "school":
             approve = _approval_button([row["title"], row["line"]], school)
             if approve:
