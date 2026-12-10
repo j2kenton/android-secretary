@@ -30,7 +30,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(self.shown(), ["line 0"])
         self.assertEqual(self.notify.call_args.args[0], "Title (3)")
         (fwd, _), (label, cmd) = self.notify.call_args.kwargs["buttons"]
-        self.assertEqual((fwd, label), ("↪ To Me", "Next ›"))            # forward left, Next right
+        self.assertEqual((fwd, label), ("↪ Forward", "Next ›"))          # forward left, Next right (nobody set: Forward)
         self.assertIn("seen t id0", cmd)
         summaries.mark_seen("t", ["id0"])
         self.assertEqual(self.shown(), ["line 1"])
@@ -54,7 +54,7 @@ class SummaryTests(unittest.TestCase):
             self.assertIn("wa.me/972501234567?text=Rain", cmd)
             summaries.mark_seen("t", ["w"])
             fwd, cmd = self.notify.call_args.kwargs["buttons"][0]
-            self.assertEqual(fwd, "↪ To Me")
+            self.assertEqual(fwd, "↪ Forward")
             self.assertIn("android.intent.action.SEND", cmd)                  # its chat id unknown: the picker
 
     def test_tapping_opens_the_updates_own_source_else_the_cards(self):

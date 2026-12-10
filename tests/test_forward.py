@@ -24,6 +24,17 @@ class ForwardTests(unittest.TestCase):
         self.assertEqual(label, "↪ To Me")
         self.assertIn("--es jid 1@g.us", cmd)
 
+    def test_me_is_the_group_once_known_else_the_owners_own_number(self):
+        me = ["group:Meeeeee!", "+972500000000"]
+        with mock.patch.object(forward.owner, "setting", side_effect=lambda s, k, d=None: me if k == "me" else d), \
+             mock.patch.object(forward.android, "jid_for", return_value=None), \
+             mock.patch.object(forward.android, "whatsapp_jids", return_value={}):
+            label, cmd = forward.button(forward.ME, "note")
+            self.assertEqual(label, "↪ To Me")
+            self.assertIn("wa.me/972500000000?text=note", cmd)
+            with mock.patch.object(forward.android, "whatsapp_jids", return_value={"Meeeeee!": "1@g.us"}):
+                self.assertIn("--es jid 1@g.us", forward.button(forward.ME, "note")[1])
+
     def test_an_email_card_opens_the_email_when_tapped_and_forwards(self):
         row = {"id": "m1", "thread": "abc123def4567890", "route": "school", "title": "Trip on Sunday",
                "line": "Bring a hat", "sender": "", "session": ""}
@@ -35,7 +46,7 @@ class ForwardTests(unittest.TestCase):
              mock.patch.object(actions, "_own_card") as card:
             actions.gmail_review({"test": True}, config={"routes": {"school": {}}})
         _nid, title, text, buttons = card.call_args.args
-        self.assertEqual(buttons[0][0], "↪ To Dana")
+        self.assertEqual([b[0] for b in buttons], ["↪ To Dana", "🔗 Open in Gmail"])
         self.assertIn("wa.me/972501234567?text=Trip", buttons[0][1])
         self.assertIn("mail.google.com/mail/#all/abc123def4567890", card.call_args.kwargs["on_tap"])
 

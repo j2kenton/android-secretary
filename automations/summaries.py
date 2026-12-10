@@ -61,18 +61,19 @@ def post(name: str, title: str, items, nid: str | None = None, priority: str = "
     st = _load(name)
     seen = set(st.get("seen", []))
     before = {p[0]: p[2] for p in st.get("pending", []) if len(p) > 2}
-    pending = []
+    pending, targets = [], {}
     for item in items:
         i, line, meta = item[0], item[1], dict(item[2]) if len(item) > 2 and item[2] else {}
         if i in seen:
             continue
         who = meta.get("to") or to
+        via = targets.setdefault(who, forward.target(who))
         old = before.get(i) or {}
-        if old.get("line") == line and old.get("to") == who and old.get("fwd"):
+        if (old.get("line"), old.get("to"), old.get("via")) == (line, who, via) and old.get("fwd"):
             meta["fwd"] = old["fwd"]            # worked out already: no contacts lookup again
         else:
             meta["fwd"] = list(forward.button(who, line))
-        meta.update(to=who, line=line)
+        meta.update(to=who, line=line, via=via)
         pending.append([i, line, meta])
     st.update(pending=pending, title=title, nid=nid or name, priority=priority, on_tap=on_tap)
     st.pop("buttons", None)

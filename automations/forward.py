@@ -9,10 +9,11 @@ can always forward it on.
 
 private.toml [forward]:
   partner = "<contact name>"        (default: [school] forward_to)
-  me = "group:<a group of just you>" or "+972..." (your own number).
+  me = "group:<a group of just you>" or "+972..." (your own number), or a list
+       of them: the first that can be opened is used.
 A group whose chat id isn't known yet (WhatsApp only reveals it through a
-notification, and nobody else posts in a group of one) opens WhatsApp's chat
-picker with the text filled in: pick the chat and send.
+notification, and nobody else posts in a group of one) is passed over; with
+nothing to open, "↪ Forward" opens WhatsApp's chat picker with the text filled in.
 """
 
 from __future__ import annotations
@@ -46,10 +47,13 @@ def for_route(route: str) -> str:
 
 
 def target(who: str) -> str:
-    """The configured contact, group ("group:<name>") or number for PARTNER or ME ("" if none)."""
+    """The configured contact, group ("group:<name>") or number for PARTNER or ME ("" if none).
+    For a list, the first that can be opened: a number, or a group whose chat id is known."""
     if who == PARTNER:
         return str(owner.setting("forward", "partner", "") or owner.setting("school", "forward_to", "") or "")
-    return str(owner.setting("forward", "me", "") or "")
+    me = owner.setting("forward", "me", "") or ""
+    options = [str(x) for x in (me if isinstance(me, list) else [me]) if x]
+    return next((t for t in options if not t.startswith("group:") or _group_jid(t[6:])), "")
 
 
 def _number(name: str) -> str | None:
@@ -77,11 +81,13 @@ def _group_jid(name: str) -> str | None:
     return next((j for k, j in android.whatsapp_jids().items() if _squash(k) == want and j.endswith("@g.us")), None)
 
 
-def label(who: str) -> str:
-    t = target(who)
-    if who == PARTNER and t and not t.startswith(("group:", "+")):
-        return f"↪ To {t}"
-    return "↪ To Me" if who == ME else "↪ Forward"
+def label(who: str, t: str | None = None) -> str:
+    t = target(who) if t is None else t
+    if not t or (t.startswith("group:") and not _group_jid(t[6:])):
+        return "↪ Forward"                      # nobody to go straight to: WhatsApp's chat picker
+    if who == ME:
+        return "↪ To Me"
+    return "↪ Forward" if t.startswith(("group:", "+")) else f"↪ To {t}"
 
 
 def button(who: str, text: str) -> tuple[str, str]:
@@ -97,4 +103,4 @@ def button(who: str, text: str) -> tuple[str, str]:
         cmd = android.cmd_whatsapp_reply(text, t)
     else:
         cmd = android.cmd_whatsapp_reply(text, _number(t) if t else None)
-    return (label(who), cmd)
+    return (label(who, t), cmd)

@@ -37,8 +37,8 @@ lon = 34.78
 # news, the weather) go to your partner; everything else (work, AI, tech) to you.
 [forward]
 partner = "Partner"                  # a contact name as the phone shows it (default: [school] forward_to)
-# me = "group:Me"                    # a WhatsApp group of just you, or your own number "+972...";
-                                     # unset or not known yet: WhatsApp's chat picker opens, text filled in
+# me = ["group:Me", "+972500000000"] # a WhatsApp group of just you and/or your own number: the first that
+                                     # can be opened; none: "↪ Forward" opens WhatsApp's chat picker
 
 [school]
 groups = ["Grade 1 Parents", "Grade 10 Updates"]
