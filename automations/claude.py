@@ -97,7 +97,7 @@ class Answer:
     tool_output: str          # everything those tools returned, for checking the answer against
 
 
-def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120,
+def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
         attempts: int = 3, require_tool: str | None = None, connect_wait: float = 10,
         *, config: assistant.Settings | None = None) -> Answer:
     """Run the prompt. For Claude, retry a try that hangs (startup sometimes stalls in
@@ -134,9 +134,8 @@ def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120
     if st.get("until", 0) > time.time():
         raise Blocked(f"API refusing us since {time.strftime('%H:%M', time.localtime(st['since']))}; "
                       f"next try after {time.strftime('%H:%M', time.localtime(st['until']))}")
-    if config.provider == "claude" and config.model:      # the owner's choice in [assistant] wins
-        model = config.model
-    effort = config.reasoning_effort if config.provider == "claude" and config.reasoning_effort in CLAUDE_EFFORTS else ""
+    model, effort = config.claude_tier(model)       # the rule's tier, mapped by [assistant]
+    effort = effort if effort in CLAUDE_EFFORTS else ""
     problem = ""
     for _ in range(attempts):
         try:

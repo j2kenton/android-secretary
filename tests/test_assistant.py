@@ -330,15 +330,32 @@ class AdbHeals(unittest.TestCase):
 
 
 class ClaudeModelChoice(unittest.TestCase):
-    def test_the_configured_model_and_effort_are_used_for_every_call(self):
-        cfg = assistant.Settings(provider="claude", connector_provider="claude", model="claude-opus-5-5",
-                                 reasoning_effort="high")
-        with patch.object(claude, "_ask_once", return_value=claude.Answer("OK", [], "")) as once:
-            claude.ask("p", [], model="haiku", config=cfg)
-        self.assertEqual(once.call_args.args[2], "claude-opus-5-5")
-        self.assertEqual(once.call_args.kwargs["effort"], "high")
+    CFG = assistant.Settings(provider="claude", connector_provider="claude", model="claude-sonnet-5-5",
+                             reasoning_effort="medium", heavy_model="claude-opus-5-5", heavy_effort="high",
+                             small_model="claude-haiku-5-5", small_effort="low")
 
-    def test_without_a_model_each_rule_keeps_its_own(self):
+    def used(self, cfg, **kw):
         with patch.object(claude, "_ask_once", return_value=claude.Answer("OK", [], "")) as once:
-            claude.ask("p", [], model="haiku", config=assistant.Settings(provider="claude"))
-        self.assertEqual((once.call_args.args[2], once.call_args.kwargs["effort"]), ("haiku", ""))
+            claude.ask("p", [], config=cfg, **kw)
+        return once.call_args.args[2], once.call_args.kwargs["effort"]
+
+    def test_each_tier_gets_its_model_and_effort(self):
+        self.assertEqual(self.used(self.CFG), ("claude-sonnet-5-5", "medium"))                  # everyday
+        self.assertEqual(self.used(self.CFG, model="sonnet"), ("claude-sonnet-5-5", "medium"))
+        self.assertEqual(self.used(self.CFG, model="opus"), ("claude-opus-5-5", "high"))         # careful
+        self.assertEqual(self.used(self.CFG, model="haiku"), ("claude-haiku-5-5", "low"))        # tiny
+
+    def test_unset_keeps_each_rules_own_model(self):
+        plain = assistant.Settings(provider="claude")
+        self.assertEqual(self.used(plain), ("opus", ""))
+        self.assertEqual(self.used(plain, model="haiku"), ("haiku", ""))
+
+    def test_settings_are_read_and_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "private.toml"
+            f.write_text('[assistant]\nprovider = "claude"\nheavy_model = "claude-opus-5-5"\nheavy_effort = "high"\n')
+            with patch.object(assistant.paths, "PRIVATE", f):
+                self.assertEqual(assistant.settings().claude_tier("opus"), ("claude-opus-5-5", "high"))
+                f.write_text('[assistant]\nheavy_effort = "loud"\n')
+                with self.assertRaises(assistant.AssistantError):
+                    assistant.settings()

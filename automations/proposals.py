@@ -407,7 +407,7 @@ DOES = {"change": "mcp__claude_ai_Google_Calendar__update_event",
 def _run(what: str, prompt: str, ask=None) -> dict:
     """Run one calendar step; {"result", "note", "id"?}. A claimed change with no call to the tool that
     makes it counts as failed (a model can answer from imagination)."""
-    ans = (ask or claude.ask)(prompt, TOOLS[what], model="sonnet", timeout=300, attempts=1,
+    ans = (ask or claude.ask)(prompt, TOOLS[what], model="opus", timeout=300, attempts=1,
                               require_tool=TOOLS[what][1])
     d = _result(ans.text)
     done = {"change": "changed", "add": "created", "delete": "deleted"}[what]

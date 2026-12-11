@@ -35,6 +35,20 @@ class Settings:
     connector_provider: str = "claude"
     model: str = ""
     reasoning_effort: str = ""
+    heavy_model: str = ""          # Claude: for the few careful judgments (rules that ask for "opus")
+    heavy_effort: str = ""
+    small_model: str = ""          # Claude: for the tiny checks (rules that ask for "haiku")
+    small_effort: str = ""
+
+    def claude_tier(self, asked: str) -> tuple[str, str]:
+        """The Claude model and --effort for a call whose rule asked for `asked` ("opus" = a careful
+        judgment, "haiku" = a tiny check, anything else or "" = the everyday default). Unset settings
+        keep the rule's own model (opus by default) and Claude's own effort."""
+        if asked == "opus":
+            return self.heavy_model or "opus", self.heavy_effort
+        if asked == "haiku":
+            return self.small_model or "haiku", self.small_effort
+        return self.model or asked or "opus", self.reasoning_effort
 
     def codex_model_args(self) -> list[str]:
         if self.provider != "codex":
@@ -84,10 +98,17 @@ def parse_settings(data: dict) -> Settings:
     model = config.get("model", "")
     if not isinstance(model, str) or "\x00" in model:
         raise AssistantError("[assistant] model must be a string")
-    effort = config.get("reasoning_effort", "")
-    if effort not in ("", "none", "minimal", "low", "medium", "high", "xhigh", "max"):
-        raise AssistantError("[assistant] reasoning_effort is invalid")
-    return Settings(provider, connectors, model.strip(), effort)
+    tiers = {}
+    for key in ("reasoning_effort", "heavy_effort", "small_effort"):
+        tiers[key] = config.get(key, "")
+        if tiers[key] not in ("", "none", "minimal", "low", "medium", "high", "xhigh", "max"):
+            raise AssistantError(f"[assistant] {key} is invalid")
+    for key in ("heavy_model", "small_model"):
+        tiers[key] = config.get(key, "")
+        if not isinstance(tiers[key], str) or "\x00" in tiers[key]:
+            raise AssistantError(f"[assistant] {key} must be a string")
+        tiers[key] = tiers[key].strip()
+    return Settings(provider, connectors, model.strip(), **tiers)
 
 
 UBUNTU = [PROOT_DISTRO, "login", DISTRO, "--", "bash", "-lc"]
