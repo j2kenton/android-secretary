@@ -194,8 +194,8 @@ class EmailStaysEmailTests(unittest.TestCase):
         self.assertEqual(buttons, [[("📅 Add to calendar", "cal")],    # no "Open Gmail": it only opens the inbox
                                    [("📲 Approve in Mashov", "open com.mashov.main")]])
 
-    def test_personal_cards_offer_tonight_only_and_calendar_cards_none(self):
-        """"Remind me tonight" on someone-to-get-back-to cards, in a free slot."""
+    def test_personal_cards_can_be_snoozed_and_calendar_cards_not(self):
+        """"Remind me tonight / tomorrow" on someone-to-get-back-to cards, in the free slots."""
         from datetime import datetime as real
         from automations import actions
         recs = [self.rec("act_now", "Physio asks you to get in touch"),
@@ -211,8 +211,14 @@ class EmailStaysEmailTests(unittest.TestCase):
             for r in recs:
                 actions.secretary_card(r, {"": ""})
         labels = [[b[0] for b in c.kwargs["buttons"]] for c in notify.call_args_list]
-        self.assertEqual(labels, [["⏰ Remind me tonight"], ["📅 Add to calendar"]])      # the chat opens on a tap
+        self.assertEqual(labels, [["⏰ Remind me tonight", "⏰ Remind me tomorrow"], ["📅 Add to calendar"]])  # tap: the chat
         self.assertTrue(all(c.kwargs["on_tap"].startswith("open; ") for c in notify.call_args_list))
+
+    def test_after_tonight_a_card_can_still_be_snoozed_till_tomorrow(self):
+        from datetime import datetime as real
+        from automations import reminders
+        self.assertEqual([b[0] for b in reminders.buttons("n", real(2026, 11, 17, 20, 0), which=("evening",))],
+                         ["⏰ Remind me tomorrow"])
 
     def test_morning_email_is_a_line_unless_it_needs_an_approval(self):
         from automations import actions

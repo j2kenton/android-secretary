@@ -121,8 +121,8 @@ def buttons(nid: str, now: datetime, day: date | None = None,
     if "evening" in which and now.time() < time(18, 30) and outside_quiet(tonight) == tonight:
         out.append(("⏰ Remind me tonight", f"{cmd} evening"))
     morning = datetime.combine(now.date() + timedelta(days=1), MORNING)
-    if "morning" in which and outside_quiet(morning) == morning:
-        out.append(("⏰ Remind me tomorrow", f"{cmd} morning"))
+    if ("morning" in which or not out) and outside_quiet(morning) == morning:
+        out.append(("⏰ Remind me tomorrow", f"{cmd} morning"))       # tonight gone: tomorrow is still a snooze
     return out
 
 
@@ -190,7 +190,8 @@ def _save(cards: dict) -> None:
 
 def offer(nid: str, title: str, text: str, card_buttons: list[tuple[str, str]],
           priority: str = "high", day: date | None = None, now: datetime | None = None,
-          which: tuple[str, ...] = ("evening", "morning"), deadline: datetime | None = None) -> None:
+          which: tuple[str, ...] = ("evening", "morning"), deadline: datetime | None = None,
+          opens: tuple[str, str] | None = None) -> None:
     """Remember a card that's up with reminder buttons, so it can come back."""
     now = now or datetime.now()
     cards = {k: v for k, v in _load().items()
@@ -199,7 +200,8 @@ def offer(nid: str, title: str, text: str, card_buttons: list[tuple[str, str]],
         deadline = datetime.combine(day, time.min)
     cards[nid] = {"deadline": deadline.isoformat() if deadline else None, "title": title, "text": text, "buttons": [list(b) for b in card_buttons],
                   "priority": priority, "day": day.isoformat() if day else None,
-                  "saved": now.isoformat(timespec="minutes"), "due": None, "which": list(which)}
+                  "saved": now.isoformat(timespec="minutes"), "due": None, "which": list(which),
+                  "opens": list(opens) if opens else None}
     _save(cards)
 
 

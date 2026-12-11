@@ -373,18 +373,19 @@ def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[st
     """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
     many as fit in three: a reminder never pushes out the card's own button).
     A reminder takes the card away and brings it back then, with the same
-    buttons (reminders.py)."""
+    buttons and the same tap (reminders.py). Only this card is snoozed: the
+    app's own notification is never touched (a snoozed chat hides its next messages)."""
     now = datetime.now()
     if deadline is None:
         deadline = reminders.deadline_in(about if about is not None else _without_times(f"{title}\n{text}"), now, day)
-    reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline)
+    reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline, opens=opens)
     extra = reminders.buttons(nid, now, day, which, deadline=deadline)
     _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority, opens=opens)
 
 
-# Personal cards (someone to get back to, something to do) get only "tonight"
-#; group, calendar and email cards none.
-TONIGHT = ("evening",)
+# Cards for one person, one thing to do or one email can be snoozed (owner, 2026-12-11:
+# "text messages could be snoozeable", the Zoho card "could have another one for snoozing").
+SNOOZE = ("evening", "morning")
 
 
 def reminders_due(event, **_):
@@ -406,7 +407,8 @@ def reminders_due(event, **_):
                    for label, cmd in c["buttons"]]
         _card_with_reminders(c["nid"], title, reminders.redate(c["text"], written, today), buttons, c["priority"], day,
                              c.get("which", ("evening", "morning")),
-                             deadline=reminders.local_time(c.get("deadline") or ""))
+                             deadline=reminders.local_time(c.get("deadline") or ""),
+                             opens=tuple(c["opens"]) if c.get("opens") else None)
 
 
 def _written(c: dict) -> date:
@@ -440,8 +442,8 @@ def ai_newsletter_priority(event, newsletters: dict | None = None, **_):
     def post(thread: str, line: str) -> None:
         sender, _, takeaway = line.partition(":")
         url = f"https://mail.google.com/mail/#all/{thread}"
-        _own_card(f"ai-mail-{thread}", f"🤖 {sender}", takeaway.strip(),
-                  [("🔗 Open in Gmail", android.cmd_open_url(url))], priority="high")
+        _card_with_reminders(f"ai-mail-{thread}", f"🤖 {sender}", takeaway.strip(),
+                             [("🔗 Open in Gmail", android.cmd_open_url(url))], "high", which=SNOOZE, about="")
 
     def check():
         try:
@@ -498,8 +500,8 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
                 add = _calendar_button({"event": event, "text": row["line"]})
                 if add:
                     buttons.insert(0, add)
-        _own_card(nid, title, row["line"], buttons[:3], priority="high",
-                  on_tap=f"{android.cmd_open_url(url)}; {android.cmd_remove_notification(nid)}")
+        _card_with_reminders(nid, title, row["line"], buttons[:3], "high", which=SNOOZE, about="",
+                             opens=("Open email", android.cmd_open_url(url)))      # tapping opens the email
 
     def run():
         try:
@@ -1049,9 +1051,9 @@ def _jobs(records: list[dict], state: dict) -> list[dict]:
                          "app": r.get("app", ""), "ts": now})
             if r["job"] == "focus":
                 text = "\n".join(x for x in (r.get("why", ""), f"{dg.LTR}{r.get('app', '')} · {r.get('title', '')}") if x)
-                _own_card(jid, f"🟢 {company}: {role or 'new openings'}", text,
-                          [(f"Open {r.get('app') or 'app'}", android.cmd_open_app(r.get("package", GMAIL)))],
-                          priority="default")
+                _card_with_reminders(jid, f"🟢 {company}: {role or 'new openings'}", text,
+                                     [(f"Open {r.get('app') or 'app'}", android.cmd_open_app(r.get("package", GMAIL)))],
+                                     "default", which=SNOOZE, about="")
             changed = True
         if r.get("key") and r.get("package") not in (GMAIL, *CHAT_APPS):   # a job channel's: marked read already
             android.dismiss(r.get("package", ""), r.get("title", ""), r["key"])
@@ -1119,8 +1121,9 @@ def _email_lists(lists: dict, groups: dict, secretary_cfg: dict, state: dict) ->
             continue
         for p in posts:
             if p["card"]:
-                _own_card(elist.card_id(p), f"📣 {p['title'] or p['short']}",
-                          f"{p['line']}\n{dg.LTR}📧 {label}", [("Open Gmail", android.cmd_open_app(GMAIL))])
+                _card_with_reminders(elist.card_id(p), f"📣 {p['title'] or p['short']}",
+                                     f"{p['line']}\n{dg.LTR}📧 {label}", [("Open Gmail", android.cmd_open_app(GMAIL))],
+                                     "high", which=SNOOZE, about="")
         if posts:
             rec = elist.day_line(label, posts)
             now = datetime.now()
@@ -1357,7 +1360,7 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     if r["kind"] == "schedule":                 # the calendar does the reminding
         _own_card(secretary.item_id(r), title, text, buttons, priority=priority)
     else:
-        _card_with_reminders(secretary.item_id(r), title, text, buttons, priority, which=TONIGHT,
+        _card_with_reminders(secretary.item_id(r), title, text, buttons, priority, which=SNOOZE,
                              deadline=_message_deadline(r))
 
 
@@ -1388,7 +1391,7 @@ def matter_card(matter: str, rs: list[dict], matters: dict, book: dict, school: 
     buttons.append(_approval_button([last.get("title"), last.get("text"), last.get("summary")], school)
                    or _open_chat_button(last, book))
     _card_with_reminders(_matter_nid(matter), title, "\n".join(body), buttons,
-                         "high" if kind == "act_now" else "default", which=TONIGHT, deadline=deadline)
+                         "high" if kind == "act_now" else "default", which=SNOOZE, deadline=deadline)
 
 
 CHAT_APPS = ("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger",
@@ -1487,7 +1490,7 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
             buttons.append(("📞 Call back", f"{android.BIN}/termux-telephony-call {shlex.quote(number)}"))
     if not buttons:
         buttons = [(f"Open {r['app']}", android.cmd_open_app(r["package"]))]
-    _card_with_reminders(nid, head, body, buttons, "high" if entry["urgent"] else "default", which=TONIGHT,
+    _card_with_reminders(nid, head, body, buttons, "high" if entry["urgent"] else "default", which=SNOOZE,
                          about="", deadline=deadline)
 
 
@@ -1563,7 +1566,7 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
             second = ("💬 Open chat", android.cmd_open_whatsapp_number(number))
         buttons = [("✏️ Open with reply", typed(r["reply"])), second]
     _card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {suggested}",
-                         buttons, "default", which=TONIGHT,
+                         buttons, "default", which=SNOOZE,
                          about="", deadline=deadline or _message_deadline(r))
 
 
