@@ -92,7 +92,8 @@ CHANGE = """Step 1: call ToolSearch with query "select:mcp__claude_ai_Google_Cal
 The owner approved one change to one event in their calendar "{calendar}":
 1. get_event(calendarId="{calendar}", eventId="{event}").
 2. Change nothing, result "skipped" with the reason in "note", if: it isn't there; it doesn't start at {old_start}
-   ({tz}) any more; it repeats; it has any guest or attendee besides the owner; or the owner isn't its organizer.
+   ({tz}) any more; it repeats; it has any guest or attendee besides the owner; or it's someone else's
+   invitation. (Its organizer being this calendar itself, or the owner, is fine: that's the owner's own event.)
 3. Otherwise update_event on calendarId="{calendar}", eventId="{event}" with ONLY start {start} and end {end}
    (time zone {tz}), sending no emails or notifications. Change nothing else: not the title, guests, reminders,
    description, place or meeting link.
