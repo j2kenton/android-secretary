@@ -327,3 +327,18 @@ class AdbHeals(unittest.TestCase):
             self.assertFalse(android.heal_adb())                 # not again within ten minutes
         reconnect.assert_called_once_with(scan=False)
         self.assertFalse(android._healing["busy"])
+
+
+class ClaudeModelChoice(unittest.TestCase):
+    def test_the_configured_model_and_effort_are_used_for_every_call(self):
+        cfg = assistant.Settings(provider="claude", connector_provider="claude", model="claude-opus-5-5",
+                                 reasoning_effort="high")
+        with patch.object(claude, "_ask_once", return_value=claude.Answer("OK", [], "")) as once:
+            claude.ask("p", [], model="haiku", config=cfg)
+        self.assertEqual(once.call_args.args[2], "claude-opus-5-5")
+        self.assertEqual(once.call_args.kwargs["effort"], "high")
+
+    def test_without_a_model_each_rule_keeps_its_own(self):
+        with patch.object(claude, "_ask_once", return_value=claude.Answer("OK", [], "")) as once:
+            claude.ask("p", [], model="haiku", config=assistant.Settings(provider="claude"))
+        self.assertEqual((once.call_args.args[2], once.call_args.kwargs["effort"]), ("haiku", ""))

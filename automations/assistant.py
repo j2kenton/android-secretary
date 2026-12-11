@@ -85,7 +85,7 @@ def parse_settings(data: dict) -> Settings:
     if not isinstance(model, str) or "\x00" in model:
         raise AssistantError("[assistant] model must be a string")
     effort = config.get("reasoning_effort", "")
-    if effort not in ("", "none", "minimal", "low", "medium", "high", "xhigh"):
+    if effort not in ("", "none", "minimal", "low", "medium", "high", "xhigh", "max"):
         raise AssistantError("[assistant] reasoning_effort is invalid")
     return Settings(provider, connectors, model.strip(), effort)
 

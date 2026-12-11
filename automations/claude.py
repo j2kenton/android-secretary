@@ -134,10 +134,13 @@ def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120
     if st.get("until", 0) > time.time():
         raise Blocked(f"API refusing us since {time.strftime('%H:%M', time.localtime(st['since']))}; "
                       f"next try after {time.strftime('%H:%M', time.localtime(st['until']))}")
+    if config.provider == "claude" and config.model:      # the owner's choice in [assistant] wins
+        model = config.model
+    effort = config.reasoning_effort if config.provider == "claude" and config.reasoning_effort in CLAUDE_EFFORTS else ""
     problem = ""
     for _ in range(attempts):
         try:
-            ans = _ask_once(prompt, tools, model, timeout, connect_wait)
+            ans = _ask_once(prompt, tools, model, timeout, connect_wait, effort=effort)
         except ClaudeError as e:
             problem = str(e)
             if BLOCK_RE.search(problem):        # retrying straight away only adds to it
@@ -157,13 +160,17 @@ def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120
     raise ClaudeError(f"no usable answer after {attempts} tries: {problem}")
 
 
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
 def _ask_once(prompt: str, tools: list[str], model: str, timeout: float,
-              connect_wait: float) -> Answer:
+              connect_wait: float, effort: str = "") -> Answer:
     allowed = ["ToolSearch", *tools]
     cmd = " ".join([
         "cd /tmp && DISABLE_AUTOUPDATER=1", CLAUDE, "-p", "--input-format stream-json",
         "--tools ToolSearch", "--allowedTools", shlex.quote(" ".join(allowed)),
         "--permission-mode dontAsk", "--model", shlex.quote(model),
+        *(["--effort", shlex.quote(effort)] if effort else []),
         "--no-session-persistence", "--disable-slash-commands",
         "--output-format stream-json --verbose",
     ])
