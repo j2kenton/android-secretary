@@ -260,7 +260,7 @@ def _copies(items):
     first is shown. A copy is the same thread, or the same sender and title received within 10 minutes.
     It's read along with the first only when both are safe to mark read."""
     first = {}
-    for row in sorted(items.values(), key=lambda r: (r.get("received", 0), r["id"])):
+    for row in sorted(items.values(), key=lambda r: (r.get("received", 0), not r.get("delivered"), r["id"])):
         if row.get("duplicate") or row["tier"] not in ("card", "summary", "skip"):
             continue
         title = " ".join(str(row.get("title", "")).casefold().split())
