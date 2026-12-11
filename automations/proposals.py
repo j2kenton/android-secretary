@@ -61,6 +61,10 @@ What counts:
 - follow_up: something the owner has to do by a time and may forget: homework a coach or teacher set, a promise
   they made ("I'll send it tomorrow"), someone waiting days for their answer, a form or payment due. Give when to
   remind them: in good time before it's due, in the daytime.
+Zoho Mail is the owner's side-project mail (their own projects' accounts: AWS, Meta / WhatsApp Business, the
+domain). Watch it as closely as the rest: a deprecation or end of support, a usage or billing alert, a renewal,
+expiry or verification with a deadline is a follow_up, in good time before the deadline, saying what to check
+and where (e.g. "Check if your app still calls the retiring model").
 Never: sending a message, buying, paying, deleting, or changing an event's guests, title or place.
 Never again anything under "Already raised", in any wording.
 
@@ -211,6 +215,9 @@ def _calendar_text(rows: list[dict]) -> str:
                      + (" | can change" if r["can_change"] else "") for r in rows) or "(nothing)"
 
 
+ZOHO = "com.zoho.mail"
+
+
 def _lately(now: datetime) -> str:
     """The secretary's notifications and reviewed email of the last LOOKBACK_DAYS days (already redacted)."""
     since = (now - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%d %H:%M")
@@ -224,7 +231,11 @@ def _lately(now: datetime) -> str:
             if str(r.get("at", "")).replace("T", " ") >= since and r.get("kind") not in ("ignore", None):
                 said = r.get("summary") or ""
                 more = f" ({r['suggestion']})" if r.get("suggestion") else ""
-                lines.append((str(r["at"]).replace("T", " ")[:16], f"{r.get('app', '')} · {r.get('title', '')}: {said}{more}"))
+                app = r.get("app", "")
+                if r.get("package") == ZOHO:          # side projects: the email's own words, deadlines and all
+                    app = "Zoho Mail (side projects)"
+                    more += " | " + " ".join(str(r.get("text", "")).split())[:500]
+                lines.append((str(r["at"]).replace("T", " ")[:16], f"{app} · {r.get('title', '')}: {said}{more}"))
     except OSError:
         pass
     try:
@@ -236,7 +247,8 @@ def _lately(now: datetime) -> str:
     except (OSError, ValueError, AttributeError):
         pass
     lines.sort()
-    return "\n".join(f"[{at[5:16]}] {text[:300]}" for at, text in lines[-120:]) or "(nothing)"
+    return "\n".join(f"[{at[5:16]}] {text[:900 if 'Zoho' in text[:20] else 300]}"
+                     for at, text in lines[-120:]) or "(nothing)"
 
 
 def _chats(now: datetime) -> str:

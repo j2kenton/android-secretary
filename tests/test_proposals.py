@@ -1,6 +1,8 @@
 """✨ Proposals: noticed from the data only, raised once, done only on a tap, undoable."""
 
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -194,6 +196,21 @@ class ZoneTests(unittest.TestCase):
         with mock.patch.object(proposals, "zone", return_value=None):
             self.assertEqual(proposals.do(p["id"], GOOGLE, ask=ask)["state"], "failed")
         ask.assert_not_called()
+
+
+class ZohoTests(unittest.TestCase):
+    def test_side_project_mail_comes_with_its_own_words(self):
+        rows = [{"at": "2026-12-11 02:48", "app": "Zoho Mail", "package": "com.zoho.mail", "title": "health@example.com",
+                 "kind": "act_now", "summary": "Model deprecation", "text": "Model X retires on 2027-01-15 in us-east-1."},
+                {"at": "2026-12-11 03:00", "app": "WhatsApp", "package": "com.whatsapp", "title": "Dana",
+                 "kind": "act_now", "summary": "Asks about Sunday", "text": "secret words of the chat"}]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(proposals, "VAR", Path(d)), \
+             mock.patch.object(proposals, "LOOKBACK_DAYS", 3):
+            (Path(d) / "secretary").mkdir()
+            (Path(d) / "secretary" / "triaged.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+            text = proposals._lately(datetime(2026, 12, 11, 8, 0))
+        self.assertIn("Zoho Mail (side projects) · health@example.com: Model deprecation | Model X retires on 2027-01-15", text)
+        self.assertNotIn("secret words", text)                      # a chat still comes as its summary only
 
 
 class SettledTests(unittest.TestCase):
