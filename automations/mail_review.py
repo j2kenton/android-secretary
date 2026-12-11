@@ -225,6 +225,7 @@ def _match_mail(answer, routes, seen, excluded=()):
         except (TypeError, ValueError):
             received = 0
         row = {"id": mid, "thread": thread, "route": key, "tier": tier, "title": title,
+               "bulk": bool(headers.get("list-id") or headers.get("list-unsubscribe")),
                "line": line, "safe": safe, "source": _canonical_url(source_url), "session": session, "sender": sender,
                "event": None if key == "interviews" and re.search(r"\bcancell?ed\b", subject, re.I)
                         else decision.get("event"), "received": received,
@@ -389,6 +390,8 @@ def scan(cfg, post, live, calendar_has):
             elif tier == "card":
                 post(row)
                 row["delivered"] = True
+                if key == "jobs" and row.get("bulk"):    # a job alert is handled once its card is up (owner, 2026-12-11)
+                    row["safe"] = True
                 posted += 1
             elif tier == "skip":
                 if key == "interviews" and not (row["safe"] and calendar_has(row)):

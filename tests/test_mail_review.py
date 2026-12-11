@@ -68,6 +68,32 @@ class GmailReviewTests(unittest.TestCase):
             self.assertEqual(counts["read"], 1)
             modify.assert_called_once_with([ID], remove=["UNREAD"])
 
+    def test_a_job_alert_is_read_once_its_card_is_up(self):
+        jobs = {"jobs": {"query": "from:alerts@example.com", "senders": ["alerts@example.com"],
+                         "description": "Job alerts"}}
+
+        def alert(bulk):
+            headers = [{"name": "From", "value": "Jobs <alerts@example.com>"},
+                       {"name": "Subject", "value": "Senior Frontend Engineer at Example"}]
+            if bulk:
+                headers.append({"name": "List-Unsubscribe", "value": "<https://example.com/u>"})
+            doc = {"id": ID, "thread_id": OTHER, "label_ids": ["UNREAD"],
+                   "payload": {"mime_type": "text/plain", "headers": headers,
+                               "body": {"content": "Senior Frontend Engineer, React and TypeScript."}}}
+            decision = {"id": ID, "route": "jobs", "title": "Frontend at Example", "tier": "card", "safe_read": False,
+                        "line": "A strong match.", "jobs": [{"company": "Example", "role": "Senior Frontend Engineer",
+                                                              "tier": "focus"}]}
+            return claude.Answer(json.dumps(decision), [], "\n".join(json.dumps({"structured_content": x}) for x in
+                                                                     ({"emails": [{"id": ID}]}, doc)))
+
+        for bulk, read in ((True, 1), (False, 0)):
+            mail_review.STATE.unlink(missing_ok=True)
+            with patch.object(claude, "ask", return_value=alert(bulk)), \
+                 patch.object(newsletters, "_modify_messages") as modify, \
+                 patch.object(mail_review, "_jobs_already_shown", return_value=False):
+                counts = mail_review.scan({"routes": jobs}, Mock(), set(), Mock())
+            self.assertEqual((counts["cards"], counts["read"]), (1, read))        # a personal email stays unread
+
     def test_summary_is_acknowledged_after_render(self):
         post = Mock()
         with patch.object(claude, "ask", return_value=answer("summary")), \
