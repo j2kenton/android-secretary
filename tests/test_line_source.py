@@ -43,6 +43,18 @@ class LineSourceTests(unittest.TestCase):
         self.assertEqual(neighbours["open"], actions.android.cmd_open_whatsapp_chat("123@g.us"))
         self.assertEqual((neighbours["to"], alumni["to"]), ("partner", "me"))        # community: the partner; work: me
 
+    def test_secretary_updates_go_to_the_partner_when_they_concern_the_household(self):
+        def to(**r):
+            with mock.patch.object(actions.forward, "target", return_value="Dana"), \
+                 mock.patch.object(grp, "profile_of", side_effect=lambda g: {"Class parents": "school",
+                                                                           "Alumni": "microsoft"}.get(g)):
+                return actions._forward_to(r)
+        self.assertEqual(to(package="com.google.android.gm", title="School", household=True), "partner")
+        self.assertEqual(to(package="com.whatsapp", title="Class parents"), "partner")     # a household group
+        self.assertEqual(to(package="com.whatsapp", title="Alumni"), "me")
+        self.assertEqual(to(package="com.whatsapp", title="Dana", household=True), "me")   # her own message
+        self.assertEqual(to(package="com.google.android.gm", title="Jobs"), "me")          # in doubt: the owner
+
     def test_a_message_line_names_the_chat(self):
         r = {"at": "2026-11-24 09:00", "app": "WhatsApp", "package": "com.whatsapp", "title": "Class parents",
              "summary": "trip photos", "kind": "dismiss"}

@@ -91,9 +91,12 @@ For EACH notification, output one JSON object per line (no other text, no code f
             123456789', 'Meta Business billing'; it names their shared card. Empty for a chat message>",
  "url": "<a link copied exactly from the notification that opens the thing itself (the case, the bill, the
          console page), else empty>",
- "household": <true when it's something the owner's partner would want to know too: the family, the home, the
-               kids, school, the neighbourhood or building, a community event; false for the owner's work and
-               professional interests (AI, tech, jobs), their own accounts, anything else, and when in doubt>}}
+ "household": <true when it seems relevant to the owner's partner too, so they'd want it forwarded to her: the
+               kids (school, kindergarten, homework, their activities, their health and appointments), the family's
+               plans and appointments, the home and the building, household bills and errands, the neighbourhood,
+               community events and outings, the weather; false for the owner's work, jobs, interviews and
+               coaching, professional interests (AI, tech), their own accounts and security notices, a message
+               from the partner herself, and when it's anyone's guess>}}
 
 Language: "summary", "suggestion", "matter" and the event's "title" are ALWAYS in English, whatever language the
 notification is in (Hebrew included); names, companies and quoted terms stay as written. Only "reply" follows the

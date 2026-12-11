@@ -993,8 +993,21 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     shown = [r for r in reversed(kept) if _on_summary(r)]                        # oldest first
     summaries.post("secretary", "🗂 Secretary",
                    [(secretary.item_id(r), secretary.card_lines([r])[0],
-                     {"to": forward.PARTNER if r.get("household") else forward.ME,
-                      "open": _source_opener(r)}) for r in shown], nid="secretary")
+                     {"to": _forward_to(r), "open": _source_opener(r)}) for r in shown], nid="secretary")
+
+
+def _forward_to(r: dict) -> str:
+    """Who a 🗂 update's "↪ To …" goes to: the partner when it concerns the household (the assistant's
+    judgement, or a WhatsApp group the household shares), else the owner. Never the partner's own message."""
+    partner = forward.target(forward.PARTNER)
+    title = (r.get("title") or "").strip()
+    if partner and (title == partner or title.startswith(partner + ":")):
+        return forward.ME
+    if r.get("household"):
+        return forward.PARTNER
+    if r.get("package") == "com.whatsapp":
+        return forward.for_profiles(grp.profile_of(title))
+    return forward.ME
 
 
 def _source_opener(r: dict) -> str | None:
