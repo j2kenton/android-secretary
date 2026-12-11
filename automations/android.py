@@ -13,7 +13,13 @@ import re
 import shlex
 import urllib.parse
 import subprocess
+import threading
+import time
+import logging
+
 from .paths import VAR, TESTING
+
+log = logging.getLogger(__name__)
 
 PREFIX = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
 BIN = os.path.join(PREFIX, "bin")
@@ -174,11 +180,46 @@ adb -s "$S" shell {shlex.quote(command)}
                              capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None
+    if out.returncode == 3:                   # no device at all: the connection dropped
+        heal_adb()
     # adb's own failures go to stderr ("error: device offline"); stdout is the
     # command's output, which can say "error" (a notification's text) and is fine.
     if out.returncode != 0 or re.search(r"^(adb: )?error", out.stderr, re.M | re.I):
         return None
     return out.stdout
+
+
+HEAL_EVERY = 600                              # seconds between tries
+_healing = {"last": -HEAL_EVERY, "busy": False}
+_heal_lock = threading.Lock()
+
+
+def heal_adb() -> bool:
+    """adb dropped while Wireless debugging is still on (2026-12-11: down for hours, and the plain
+    `adb connect` above never got it back): the full reconnect, in the background, at most every
+    HEAL_EVERY seconds. Changes no phone setting; if Wireless debugging is off it just finds nothing.
+    True if a try was started."""
+    if TESTING:
+        return False
+    with _heal_lock:
+        now = time.monotonic()
+        if _healing["busy"] or now - _healing["last"] < HEAL_EVERY:
+            return False
+        _healing.update(last=now, busy=True)
+
+    def run():
+        try:
+            serial = adb_reconnect(scan=False)
+            if serial:
+                log.info("adb had dropped; reconnected (%s)", serial)
+            else:
+                log.info("adb is down and didn't reconnect: is Wireless debugging on? (next try in %d min)",
+                         HEAL_EVERY // 60)
+        finally:
+            _healing["busy"] = False
+
+    threading.Thread(target=run, name="adb-heal", daemon=True).start()
+    return True
 
 
 # ---- reconnecting adb after a reboot ----

@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 import tomllib
 from dataclasses import dataclass
 
@@ -19,6 +20,9 @@ NAMES = {"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity"}
 CONNECTORS = ("claude", "codex")      # assistants with their own Gmail and Google Calendar connectors
 AGY_AGENT_NAME = "android-secretary-text"
 AGY_MIN_TIMEOUT = 240                   # seconds: Antigravity's answers vary a lot in time
+
+
+LIMIT_FILE = paths.VAR / "codex-limit.json"   # when Codex's ChatGPT usage limit lifts
 
 
 class AssistantError(RuntimeError):
@@ -191,6 +195,54 @@ def parse_reply(provider: str, stdout: str) -> str:
     if completed and isinstance(text, str) and text.strip():
         return text.strip()
     raise AssistantError(f"{NAMES[provider]} returned no completed answer")
+
+
+class Limited(AssistantError):
+    """Codex refused: the ChatGPT plan's usage limit is reached (until `until`, epoch seconds)."""
+
+    def __init__(self, until: float):
+        self.until = until
+        super().__init__(f"Codex's usage limit is reached until {time.strftime('%a %d %b %H:%M', time.localtime(until))}")
+
+
+def _usage_limit(stdout: str) -> float | None:
+    """When Codex's "You've hit your usage limit … try again at Dec 14th, 2026 1:18 PM" lifts, if that's
+    what it said (in its JSON events, not stderr); an hour from now if the time can't be read."""
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        err = event.get("error")
+        said = event.get("message") or (err.get("message") if isinstance(err, dict) else "")
+        if not isinstance(said, str) or "usage limit" not in said.lower():
+            continue
+        m = re.search(r"try again at ([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}),? (\d{1,2}:\d{2} ?[AP]M)", said)
+        if m:
+            try:
+                return time.mktime(time.strptime(f"{m[1]} {m[2]} {m[3]} {m[4].replace(' ', '')}", "%b %d %Y %I:%M%p"))
+            except ValueError:
+                pass
+        return time.time() + 3600
+    return None
+
+
+def codex_limited_until() -> float:
+    """Epoch seconds until which Codex refuses for its usage limit; 0 if it doesn't (or no longer)."""
+    try:
+        until = float(json.loads(LIMIT_FILE.read_text(encoding="utf-8")).get("until", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+    return until if until > time.time() else 0
+
+
+def _note_limit(until: float) -> None:
+    try:
+        LIMIT_FILE.write_text(json.dumps({"until": until}), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _cli_failure(name: str, code: int, stderr: str) -> str:
@@ -371,6 +423,11 @@ def _run(argv: list[str], message: str, timeout: float, name: str) -> str:
             except subprocess.TimeoutExpired:
                 continue
         raise AssistantError(f"no {name} answer within {timeout:.0f}s") from e
+    if name == NAMES["codex"]:
+        until = _usage_limit(stdout)
+        if until:
+            _note_limit(until)
+            raise Limited(until)
     if proc.returncode != 0:
         raise AssistantError(_cli_failure(name, proc.returncode, stderr))
     return stdout

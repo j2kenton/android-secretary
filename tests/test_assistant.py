@@ -267,3 +267,63 @@ class Protocol(unittest.TestCase):
             proc.communicate.return_value = ("", "authentication required: fictional input")
             with self.assertRaisesRegex(assistant.AssistantError, r"^Antigravity couldn't authenticate in Ubuntu; check its sign-in$"):
                 assistant.ask(config, "fictional input", timeout=5)
+
+
+class CodexUsageLimit(unittest.TestCase):
+    """Codex's plan used up: Gmail and Calendar go through Claude until it lifts, then back to Codex."""
+
+    SAID = json.dumps({"type": "error", "message": "You’ve hit your usage limit. Upgrade to Pro (https://example.com), "
+                                                   "or try again at Dec 14th, 2026 1:18 PM."})
+    CFG = assistant.Settings(provider="agy", connector_provider="codex")
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.enterContext(patch.object(assistant, "LIMIT_FILE", Path(d.name) / "codex-limit.json"))
+
+    def test_reads_when_it_lifts(self):
+        until = assistant._usage_limit("{\"type\": \"thread.started\"}\n" + self.SAID)
+        import time
+        self.assertEqual(time.strftime("%Y-%m-%d %H:%M", time.localtime(until)), "2026-12-14 13:18")
+        self.assertIsNone(assistant._usage_limit(json.dumps({"type": "error", "message": "something else"})))
+
+    def test_falls_back_to_claude_and_remembers(self):
+        claude_answer = claude.Answer("OK", ["mcp__claude_ai_Gmail__search_threads"], "")
+        with patch.object(assistant, "_usage_limit", return_value=4102444800.0), \
+             patch.object(assistant, "_run", side_effect=lambda *a: (assistant._note_limit(4102444800.0),
+                                                                    (_ for _ in ()).throw(assistant.Limited(4102444800.0)))), \
+             patch.object(claude, "_ask_once", return_value=claude_answer) as via_claude:
+            ans = claude.ask("p", ["mcp__claude_ai_Gmail__search_threads"], config=self.CFG)
+            self.assertEqual(ans.text, "OK")
+            self.assertEqual(assistant.codex_limited_until(), 4102444800.0)
+            with patch.object(assistant, "ask_tools") as codex:          # the next run doesn't even try Codex
+                claude.ask("p", ["mcp__claude_ai_Gmail__search_threads"], config=self.CFG)
+                codex.assert_not_called()
+        self.assertEqual(via_claude.call_count, 2)
+
+    def test_back_to_codex_once_it_lifts(self):
+        assistant._note_limit(1000.0)                                     # long past
+        self.assertEqual(assistant.codex_limited_until(), 0)
+        with patch.object(assistant, "ask_tools", return_value=("OK", ["x"], "")) as codex:
+            claude.ask("p", ["mcp__claude_ai_Gmail__search_threads"], config=self.CFG)
+        codex.assert_called_once()
+
+    def test_other_failures_are_not_mistaken_for_it(self):
+        with patch.object(assistant, "ask_tools", side_effect=assistant.AssistantError("Codex exited with code 1")), \
+             patch.object(claude, "_ask_once") as via_claude:
+            with self.assertRaises(claude.ClaudeError):
+                claude.ask("p", ["mcp__claude_ai_Gmail__search_threads"], config=self.CFG)
+        via_claude.assert_not_called()
+
+
+class AdbHeals(unittest.TestCase):
+    def test_a_dropped_adb_is_reconnected_but_not_hammered(self):
+        android._healing.update(last=-android.HEAL_EVERY, busy=False)
+        with patch.object(android, "TESTING", False), \
+             patch.object(android, "adb_reconnect", return_value="127.0.0.1:5555") as reconnect, \
+             patch.object(android.threading, "Thread") as thread:
+            thread.side_effect = lambda target, **kw: type("T", (), {"start": lambda self: target()})()
+            self.assertTrue(android.heal_adb())
+            self.assertFalse(android.heal_adb())                 # not again within ten minutes
+        reconnect.assert_called_once_with(scan=False)
+        self.assertFalse(android._healing["busy"])

@@ -20,6 +20,8 @@ import signal
 import subprocess
 import time
 from dataclasses import dataclass
+import logging
+
 from . import assistant
 from .paths import VAR
 
@@ -41,6 +43,7 @@ class Blocked(ClaudeError):
 # Seen 2026-11-13: "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare"
 # for about 4 minutes, in the daemon and the interactive session alike, with valid credentials.
 BLOCK_RE = re.compile(r"API Error: 40[13]|Failed to authenticate|Attention Required|Cloudflare")
+log = logging.getLogger(__name__)
 BLOCK_FILE = str(VAR / "claude-blocked.json")
 BACKOFF = 300            # while blocked, don't call at all for this long (retries make it worse)
 WARN_AFTER = 15 * 60     # blocked this long: tell the owner, once
@@ -106,14 +109,20 @@ def ask(prompt: str, tools: list[str], model: str = "opus", timeout: float = 120
         provider = config.route(bool(tools or require_tool))
     except assistant.AssistantError as e:
         raise ClaudeError(str(e)) from e
+    if provider == "codex" and (tools or require_tool) and assistant.codex_limited_until():
+        provider = "claude"           # Codex's plan is used up: Claude's own connectors until it lifts
     if provider == "codex" and (tools or require_tool):    # Codex's own Gmail / Calendar
         try:
             text, called, output = assistant.ask_tools(config, prompt, tools, timeout)
+        except assistant.Limited as e:
+            log.warning("%s; Gmail and Calendar go through Claude until then", e)
+            provider = "claude"
         except assistant.AssistantError as e:
             raise ClaudeError(str(e)) from e
-        if require_tool and require_tool not in called:
-            raise ClaudeError(f"Codex never called the stand-in for {require_tool} (called {called})")
-        return Answer(text, called, output)
+        else:
+            if require_tool and require_tool not in called:
+                raise ClaudeError(f"Codex never called the stand-in for {require_tool} (called {called})")
+            return Answer(text, called, output)
     if provider != "claude":
         if provider == "agy":                    # its run times vary a lot (a group round-up: 25s to 3 min)
             timeout = max(timeout, assistant.AGY_MIN_TIMEOUT)
