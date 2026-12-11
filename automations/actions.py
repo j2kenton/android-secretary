@@ -39,6 +39,7 @@ from . import shabbat
 from . import summaries
 from . import newsletters as newsl
 from . import mail_review
+from . import proposals
 from . import reminders
 from . import extract as ext
 from . import urgent as urg
@@ -728,6 +729,104 @@ def _calcopy_ask(items: list[dict]) -> None:
               [("✅ Copy all", f"{run} calcopy yes {ids} && {run} fire calendar-copy"),
                ("✋ None", f"{run} calcopy no {ids}"),
                ("🤖 Choose", android.cmd_ask_assistant(prompt))], priority="default")
+
+
+def _google_calendars(copy_cfg: dict | None = None) -> dict[str, str]:
+    """{label: Google calendar id} for the calendars a ✨ proposal may change (private.toml [calendar_copy])."""
+    cfg = copy_cfg if copy_cfg is not None else {k: owner.setting("calendar_copy", k, "") for k in ("personal", "family")}
+    return {k: v for k, v in (("Personal", cfg.get("personal", "")), ("Family", cfg.get("family", ""))) if v}
+
+
+def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None = None, **_):
+    """✨ The assistant looks over the coming week and what came in lately, and raises what a good
+    secretary would (proposals.py), each on a card: "✓ Do it" / "✋ No". Never in a quiet time."""
+    cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
+    if urg.quiet_now() or not cals:
+        return
+
+    def run():
+        try:
+            new = proposals.notice(cals, _google_calendars(copy_cfg))
+        except claude.ClaudeError as e:
+            log.warning("proposals: no answer (%s)", e)
+            return FAILED
+        log.info("proposals: %d new", len(new))
+        for p in new:
+            proposal_card(p)
+
+    if event.get("test"):
+        return run()
+    threading.Thread(target=run, name="proposals", daemon=True).start()
+
+
+def _span(start: str, end: str) -> str:
+    b, e = datetime.fromisoformat(start), datetime.fromisoformat(end)
+    return f"{b:%a %d/%m %H:%M}–{e:%H:%M}"
+
+
+def proposal_card(p: dict) -> None:
+    """A ✨ proposal: what was noticed and where, what "Do it" would do, ✓ Do it / ✋ No (+ a snooze)."""
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    text = p["why"]
+    if p["kind"] == "calendar_change":
+        text += f"\n{dg.LTR}📅 {p['name']}: {_span(p['old_start'], p['old_end'])} → {_span(p['start'], p['end'])}"
+    elif p["kind"] == "calendar_add":
+        text += f"\n{dg.LTR}📅 Adds \"{p['name']}\", {_span(p['start'], p['end'])}, to {p['calendar']}"
+    else:
+        text += f"\n{dg.LTR}⏰ Reminds you {datetime.fromisoformat(p['when']):%a %d/%m %H:%M}"
+    buttons = [("✓ Do it", f"{run} propose do {p['id']}"), ("✋ No", f"{run} propose no {p['id']}")]
+    _card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=SNOOZE, about="")
+
+
+def proposal_do(pid: str) -> int:
+    """✓ Do it: the change, then a card saying what happened (with ↩ Undo)."""
+    p = proposals.get(pid)
+    if not p:
+        return 1
+    nid = proposals.nid(pid)
+    if p["kind"] == "follow_up":
+        when = datetime.fromisoformat(p["when"])
+        reminders.offer(nid, f"⏰ {p['title']}", p["why"], [], "default", which=SNOOZE)
+        reminders.schedule(nid, when)
+        proposals.update(pid, state="done")
+        android.remove(nid)
+        android.toast(f"I'll remind you {when:%a %d/%m %H:%M}")
+        return 0
+    _own_card(nid, f"⏳ {p['title']}", "Working on it…", priority="low")
+    try:
+        p = proposals.do(pid, _google_calendars())
+    except claude.ClaudeError as e:
+        p = proposals.update(pid, state="failed", note=str(e)[:200])
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    note = f"\n{dg.LTR}{p['note']}" if p.get("note") else ""
+    what = "Moved" if p["kind"] == "calendar_change" else "Added"
+    if p["state"] == "done":
+        where = " and ".join(t["calendar"] for t in p.get("changed") or []) or p["calendar"]
+        _own_card(nid, f"✅ {what}: {p['name']}"[:60], f"{_span(p['start'], p['end'])} · {where}{note}",
+                  [("↩ Undo", f"{run} propose undo {pid}")], priority="low")
+    elif p["state"] == "skipped":
+        _own_card(nid, f"✋ Left as it was: {p['name']}"[:60], f"Nothing changed.{note}", priority="default")
+    else:
+        _own_card(nid, f"⚠️ Couldn't do it: {p['title']}"[:60], f"Nothing changed.{note}",
+                  [("↻ Try again", f"{run} propose do {pid}")], priority="default")
+    return 0 if p["state"] == "done" else 1
+
+
+def proposal_undo(pid: str) -> int:
+    nid = proposals.nid(pid)
+    _own_card(nid, "⏳ Undoing…", "Putting it back as it was.", priority="low")
+    try:
+        p = proposals.undo(pid, _google_calendars())
+    except claude.ClaudeError as e:
+        p = {**(proposals.get(pid) or {}), "note": str(e)[:200]}
+    if p.get("state") == "undone":
+        android.remove(nid)
+        android.toast("Undone: back as it was")
+        return 0
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    _own_card(nid, f"⚠️ Couldn't undo: {p.get('name', '')}"[:60], f"It's still changed. {p.get('note', '')}".strip(),
+              [("↩ Try again", f"{run} propose undo {pid}")], priority="default")
+    return 1
 
 
 def weekly_ideas(event, secretary_cfg: dict | None = None, model: str = "sonnet", **_):
@@ -2270,6 +2369,7 @@ ACTIONS = {
     "parcel_watch": parcel_watch,
     "weekly_ideas": weekly_ideas,
     "calendar_copy": calendar_copy,
+    "proposals_notice": proposals_notice,
     "after_quiet": after_quiet,
     "after_shabbat": after_quiet,          # its old name
     "secretary_triage": secretary_triage,

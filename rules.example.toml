@@ -143,6 +143,22 @@ type = "calendar_copy"
 calendars = "@calendars"
 copy_cfg = "@calendar_copy"
 
+# ✨ Proposals: three times a day the assistant looks over the coming week of the
+# calendar next to what came in lately, and raises at most three things a good
+# secretary would (an event booked shorter than agreed, something arranged that
+# isn't in the calendar, homework or a promise to remember). Each is a card:
+# "✓ Do it" makes that one change (with ↩ Undo), "✋ No" never again. Never in a
+# quiet time. See automations/proposals.py.
+[[rule]]
+name = "proposals"
+source = "clock"
+at = ["08:15", "13:15", "19:15"]
+
+[[rule.actions]]
+type = "proposals_notice"
+calendars = "@calendars"
+copy_cfg = "@calendar_copy"
+
 # Friday midday (the weekend starts on Friday): up to three 💡 cards, ideas for
 # new automations from the week's notifications, each with "✅ Build it" (types
 # it into the Claude session; nothing changes without the owner) and "✋ No

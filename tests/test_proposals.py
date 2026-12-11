@@ -1,0 +1,193 @@
+"""✨ Proposals: noticed from the data only, raised once, done only on a tap, undoable."""
+
+import json
+import unittest
+from datetime import datetime, timedelta
+from unittest import mock
+
+from automations import actions, assistant, memory, proposals
+from automations.claude import Answer
+
+NOW = datetime(2026, 12, 11, 8, 15)
+SUN = datetime(2026, 12, 13, 18, 0)
+
+
+def ms(t: datetime) -> int:
+    return int(t.timestamp() * 1000)
+
+
+def row(title, begin, end, cal=6, rrule=None, sync="ev1", all_day=False):
+    return {"title": title, "begin": ms(begin), "end": ms(end), "all_day": all_day, "calendar_id": cal,
+            "free": False, "rrule": rrule, "sync_id": sync, "original": None, "declined": False, "cancelled": False}
+
+
+CALS = {"Personal": 6, "Family": 4}
+GOOGLE = {"Personal": "me@example.com", "Family": "family@example.com"}
+ROWS = [row("Mock interview with Sam", SUN, SUN + timedelta(hours=1)),
+        row("Coaching", SUN + timedelta(hours=2), SUN + timedelta(hours=3), sync="ev2"),
+        row("Weekly sync", SUN, SUN + timedelta(hours=1), rrule="FREQ=WEEKLY", sync="ev3"),
+        row("Someone else's", SUN, SUN + timedelta(hours=1), cal=9, sync="ev4")]
+
+CHANGE = json.dumps({"kind": "calendar_change", "event": "E1", "start": "2026-12-13T18:00", "end": "2026-12-13T19:30",
+                     "title": "Extend Sunday's mock to 19:30?", "why": "Sam agreed it can run 1.5 hours."})
+
+
+def rows_now():
+    with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+        return proposals.calendar_rows(NOW, CALS, GOOGLE)
+
+
+class NoticingTests(unittest.TestCase):
+    def setUp(self):
+        proposals.STATE.unlink(missing_ok=True)
+
+    def test_only_one_off_events_on_known_calendars_can_change(self):
+        rows = rows_now()
+        self.assertEqual([(r["ref"], r["title"], r["can_change"]) for r in rows],
+                         [("E1", "Mock interview with Sam", True), ("E2", "Weekly sync", False),
+                          ("E3", "Coaching", True)])        # another calendar isn't shown at all
+
+    def test_a_proposal_must_hold_up(self):
+        rows = rows_now()
+
+        def one(**kw):
+            d = {"kind": "calendar_change", "event": "E1", "start": "2026-12-13T18:00", "end": "2026-12-13T19:30",
+                 "title": "t", "why": "w", **kw}
+            return proposals.parse(json.dumps(d), rows, NOW)
+
+        self.assertEqual(one()[0]["old_end"], "2026-12-13T19:00")
+        self.assertEqual(one()[0]["event"], "ev1")
+        self.assertEqual(one(event="E2"), [])                       # a repeating event
+        self.assertEqual(one(event="E9"), [])                       # made up
+        self.assertEqual(one(end="2026-12-13T19:00"), [])           # no change at all
+        self.assertEqual(one(start="2026-12-10T18:00", end="2026-12-10T19:00"), [])   # in the past
+        self.assertEqual(one(end="2026-12-14T19:00"), [])           # a day long
+        self.assertEqual(one(why=""), [])                           # no reason given
+        self.assertEqual(one(kind="send_message"), [])
+        add = {"kind": "calendar_add", "start": "2026-12-14T10:00", "end": "2026-12-14T10:30", "title": "t", "why": "w"}
+        self.assertEqual(proposals.parse(json.dumps(add), rows, NOW), [])           # no event name
+        self.assertEqual(proposals.parse(json.dumps({**add, "name": "Dentist"}), rows, NOW)[0]["calendar"], "Personal")
+        todo = {"kind": "follow_up", "title": "Send the coach the notes", "why": "w", "when": "2026-12-12T20:00"}
+        self.assertEqual(len(proposals.parse(json.dumps(todo), rows, NOW)), 1)
+        self.assertEqual(proposals.parse(json.dumps({**todo, "when": "2027-03-01T10:00"}), rows, NOW), [])
+
+    def test_raised_once_whatever_the_answer_or_wording(self):
+        ask = mock.Mock(return_value=Answer(CHANGE, [], ""))
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            first = proposals.notice(CALS, GOOGLE, NOW, ask=ask)
+            self.assertEqual([p["state"] for p in first], ["open"])
+            proposals.answer_no(first[0]["id"])
+            reworded = CHANGE.replace("Extend Sunday's mock to 19:30?", "Make the Sunday mock 90 minutes?")
+            ask.return_value = Answer(reworded, [], "")
+            self.assertEqual(proposals.notice(CALS, GOOGLE, NOW, ask=ask), [])
+        self.assertIn("[declined] Extend Sunday's mock to 19:30?", ask.call_args.args[0])   # told what was raised
+        self.assertEqual(ask.call_args.args[1], [])                                         # noticing has no tools
+
+    def test_at_most_three_new(self):
+        todos = "\n".join(json.dumps({"kind": "follow_up", "title": f"Task {n}", "why": "w", "when": "2026-12-12T20:00"})
+                          for n in "ABCDE")
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            self.assertEqual(len(proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(todos, [], ""))), 3)
+
+    def test_sensitive_chat_messages_are_never_shown(self):
+        rows = [{"at": "2026-12-10 10:00", "chat": "c1", "name": "Dana", "sender": "Dana", "text": "Lunch Sunday?",
+                 "level": "keep"},
+                {"at": "2026-12-10 10:05", "chat": "c1", "name": "Dana", "sender": "Dana", "text": "about the therapy",
+                 "level": "short"}]
+        with mock.patch.object(memory, "_read", return_value=rows):
+            text = proposals._chats(NOW)
+        self.assertIn("Lunch Sunday?", text)
+        self.assertNotIn("therapy", text)
+
+
+class TwinTests(unittest.TestCase):
+    def setUp(self):
+        proposals.STATE.unlink(missing_ok=True)
+
+    def test_a_change_moves_the_copy_in_the_other_calendar_too(self):
+        rows = [row("Sam session (#10001)", SUN, SUN + timedelta(hours=1), cal=4, sync="fam1"),
+                row("Sam session (#10001)", SUN, SUN + timedelta(hours=1), cal=6, sync="per1")]
+        with mock.patch.object(proposals.calcopy, "instances", return_value=rows):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(CHANGE, [], ""))
+        self.assertEqual(p["twins"], [{"event": "per1", "calendar": "Personal"}])
+        calls = []
+
+        def ask(prompt, tools, **_):
+            calls.append(prompt)
+            if 'eventId="per1"' in prompt:           # someone else's invitation: left alone
+                return Answer('{"result": "skipped", "note": "Sam is the organizer"}', [], "")
+            return Answer('{"result": "changed"}', ["mcp__claude_ai_Google_Calendar__update_event"], "")
+
+        done = proposals.do(p["id"], GOOGLE, ask=ask)
+        self.assertEqual((done["state"], done["changed"]), ("done", [{"event": "fam1", "calendar": "Family"}]))
+        self.assertIn("Personal: Sam is the organizer", done["note"])
+        calls.clear()
+        self.assertEqual(proposals.undo(p["id"], GOOGLE, ask=ask)["state"], "undone")
+        self.assertEqual(len(calls), 1)                       # only what was changed goes back
+        self.assertIn('eventId="fam1"', calls[0])
+
+
+class DoingTests(unittest.TestCase):
+    def setUp(self):
+        proposals.STATE.unlink(missing_ok=True)
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [self.p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(CHANGE, [], ""))
+
+    def test_a_change_counts_only_when_the_calendar_was_really_changed(self):
+        claimed = mock.Mock(return_value=Answer('{"result": "changed"}', ["mcp__claude_ai_Google_Calendar__get_event"], ""))
+        self.assertEqual(proposals.do(self.p["id"], GOOGLE, ask=claimed)["state"], "failed")
+        real = mock.Mock(return_value=Answer('{"result": "changed"}', ["mcp__claude_ai_Google_Calendar__get_event",
+                                                                        "mcp__claude_ai_Google_Calendar__update_event"], ""))
+        done = proposals.do(self.p["id"], GOOGLE, ask=real)
+        self.assertEqual(done["state"], "done")
+        prompt, tools = real.call_args.args
+        self.assertIn('eventId="ev1"', prompt)
+        self.assertIn("2026-12-13T19:30", prompt)
+        self.assertNotIn("mcp__claude_ai_Google_Calendar__delete_event", tools)
+        undo = mock.Mock(return_value=Answer('{"result": "changed"}', ["mcp__claude_ai_Google_Calendar__update_event"], ""))
+        self.assertEqual(proposals.undo(self.p["id"], GOOGLE, ask=undo)["state"], "undone")
+        self.assertIn("end 2026-12-13T19:00", undo.call_args.args[0])           # back to the old times
+
+    def test_a_skipped_change_says_why(self):
+        ask = mock.Mock(return_value=Answer('{"result": "skipped", "note": "it has a guest"}', [], ""))
+        p = proposals.do(self.p["id"], GOOGLE, ask=ask)
+        self.assertEqual((p["state"], p["note"]), ("skipped", "Personal: it has a guest"))
+
+    def test_an_added_event_is_undone_by_deleting_only_it(self):
+        proposals.STATE.unlink(missing_ok=True)
+        add = json.dumps({"kind": "calendar_add", "name": "Dentist", "start": "2026-12-14T10:00",
+                          "end": "2026-12-14T10:30", "title": "Add the dentist?", "why": "The clinic texted."})
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(add, [], ""))
+        made = Answer('{"result": "created", "id": "new123"}', ["mcp__claude_ai_Google_Calendar__create_event"], "")
+        self.assertEqual(proposals.do(p["id"], GOOGLE, ask=lambda *a, **k: made)["created"], "new123")
+        gone = mock.Mock(return_value=Answer('{"result": "deleted"}', ["mcp__claude_ai_Google_Calendar__delete_event"], ""))
+        self.assertEqual(proposals.undo(p["id"], GOOGLE, ask=gone)["state"], "undone")
+        self.assertIn('eventId="new123"', gone.call_args.args[0])
+
+    def test_codex_may_edit_only_in_a_run_that_names_the_edit(self):
+        config = assistant.Settings("agy", "codex")
+        read, _ = assistant.codex_tool_invocation(config, "x", ["mcp__claude_ai_Google_Calendar__get_event"])
+        edit, _ = assistant.codex_tool_invocation(config, "x", proposals.TOOLS["change"])
+        self.assertTrue(any(a.endswith("destructive_enabled=false") for a in read))
+        self.assertTrue(any(a.endswith("destructive_enabled=true") for a in edit))
+        self.assertTrue(any(a.endswith("tools.update_event.enabled=true") for a in edit))
+        self.assertFalse(any("delete_event" in a for a in edit))
+
+
+class CardTests(unittest.TestCase):
+    def test_the_card_says_what_do_it_would_do(self):
+        p = {"id": "abc", "kind": "calendar_change", "title": "Extend Sunday's mock to 19:30?", "why": "Agreed 1.5 h.",
+             "name": "Mock", "old_start": "2026-12-13T18:00", "old_end": "2026-12-13T19:00",
+             "start": "2026-12-13T18:00", "end": "2026-12-13T19:30"}
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.proposal_card(p)
+        title, text = notify.call_args.args[:2]
+        self.assertEqual(title, "✨ Extend Sunday's mock to 19:30?")
+        self.assertIn("Sun 13/12 18:00–19:00 → Sun 13/12 18:00–19:30", text)
+        labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
+        self.assertEqual(labels[:2], ["✓ Do it", "✋ No"])
+
+
+if __name__ == "__main__":
+    unittest.main()

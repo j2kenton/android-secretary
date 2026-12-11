@@ -221,7 +221,12 @@ CODEX_TOOLS = {
     "mcp__claude_ai_Google_Calendar__get_event": [("google_calendar", "read_event")],
     "mcp__claude_ai_Google_Calendar__list_events": [("google_calendar", "search_events")],
     "mcp__claude_ai_Google_Calendar__create_event": [("google_calendar", "create_event")],
+    # Only for a change the owner approved with a tap (proposals.py), one event at a time:
+    "mcp__claude_ai_Google_Calendar__update_event": [("google_calendar", "update_event")],
+    "mcp__claude_ai_Google_Calendar__delete_event": [("google_calendar", "delete_event")],
 }
+# Codex counts these as destructive: switched on only for a run that names them.
+CODEX_DESTRUCTIVE = {("google_calendar", "update_event"), ("google_calendar", "delete_event")}
 # What each Codex tool counts as, so a rule's "it must have searched Gmail" check still holds.
 CODEX_AS_CLAUDE = {"gmail_search_emails": "mcp__claude_ai_Gmail__search_threads",
                    "gmail_read_email_thread": "mcp__claude_ai_Gmail__get_thread",
@@ -229,7 +234,9 @@ CODEX_AS_CLAUDE = {"gmail_search_emails": "mcp__claude_ai_Gmail__search_threads"
                    "gmail_batch_modify_email": "mcp__claude_ai_Gmail__unlabel_thread",
                    "google_calendar_read_event": "mcp__claude_ai_Google_Calendar__get_event",
                    "google_calendar_search_events": "mcp__claude_ai_Google_Calendar__list_events",
-                   "google_calendar_create_event": "mcp__claude_ai_Google_Calendar__create_event"}
+                   "google_calendar_create_event": "mcp__claude_ai_Google_Calendar__create_event",
+                   "google_calendar_update_event": "mcp__claude_ai_Google_Calendar__update_event",
+                   "google_calendar_delete_event": "mcp__claude_ai_Google_Calendar__delete_event"}
 CODEX_GUIDE = {
     "mcp__claude_ai_Gmail__search_threads": "search_threads -> Gmail search_emails (the Gmail query in `query`). "
         "Each email it returns has an `id` and a `thread_id`: a \"thread id\" below always means `thread_id`.",
@@ -241,7 +248,11 @@ CODEX_GUIDE = {
         "ids>, remove_labels=[L]). Never add a label.",
     "mcp__claude_ai_Google_Calendar__get_event": "get_event -> Google Calendar read_event.",
     "mcp__claude_ai_Google_Calendar__list_events": "list_events -> Google Calendar search_events.",
-    "mcp__claude_ai_Google_Calendar__create_event": "create_event -> Google Calendar create_event.",
+    "mcp__claude_ai_Google_Calendar__create_event": "create_event -> Google Calendar create_event (attendees=[], "
+        "add_google_meet=false, notify=false unless the task says otherwise).",
+    "mcp__claude_ai_Google_Calendar__update_event": "update_event -> Google Calendar update_event (event_id, "
+        "calendar_id, start_time and end_time with timezone_str, notify=false; leave every other field out).",
+    "mcp__claude_ai_Google_Calendar__delete_event": "delete_event -> Google Calendar delete_event (notify=false).",
 }
 
 
@@ -264,8 +275,9 @@ def codex_tool_invocation(config: Settings, prompt: str, tools: list[str]) -> tu
     overrides = ["-c", "apps._default.enabled=false"]
     for app in sorted({a for a, _ in pairs}):
         cid = CODEX_APPS[app]
+        destructive = any(p in CODEX_DESTRUCTIVE and p[0] == app for p in pairs)
         overrides += ["-c", f"apps.{cid}.enabled=true", "-c", f"apps.{cid}.default_tools_enabled=false",
-                      "-c", f"apps.{cid}.destructive_enabled=false"]
+                      "-c", f"apps.{cid}.destructive_enabled={'true' if destructive else 'false'}"]
     for app, tool in pairs:
         cid = CODEX_APPS[app]
         overrides += ["-c", f"apps.{cid}.tools.{tool}.enabled=true",
