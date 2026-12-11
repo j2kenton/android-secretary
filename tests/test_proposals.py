@@ -220,7 +220,7 @@ class SettledTests(unittest.TestCase):
         [call] = notify.call_args_list                         # no "working on it" card at night
         self.assertTrue(call.args[0].startswith("✅ Moved:"))
         self.assertIn("Sam agreed", call.args[1])               # says why it did it
-        self.assertEqual([b[0] for b in call.kwargs["buttons"]], ["👁 View", "↩ Undo"])
+        self.assertEqual([b[0] for b in call.kwargs["buttons"]], ["↩ Undo", "👁 View"])
         self.assertIn("content://com.android.calendar/time/", call.kwargs["on_tap"])
 
     def test_settled_but_not_possible_is_asked_about_instead(self):
@@ -247,7 +247,16 @@ class CardTests(unittest.TestCase):
         self.assertEqual(title, "✨ Extend Sunday's mock to 19:30?")
         self.assertIn("Sun 13/12 18:00–19:00 → Sun 13/12 18:00–19:30", text)
         labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
-        self.assertEqual(labels[:2], ["✓ Do it", "✋ No"])
+        self.assertEqual((labels[0], labels[-1]), ("✋ No", "✓ Do it"))        # no on the left, yes on the right
+        self.assertTrue(labels[1].startswith("⏰"))                             # a snooze between them
+
+    def test_no_on_the_left_yes_on_the_right_everywhere(self):
+        b = lambda *labels: [(l, "cmd") for l in labels]
+        self.assertEqual([x[0] for x in actions._sides(b("✅ Copy all", "✋ None", "🤖 Choose"))],
+                         ["✋ None", "🤖 Choose", "✅ Copy all"])
+        self.assertEqual([x[0] for x in actions._sides(b("✅ Build it", "✋ No thanks"))], ["✋ No thanks", "✅ Build it"])
+        self.assertEqual([x[0] for x in actions._sides(b("📅 Add to calendar", "💬 Open chat"))],
+                         ["📅 Add to calendar", "💬 Open chat"])                 # neither: as they were
 
 
 if __name__ == "__main__":

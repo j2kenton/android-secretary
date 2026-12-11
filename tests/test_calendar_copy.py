@@ -75,7 +75,7 @@ class CalendarCopyTests(unittest.TestCase):
             actions.calendar_copy({}, **kw)
             copy.assert_not_called()                                         # asked, not copied
             self.assertEqual(notify.call_args.args[0], "📅 Copy to Family? New physio")
-            (l1, c1), (l2, c2) = notify.call_args.kwargs["buttons"]
+            (l2, c2), (l1, c1) = notify.call_args.kwargs["buttons"]               # no on the left, yes on the right
             self.assertEqual((l1, l2), ("✅ Copy", "✋ Don't copy"))
             self.assertIn("calcopy yes abc", c1)
             self.assertIn("fire calendar-copy", c1)
@@ -96,8 +96,8 @@ class CalendarCopyTests(unittest.TestCase):
         self.assertEqual(notify.call_count, 1)
         self.assertEqual(notify.call_args.args[0], "📅 Copy 5 events to Family?")
         labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
-        self.assertEqual(labels, ["✅ Copy all", "✋ None", "🤖 Choose"])
-        self.assertIn("calcopy yes e1,e2,e3,e4,e5", notify.call_args.kwargs["buttons"][0][1])
+        self.assertEqual(labels, ["✋ None", "🤖 Choose", "✅ Copy all"])
+        self.assertIn("calcopy yes e1,e2,e3,e4,e5", notify.call_args.kwargs["buttons"][-1][1])
 
     def test_dont_copy_is_remembered(self):
         cc.answer("w", False)

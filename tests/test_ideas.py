@@ -46,7 +46,7 @@ class IdeasTests(unittest.TestCase):
              mock.patch.object(actions.android, "notify") as notify:
             actions.weekly_ideas({}, secretary_cfg={})
         self.assertEqual(notify.call_args.args[0], "💡 Idea 1/1: Coaching sessions → calendar")
-        (l1, c1), (l2, c2) = notify.call_args.kwargs["buttons"]
+        (l2, c2), (l1, c1) = notify.call_args.kwargs["buttons"]                   # no on the left, yes on the right
         self.assertEqual((l1, l2), ("✅ Build it", "✋ No thanks"))
         self.assertIn("idea yes idea-1", c1)
         self.assertIn("send-keys", c1)                                   # typed into Claude, not sent

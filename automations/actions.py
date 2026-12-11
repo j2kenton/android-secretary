@@ -205,6 +205,17 @@ DIGESTS = VAR / "digests"
 
 
 OPEN_CHAT = "💬 Open chat"           # only on a button that goes straight into the chat
+NO = ("✋", "↩ Undo", "Not now")      # a card's "no": on the left
+YES = ("✓", "✅")                     # its "yes": on the right
+
+
+def _sides(buttons) -> list[tuple[str, str]]:
+    """Android's convention (owner, 2026-12-11): the negative on the left, the affirmative on the right,
+    anything else (a snooze, open, forward) between them in its own order."""
+    buttons = list(buttons)
+    no = [b for b in buttons if b[0].startswith(NO)]
+    yes = [b for b in buttons if b[0].startswith(YES) and b not in no]
+    return no + [b for b in buttons if b not in no and b not in yes] + yes
 
 
 def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = (),
@@ -223,6 +234,7 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
             on_tap = f"{opener[1]}; {done}"
             if opener[0] == OPEN_CHAT:
                 buttons = [b for b in buttons if b[1] != opener[1]]
+    buttons = _sides(buttons)
     if len(buttons) >= 3:                       # three share the width: about 9 characters each show
         buttons = [(_short(label), cmd) for label, cmd in buttons]
     buttons = [(label, f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}") for label, cmd in buttons]
