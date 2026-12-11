@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 from datetime import datetime, timedelta
 
@@ -43,7 +44,6 @@ DAYS_AHEAD = 7
 LOOKBACK_DAYS = 3
 MAX_NEW = 3
 KEEP_DAYS = 60
-TZ = os.environ.get("TZ") or "Asia/Jerusalem"
 KINDS = ("calendar_change", "calendar_add", "follow_up")
 _RUNNING = threading.Lock()
 
@@ -121,6 +121,18 @@ Never delete or change any other event.
 
 Finally output one JSON object and nothing else:
 {{"result": "deleted" | "skipped" | "failed", "note": "<the reason when not deleted>"}}"""
+
+
+def zone() -> str | None:
+    """The phone's own time zone name (e.g. Europe/London): the times of a change are in it. None if unknown."""
+    tz = os.environ.get("TZ", "")
+    if "/" not in tz:
+        try:
+            tz = subprocess.run(["/system/bin/getprop", "persist.sys.timezone"], capture_output=True, text=True,
+                                timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            tz = ""
+    return tz if re.fullmatch(r"[A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+", tz or "") else None
 
 
 # --- state ---------------------------------------------------------------------------------------
@@ -390,15 +402,17 @@ def do(pid: str, google: dict[str, str], ask=None) -> dict:
         return p or {}
     if p["kind"] == "follow_up":
         return update(pid, state="done")
-    cal = google.get(p["calendar"], "")
+    cal, tz = google.get(p["calendar"], ""), zone()
     if not cal:
         return update(pid, state="failed", note=f"no Google calendar id for {p['calendar']}")
+    if not tz:
+        return update(pid, state="failed", note="couldn't tell the phone's time zone")
     if p["kind"] == "calendar_change":
         changed, notes, results = [], [], []
         for t in [{"event": p["event"], "calendar": p["calendar"]}, *p.get("twins", [])]:
             d = _run("change", CHANGE.format(calendar=google.get(t["calendar"], ""), event=t["event"],
                                              old_start=p["old_start"].replace("T", " "), start=p["start"],
-                                             end=p["end"], tz=TZ), ask)
+                                             end=p["end"], tz=tz), ask)
             results.append(d.get("result"))
             if d.get("result") == "changed":
                 changed.append(t)
@@ -411,7 +425,7 @@ def do(pid: str, google: dict[str, str], ask=None) -> dict:
         update(pid, changed=changed)
     else:
         d = _run("add", ADD.format(calendar=cal, name=p["name"].replace('"', "'"), start=p["start"], end=p["end"],
-                                   tz=TZ), ask)
+                                   tz=tz), ask)
         ok = d.get("result") == "created" and bool(str(d.get("id") or "").strip())
         if ok:
             p["created"] = str(d["id"]).strip()
@@ -424,12 +438,14 @@ def undo(pid: str, google: dict[str, str], ask=None) -> dict:
     p = get(pid)
     if p is None or p["state"] != "done" or p["kind"] == "follow_up":
         return p or {}
-    cal = google.get(p["calendar"], "")
+    cal, tz = google.get(p["calendar"], ""), zone()
+    if not tz:
+        return {**p, "note": "couldn't tell the phone's time zone"}
     if p["kind"] == "calendar_change":
         back = [t for t in p.get("changed") or [{"event": p["event"], "calendar": p["calendar"]}]]
         results = [_run("change", CHANGE.format(calendar=google.get(t["calendar"], ""), event=t["event"],
                                                 old_start=p["start"].replace("T", " "), start=p["old_start"],
-                                                end=p["old_end"], tz=TZ), ask) for t in back]
+                                                end=p["old_end"], tz=tz), ask) for t in back]
         ok = all(d.get("result") == "changed" for d in results)
         d = next((d for d in results if d.get("result") != "changed"), {})
     else:

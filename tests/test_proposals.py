@@ -37,6 +37,16 @@ def rows_now():
         return proposals.calendar_rows(NOW, CALS, GOOGLE)
 
 
+def setUpModule():
+    global _zone
+    _zone = mock.patch.object(proposals, "zone", return_value="Europe/London")
+    _zone.start()
+
+
+def tearDownModule():
+    _zone.stop()
+
+
 class NoticingTests(unittest.TestCase):
     def setUp(self):
         proposals.STATE.unlink(missing_ok=True)
@@ -173,6 +183,17 @@ class DoingTests(unittest.TestCase):
         self.assertTrue(any(a.endswith("destructive_enabled=true") for a in edit))
         self.assertTrue(any(a.endswith("tools.update_event.enabled=true") for a in edit))
         self.assertFalse(any("delete_event" in a for a in edit))
+
+
+class ZoneTests(unittest.TestCase):
+    def test_no_change_without_knowing_the_time_zone(self):
+        proposals.STATE.unlink(missing_ok=True)
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(CHANGE, [], ""))
+        ask = mock.Mock()
+        with mock.patch.object(proposals, "zone", return_value=None):
+            self.assertEqual(proposals.do(p["id"], GOOGLE, ask=ask)["state"], "failed")
+        ask.assert_not_called()
 
 
 class CardTests(unittest.TestCase):
