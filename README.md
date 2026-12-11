@@ -50,6 +50,13 @@ What it does, in short:
   60 days with any sensitive part redacted, then condensed into a short note
   per chat. When only you know the answer, a card offers two replies to pick
   from. `bin/automations memory` shows what's kept; `memory forget NAME` deletes a chat.
+- **✨ Proposals**: three times a day the assistant looks over the coming week
+  of your calendar next to what came in lately, and raises what a good
+  secretary would: a session booked for an hour that was agreed to run 90
+  minutes, a meeting moved by email but not in the calendar, homework a coach
+  set. Each card says what it noticed and where, with "✓ Do it" (that one
+  change, with "↩ Undo") and "✋ No". Calendar changes never email anyone and
+  never touch repeating events, other people's invitations or events with guests.
 
 <p>
   <img src="screenshots/screenshot-1.png" width="360" alt="The notification shade with android-secretary's cards: a morning summary, a school item, a suggested reply, an appointment and a parcel">
