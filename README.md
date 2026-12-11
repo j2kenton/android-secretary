@@ -55,8 +55,16 @@ What it does, in short:
   secretary would: a session booked for an hour that was agreed to run 90
   minutes, a meeting moved by email but not in the calendar, homework a coach
   set. Each card says what it noticed and where, with "✓ Do it" (that one
-  change, with "↩ Undo") and "✋ No". Calendar changes never email anyone and
-  never touch repeating events, other people's invitations or events with guests.
+  change, with "↩ Undo") and "✋ No". Something settled beyond doubt (both sides
+  agreed the exact day and time) is done straight away and you're told, with
+  "👁 View" and "↩ Undo". Calendar changes never email anyone and never touch
+  repeating events, other people's invitations or events with guests.
+- **📞 Calls read overnight**: if your phone records calls, each night the
+  day's recordings are transcribed on the phone itself (whisper.cpp, set up by
+  [live-call-assistant](https://github.com/j2kenton/live-call-assistant)'s
+  `bin/setup-phone.sh`; the audio never leaves the phone), secrets are blanked,
+  and the assistant reads them for what was settled or promised, as above.
+  Transcripts aren't kept.
 
 <p>
   <img src="screenshots/screenshot-1.png" width="360" alt="The notification shade with android-secretary's cards: a morning summary, a school item, a suggested reply, an appointment and a parcel">

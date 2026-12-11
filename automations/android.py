@@ -496,6 +496,15 @@ def cmd_open_sms_thread(number: str) -> str:
 GOOGLE_CALENDAR = "com.google.android.calendar"
 
 
+def cmd_calendar_at(begin_ms: int, app: str | None = GOOGLE_CALENDAR) -> str:
+    """Open the calendar at a time (the day of an event just added or moved), to see it's right."""
+    generic = f"{BIN}/am start --user 0 -a android.intent.action.VIEW -d content://com.android.calendar/time/{int(begin_ms)}"
+    if not app:
+        return generic
+    return (f'out=$({generic} -p {shlex.quote(app)} 2>&1); '
+            f'case "$out" in *Error*) {generic};; esac')
+
+
 def cmd_calendar_insert(title: str, begin_ms: int, end_ms: int, location: str = "",
                         description: str = "", app: str | None = GOOGLE_CALENDAR) -> str:
     """Open a calendar app's 'new event' screen, prefilled; the owner taps Save.

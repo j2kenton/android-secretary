@@ -40,6 +40,7 @@ from . import summaries
 from . import newsletters as newsl
 from . import mail_review
 from . import proposals
+from . import calls
 from . import reminders
 from . import extract as ext
 from . import urgent as urg
@@ -751,12 +752,33 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
             log.warning("proposals: no answer (%s)", e)
             return FAILED
         log.info("proposals: %d new", len(new))
-        for p in new:
-            proposal_card(p)
+        settle(new)
 
     if event.get("test"):
         return run()
     threading.Thread(target=run, name="proposals", daemon=True).start()
+
+
+def calls_overnight(event, calendars: dict | None = None, copy_cfg: dict | None = None, **_):
+    """📞 The day's recorded calls, transcribed on the phone and read for what was settled (calls.py):
+    a settled calendar item is done and reported (👁 View, ↩ Undo), the rest asked about. Not in a quiet
+    time (the next night catches up)."""
+    cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
+    if urg.quiet_now() or not cals:
+        return
+
+    def run():
+        try:
+            n, new = calls.read_calls(cals, _google_calendars(copy_cfg))
+        except claude.ClaudeError as e:
+            log.warning("calls: no answer (%s); read again next night", e)
+            return FAILED
+        log.info("calls: %d read, %d to act on", n, len(new))
+        settle(new)
+
+    if event.get("test"):
+        return run()
+    threading.Thread(target=run, name="calls", daemon=True).start()
 
 
 def _span(start: str, end: str) -> str:
@@ -778,8 +800,22 @@ def proposal_card(p: dict) -> None:
     _card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=SNOOZE, about="")
 
 
-def proposal_do(pid: str) -> int:
-    """✓ Do it: the change, then a card saying what happened (with ↩ Undo)."""
+def settle(new: list[dict]) -> None:
+    """New proposals: a settled calendar item is done straight away and the owner told, with 👁 View and
+    ↩ Undo (owner, 2026-12-11: "do it, then tell me"); the rest are asked about first."""
+    for p in new:
+        if p.get("sure") and p["kind"] in ("calendar_change", "calendar_add"):
+            if proposal_do(p["id"], auto=True) == 0:
+                continue
+            p = proposals.get(p["id"]) or p
+            if p.get("state") == "skipped":
+                continue                    # it said why on its card
+        proposal_card(p)
+
+
+def proposal_do(pid: str, auto: bool = False) -> int:
+    """✓ Do it (or a settled item, `auto`): the change, then a card saying what happened, with 👁 View
+    and ↩ Undo. A settled item that couldn't be done is asked about instead (no error card)."""
     p = proposals.get(pid)
     if not p:
         return 1
@@ -792,7 +828,8 @@ def proposal_do(pid: str) -> int:
         android.remove(nid)
         android.toast(f"I'll remind you {when:%a %d/%m %H:%M}")
         return 0
-    _own_card(nid, f"⏳ {p['title']}", "Working on it…", priority="low")
+    if not auto:
+        _own_card(nid, f"⏳ {p['title']}", "Working on it…", priority="low")
     try:
         p = proposals.do(pid, _google_calendars())
     except claude.ClaudeError as e:
@@ -802,8 +839,14 @@ def proposal_do(pid: str) -> int:
     what = "Moved" if p["kind"] == "calendar_change" else "Added"
     if p["state"] == "done":
         where = " and ".join(t["calendar"] for t in p.get("changed") or []) or p["calendar"]
-        _own_card(nid, f"✅ {what}: {p['name']}"[:60], f"{_span(p['start'], p['end'])} · {where}{note}",
-                  [("↩ Undo", f"{run} propose undo {pid}")], priority="low")
+        because = f"\n{dg.LTR}{p['why']}" if auto else ""
+        start_ms = int(datetime.fromisoformat(p["start"]).timestamp() * 1000)
+        _own_card(nid, f"✅ {what}: {p['name']}"[:60], f"{_span(p['start'], p['end'])} · {where}{because}{note}",
+                  [("👁 View", android.cmd_calendar_at(start_ms)), ("↩ Undo", f"{run} propose undo {pid}")],
+                  priority="default" if auto else "low", on_tap=android.cmd_calendar_at(start_ms))
+    elif auto:
+        proposals.update(pid, state="open")            # asked about instead
+        return 1
     elif p["state"] == "skipped":
         _own_card(nid, f"✋ Left as it was: {p['name']}"[:60], f"Nothing changed.{note}", priority="default")
     else:
@@ -2370,6 +2413,7 @@ ACTIONS = {
     "weekly_ideas": weekly_ideas,
     "calendar_copy": calendar_copy,
     "proposals_notice": proposals_notice,
+    "calls_overnight": calls_overnight,
     "after_quiet": after_quiet,
     "after_shabbat": after_quiet,          # its old name
     "secretary_triage": secretary_triage,

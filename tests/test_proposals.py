@@ -196,6 +196,46 @@ class ZoneTests(unittest.TestCase):
         ask.assert_not_called()
 
 
+class SettledTests(unittest.TestCase):
+    def setUp(self):
+        proposals.STATE.unlink(missing_ok=True)
+
+    def test_only_a_settled_calendar_item_is_done_without_asking(self):
+        sure = json.loads(CHANGE) | {"sure": True}
+        todo = {"kind": "follow_up", "title": "Send the notes", "why": "w", "when": "2026-12-12T20:00", "sure": True}
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            found = proposals.parse(json.dumps(sure) + "\n" + json.dumps(todo), proposals.calendar_rows(NOW, CALS, GOOGLE), NOW)
+        self.assertEqual([p["sure"] for p in found], [True, False])        # a reminder is always asked about
+        self.assertFalse(proposals.parse(CHANGE, rows_now(), NOW)[0]["sure"])
+
+    def test_settled_and_done_tells_with_view_and_undo(self):
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(
+                json.dumps(json.loads(CHANGE) | {"sure": True}), [], ""))
+        done = Answer('{"result": "changed"}', ["mcp__claude_ai_Google_Calendar__update_event"], "")
+        with mock.patch.object(actions.android, "notify") as notify, \
+             mock.patch.object(actions.claude, "ask", return_value=done), \
+             mock.patch.object(actions, "_google_calendars", return_value=GOOGLE):
+            actions.settle([p])
+        [call] = notify.call_args_list                         # no "working on it" card at night
+        self.assertTrue(call.args[0].startswith("✅ Moved:"))
+        self.assertIn("Sam agreed", call.args[1])               # says why it did it
+        self.assertEqual([b[0] for b in call.kwargs["buttons"]], ["👁 View", "↩ Undo"])
+        self.assertIn("content://com.android.calendar/time/", call.kwargs["on_tap"])
+
+    def test_settled_but_not_possible_is_asked_about_instead(self):
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(
+                json.dumps(json.loads(CHANGE) | {"sure": True}), [], ""))
+        with mock.patch.object(actions.android, "notify") as notify, \
+             mock.patch.object(actions.claude, "ask", side_effect=actions.claude.ClaudeError("down")), \
+             mock.patch.object(actions, "_google_calendars", return_value=GOOGLE):
+            actions.settle([p])
+        [call] = notify.call_args_list
+        self.assertEqual(call.args[0], "✨ Extend Sunday's mock to 19:30?")
+        self.assertEqual(proposals.get(p["id"])["state"], "open")
+
+
 class CardTests(unittest.TestCase):
     def test_the_card_says_what_do_it_would_do(self):
         p = {"id": "abc", "kind": "calendar_change", "title": "Extend Sunday's mock to 19:30?", "why": "Agreed 1.5 h.",

@@ -159,6 +159,22 @@ type = "proposals_notice"
 calendars = "@calendars"
 copy_cfg = "@calendar_copy"
 
+# 📞 Calls: each night the day's recorded calls are transcribed on the phone
+# (whisper.cpp, as live-call-assistant sets it up; the audio never leaves the
+# phone), secrets are blanked, and the assistant reads them for what was
+# settled: a calendar item agreed beyond doubt is added or moved and reported
+# (👁 View, ↩ Undo); anything less, and things you said you'd do, come as cards.
+# Transcripts aren't kept. See automations/calls.py.
+[[rule]]
+name = "calls-overnight"
+source = "clock"
+at = ["00:30"]
+
+[[rule.actions]]
+type = "calls_overnight"
+calendars = "@calendars"
+copy_cfg = "@calendar_copy"
+
 # Friday midday (the weekend starts on Friday): up to three 💡 cards, ideas for
 # new automations from the week's notifications, each with "✅ Build it" (types
 # it into the Claude session; nothing changes without the owner) and "✋ No
