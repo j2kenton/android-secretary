@@ -255,6 +255,27 @@ def _match_mail(answer, routes, seen, excluded=()):
         seen.add(mid)
 
 
+def _copies(items):
+    """The same email twice (sent to two of the owner's addresses, or twice in one thread): only the
+    first is shown. A copy is the same thread, or the same sender and title received within 10 minutes.
+    It's read along with the first only when both are safe to mark read."""
+    first = {}
+    for row in sorted(items.values(), key=lambda r: (r.get("received", 0), r["id"])):
+        if row.get("duplicate") or row["tier"] not in ("card", "summary", "skip"):
+            continue
+        title = " ".join(str(row.get("title", "")).casefold().split())
+        orig = first.get(("thread", row["thread"])) or next(
+            (o for (kind, *k), o in first.items() if kind == "title" and k == [row.get("sender"), title]
+             and abs(row.get("received", 0) - o.get("received", 0)) <= 600), None)
+        if orig is not None and orig["route"] == row["route"]:
+            if not row.get("delivered"):
+                row.update(duplicate=True, delivered=True, safe=bool(row.get("safe") and orig.get("safe")))
+            continue
+        first[("thread", row["thread"])] = row
+        if row.get("sender") and title:
+            first[("title", row["sender"], title)] = row
+
+
 def _query(routes):
     return "is:unread newer_than:2d -in:spam -in:trash -in:sent -in:drafts -label:@fe -label:@ai " + \
         "-subject:\"verification code\" -subject:\"sign-in code\" {" + \
@@ -342,6 +363,7 @@ def scan(cfg, post, live, calendar_has):
             [SEARCH, MESSAGE, ATTACHMENT], timeout=150, attempts=1, require_tool=SEARCH)
         new = {row["id"]: row for row in _match_mail(result, routes, set(items), cfg.get("exclude_labels", []))}
         items.update(new)
+        _copies(items)
         _save(state)
         posted = labelled = 0
         for row in sorted(items.values(), key=lambda r: r.get("received", 0)):
@@ -408,6 +430,7 @@ def post_summaries(*, weekly=False, existing=None):
         if state is None or quiet.active():
             return 0
         items = state.get("items", {})
+        _copies(items)
         existing = existing or {}
         for key, title in SUMMARY_TITLES.items():
             if (key == "weekly") != weekly:

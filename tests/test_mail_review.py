@@ -33,6 +33,22 @@ class GmailReviewTests(unittest.TestCase):
         self.enterContext(patch.object(mail_review, "STATE", root / "review.json"))
         self.enterContext(patch.object(mail_review.quiet, "active", return_value=False))
 
+    def test_the_same_email_twice_is_shown_once(self):
+        def row(mid, thread, title, received, **kw):
+            return {"id": mid, "thread": thread, "route": "interviews", "tier": "summary", "title": title,
+                    "sender": "interviewing.io", "received": received, "safe": True, **kw}
+        items = {r["id"]: r for r in (
+            row("a1", "t1", "AI-assisted mock interviews", 100, delivered=True, marked=True),
+            row("a2", "t1", "AI-assisted mock interviews", 100),            # the copy to a second address
+            row("b1", "t2", "AI-assisted  Mock interviews", 400),           # same sender and title, minutes later
+            row("c1", "t3", "AI-assisted mock interviews", 100 + 86400),    # the next day: news again
+            row("d1", "t4", "Coaching at 9", 100, safe=False),
+            row("d2", "t4", "Coaching at 9", 100))}
+        mail_review._copies(items)
+        self.assertEqual({k for k, r in items.items() if r.get("duplicate")}, {"a2", "b1", "d2"})
+        self.assertTrue(items["a2"]["delivered"] and items["a2"]["safe"])      # read along with the first
+        self.assertFalse(items["d2"]["safe"])                                  # the first stays unread: so does the copy
+
     def test_search_without_a_full_read_is_insufficient(self):
         self.assertEqual(list(mail_review._match_mail(answer(read=False), ROUTES, set())), [])
 
