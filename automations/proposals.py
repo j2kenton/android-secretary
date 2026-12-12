@@ -35,6 +35,7 @@ from .paths import VAR
 from . import calendar_copy as calcopy
 from . import claude
 from . import memory
+from .redact import redact
 from . import owner
 
 log = logging.getLogger("automations")
@@ -61,6 +62,9 @@ What counts:
 - follow_up: something the owner has to do by a time and may forget: homework a coach or teacher set, a promise
   they made ("I'll send it tomorrow"), someone waiting days for their answer, a form or payment due. Give when to
   remind them: in good time before it's due, in the daytime.
+  Also what an event's own notes ask for beforehand (a fast before a blood test, documents or a referral to
+  bring, arriving early, something to prepare): work out the exact time it starts or is due and say it
+  (e.g. "12-hour fast before Sunday's 08:40 test: no food after 20:40 Saturday"), reminding in good time.
 Zoho Mail is the owner's side-project mail (their own projects' accounts: AWS, Meta / WhatsApp Business, the
 domain). Watch it as closely as the rest: a deprecation or end of support, a usage or billing alert, a renewal,
 expiry or verification with a deadline is a follow_up, in good time before the deadline, saying what to check
@@ -191,13 +195,17 @@ def calendar_rows(now: datetime, calendars: dict[str, int], google: dict[str, st
     rows = calcopy.instances(now, now + timedelta(days=days))
     if rows is None:
         return None
+    written = calcopy.notes(now, now + timedelta(days=days))
     label = {cid: name for name, cid in calendars.items()}
     out = []
     for r in sorted(rows, key=lambda r: r["begin"]):
         if r["cancelled"] or r["declined"] or r["calendar_id"] not in label:
             continue
         name = label[r["calendar_id"]]
+        said = written.get(r.get("event_id"), {})
         out.append({**r, "ref": f"E{len(out) + 1}", "calendar": name,
+                    "place": " ".join(redact(said.get("place", "")).split())[:80],
+                    "notes": " ".join(redact(_plain(said.get("notes", ""))).split())[:400],
                     "can_change": bool(google.get(name)) and not (r["rrule"] or r["original"]) and not r["all_day"]
                                   and bool(r["sync_id"]) and r["sync_id"] != "NULL"})
     return out
@@ -210,9 +218,16 @@ def _span(r: dict) -> str:
     return f"{b:%a %d/%m %H:%M}–{e:%H:%M}"
 
 
+def _plain(text: str) -> str:
+    """An event description as text: Google Calendar keeps some as HTML."""
+    return re.sub(r"<[^>]+>", " ", re.sub(r"<br\s*/?>|</p>", "\n", text or "", flags=re.I))
+
+
 def _calendar_text(rows: list[dict]) -> str:
     return "\n".join(f"{r['ref']} | {_span(r)} | {r['title'].strip()} | {r['calendar']}"
-                     + (" | can change" if r["can_change"] else "") for r in rows) or "(nothing)"
+                     + (" | can change" if r["can_change"] else "")
+                     + (f" | at: {r['place']}" if r.get("place") else "")
+                     + (f" | notes: {r['notes']}" if r.get("notes") else "") for r in rows) or "(nothing)"
 
 
 ZOHO = "com.zoho.mail"

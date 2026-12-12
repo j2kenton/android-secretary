@@ -39,13 +39,18 @@ def rows_now():
         return proposals.calendar_rows(NOW, CALS, GOOGLE)
 
 
+REAL_NOTES = proposals.calcopy.notes          # before the module-wide stand-in below
+
+
 def setUpModule():
     global _zone
     _zone = mock.patch.object(proposals, "zone", return_value="Europe/London")
     _zone.start()
+    mock.patch.object(proposals.calcopy, "notes", return_value={}).start()       # never the phone
 
 
 def tearDownModule():
+    mock.patch.stopall()
     _zone.stop()
 
 
@@ -196,6 +201,29 @@ class ZoneTests(unittest.TestCase):
         with mock.patch.object(proposals, "zone", return_value=None):
             self.assertEqual(proposals.do(p["id"], GOOGLE, ask=ask)["state"], "failed")
         ask.assert_not_called()
+
+
+class EventNotesTests(unittest.TestCase):
+    def test_what_an_event_asks_for_reaches_the_prompt(self):
+        rows = [dict(r, event_id=i) for i, r in enumerate(ROWS)]
+        notes = {0: {"place": "Clinic, 2nd floor", "notes": "<p>Blood test: 12-hour fast.<br>Door code 4829</p>"}}
+        with mock.patch.object(proposals.calcopy, "instances", return_value=rows), \
+             mock.patch.object(proposals.calcopy, "notes", return_value=notes):
+            text = proposals._calendar_text(proposals.calendar_rows(NOW, CALS, GOOGLE))
+        line = text.splitlines()[0]
+        self.assertIn("at: Clinic, 2nd floor | notes: Blood test: 12-hour fast.", line)
+        self.assertNotIn("4829", line)                                     # secrets blanked like everywhere else
+        self.assertNotIn("<p>", line)
+        self.assertNotIn("notes:", text.splitlines()[1])
+
+    def test_notes_are_read_from_the_phone_as_written(self):
+        out = ("Row: 0 event_id=12, eventLocation=NULL, description=Fast 12 hours\nbring the referral\n"
+               "Row: 1 event_id=13, eventLocation=NULL, description=NULL\n"
+               "Row: 2 event_id=14, eventLocation=Room 4, description=NULL\n")
+        with mock.patch.object(proposals.calcopy.android, "adb_output", return_value=out):
+            got = REAL_NOTES(NOW, NOW)
+        self.assertEqual(got, {12: {"place": "", "notes": "Fast 12 hours\nbring the referral"},
+                               14: {"place": "Room 4", "notes": ""}})
 
 
 class ZohoTests(unittest.TestCase):

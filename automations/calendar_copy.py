@@ -35,7 +35,7 @@ STATE = VAR / "calendar-copy.json"
 DAYS = 90
 RETRY_HOURS = 24
 FIELDS = "event_id:title:begin:end:allDay:calendar_id:availability:rrule:original_sync_id:_sync_id:selfAttendeeStatus:eventStatus"
-ROW = re.compile(r"event_id=\d+, title=(?P<title>.*), begin=(?P<begin>\d+), end=(?P<end>\d+), allDay=(?P<allDay>\d), "
+ROW = re.compile(r"event_id=(?P<event>\d+), title=(?P<title>.*), begin=(?P<begin>\d+), end=(?P<end>\d+), allDay=(?P<allDay>\d), "
                  r"calendar_id=(?P<cal>\d+), availability=(?P<avail>\d+), rrule=(?P<rrule>.*?), "
                  r"original_sync_id=(?P<orig>.*?), _sync_id=(?P<sync>.*?), selfAttendeeStatus=(?P<self>\d+), "
                  r"eventStatus=(?P<status>\d+)\s*$")
@@ -98,6 +98,28 @@ def matches(a: str, b: str) -> bool:
     return bool(x and y) and (x == y or x.startswith(y) or y.startswith(x) or cal.same(a, b))
 
 
+NOTE_ROW = re.compile(r"^\d+ event_id=(?P<event>\d+), eventLocation=(?P<place>.*?), description=(?P<notes>.*)\Z", re.S)
+
+
+def notes(begin: datetime, end: datetime) -> dict[int, dict]:
+    """{event_id: {"place", "notes"}} for events in the window that have either: what the owner wrote
+    in the event ("12-hour fast before the test"). Empty if the phone can't be read. Read-only."""
+    b, e = int(begin.timestamp() * 1000), int(end.timestamp() * 1000)
+    out = android.adb_output(f"content query --uri content://com.android.calendar/instances/when/{b}/{e} "
+                             "--projection event_id:eventLocation:description", timeout=20) or ""
+    found = {}
+    for chunk in out.split("Row: ")[1:]:
+        m = NOTE_ROW.match(chunk.rstrip("\n"))
+        if not m:
+            continue
+        place, text = (m["place"].strip(), m["notes"].strip())
+        place = "" if place == "NULL" else place
+        text = "" if text == "NULL" else text
+        if place or text:
+            found[int(m["event"])] = {"place": place, "notes": text}
+    return found
+
+
 def instances(begin: datetime, end: datetime) -> list[dict] | None:
     b, e = int(begin.timestamp() * 1000), int(end.timestamp() * 1000)
     out = android.adb_output(f"content query --uri content://com.android.calendar/instances/when/{b}/{e} "
@@ -109,7 +131,7 @@ def instances(begin: datetime, end: datetime) -> list[dict] | None:
         m = ROW.search(line)
         if not m:
             continue
-        rows.append({"title": m["title"], "begin": int(m["begin"]), "end": int(m["end"]),
+        rows.append({"title": m["title"], "begin": int(m["begin"]), "end": int(m["end"]), "event_id": int(m["event"]),
                      "all_day": m["allDay"] == "1", "calendar_id": int(m["cal"]), "free": m["avail"] == "1",
                      "rrule": None if m["rrule"] == "NULL" else m["rrule"],
                      "sync_id": m["sync"], "original": None if m["orig"] == "NULL" else m["orig"],
