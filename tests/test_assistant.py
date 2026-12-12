@@ -475,3 +475,19 @@ small_effort = "low"
         with patch.object(assistant, "ask", side_effect=run):
             self.assertEqual(claude.ask("p", [], config=self.cfg).text, "OK")
         self.assertEqual(calls, ["codex", "agy"])
+
+
+class CodexRecheck(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.enterContext(patch.object(assistant, "LIMIT_FILE", Path(d.name) / "codex-limit.json"))
+
+    def test_tried_again_an_hour_later_not_before(self):
+        import time
+        assistant._note_limit(time.time() + 86400)
+        self.assertTrue(assistant.codex_limited_until())                # just refused: stand-in
+        st = json.loads(assistant.LIMIT_FILE.read_text())
+        assistant.LIMIT_FILE.write_text(json.dumps({**st, "noted": time.time() - assistant.RECHECK}))
+        self.assertEqual(assistant.codex_limited_until(), 0)            # an hour on: this run tries Codex
+        self.assertTrue(assistant.codex_limited_until())                # the rest wait for its answer

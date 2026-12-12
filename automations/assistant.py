@@ -281,18 +281,28 @@ def _usage_limit(stdout: str) -> float | None:
     return None
 
 
+RECHECK = 3600     # seconds: while marked out, one run an hour tries Codex anyway (credits may be bought)
+
+
 def codex_limited_until() -> float:
-    """Epoch seconds until which Codex refuses for its usage limit; 0 if it doesn't (or no longer)."""
+    """Epoch seconds until which Codex refuses for its usage limit; 0 if it doesn't, no longer, or it's
+    time to try again (owner, 2026-12-12: it came back two days early)."""
     try:
-        until = float(json.loads(LIMIT_FILE.read_text(encoding="utf-8")).get("until", 0))
+        st = json.loads(LIMIT_FILE.read_text(encoding="utf-8"))
+        until, noted = float(st.get("until", 0)), float(st.get("noted", 0))
     except (OSError, ValueError, TypeError, AttributeError):
         return 0
-    return until if until > time.time() else 0
+    if until <= time.time():
+        return 0
+    if time.time() - noted >= RECHECK:       # this run tries Codex; a refusal notes the limit again
+        _note_limit(until)
+        return 0
+    return until
 
 
 def _note_limit(until: float) -> None:
     try:
-        LIMIT_FILE.write_text(json.dumps({"until": until}), encoding="utf-8")
+        LIMIT_FILE.write_text(json.dumps({"until": until, "noted": time.time()}), encoding="utf-8")
     except OSError:
         pass
 
