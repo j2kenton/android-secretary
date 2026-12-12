@@ -359,3 +359,49 @@ class ClaudeModelChoice(unittest.TestCase):
                 f.write_text('[assistant]\nheavy_effort = "loud"\n')
                 with self.assertRaises(assistant.AssistantError):
                     assistant.settings()
+
+
+class AntigravityTiers(unittest.TestCase):
+    TOML = """[assistant]
+provider = "agy"
+connector_provider = "claude"
+model = "claude-sonnet-5-5"
+heavy_model = "claude-opus-5-5"
+
+[assistant.agy]
+model = "gemini-4-hydrogen-medium"
+heavy_model = "gemini-4-carbon-high"
+small_model = "gemini-4-hydrogen-low"
+"""
+
+    def cfg(self, text):
+        import tomllib
+        return assistant.parse_settings(tomllib.loads(text))
+
+    def test_each_tier_gets_its_antigravity_model(self):
+        cfg = self.cfg(self.TOML)
+        seen = []
+        with patch.object(assistant, "ask", side_effect=lambda c, p, t: seen.append(c.model) or "OK"):
+            for tier in ("", "sonnet", "opus", "haiku"):
+                claude.ask("p", [], model=tier, config=cfg)
+        self.assertEqual(seen, ["gemini-4-hydrogen-medium", "gemini-4-hydrogen-medium",
+                                "gemini-4-carbon-high", "gemini-4-hydrogen-low"])
+
+    def test_effort_flag_only_when_set(self):
+        cfg = self.cfg(self.TOML)
+        argv, _ = assistant.invocation(cfg.agy_tier("opus"), "p")
+        self.assertIn("--model=gemini-4-carbon-high", argv)
+        self.assertFalse(any(a.startswith("--effort") for a in argv))
+        argv, _ = assistant.invocation(assistant.replace(cfg, reasoning_effort="low"), "p")
+        self.assertIn("--effort=low", argv)
+
+    def test_connectors_never_get_a_gemini_model(self):
+        cfg = self.cfg(self.TOML)
+        with patch.object(claude, "_ask_once", return_value=claude.Answer("OK", ["t"], "")) as once:
+            claude.ask("p", ["t"], model="opus", config=cfg)
+        self.assertEqual((once.call_args.args[2], once.call_args.kwargs["effort"]), ("opus", ""))
+
+    def test_switching_back_to_claude_uses_the_top_keys(self):
+        cfg = self.cfg(self.TOML.replace('provider = "agy"', 'provider = "claude"'))
+        self.assertEqual(cfg.claude_tier("opus")[0], "claude-opus-5-5")
+        self.assertEqual(cfg.claude_tier("")[0], "claude-sonnet-5-5")

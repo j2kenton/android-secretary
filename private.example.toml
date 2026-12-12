@@ -15,6 +15,12 @@
 # heavy_effort = "high"
 # small_model = "claude-haiku-5-5"  # tiny checks
 # small_effort = "low"
+# A provider's own table holds its models instead (switching is then just `provider`); e.g. Antigravity,
+# whose model IDs carry the effort:
+# [assistant.agy]
+# model = "gemini-4-hydrogen-medium"
+# heavy_model = "gemini-4-carbon-high"
+# small_model = "gemini-4-hydrogen-low"
 
 # Phone numbers, by alias: `from = ["@child"]` in a rule.
 [contacts]

@@ -126,6 +126,7 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
     if provider != "claude":
         if provider == "agy":                    # its run times vary a lot (a group round-up: 25s to 3 min)
             timeout = max(timeout, assistant.AGY_MIN_TIMEOUT)
+            config = config.agy_tier(model)
         try:
             return Answer(assistant.ask(config, prompt, timeout), [], "")
         except assistant.AssistantError as e:
@@ -134,7 +135,10 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
     if st.get("until", 0) > time.time():
         raise Blocked(f"API refusing us since {time.strftime('%H:%M', time.localtime(st['since']))}; "
                       f"next try after {time.strftime('%H:%M', time.localtime(st['until']))}")
-    model, effort = config.claude_tier(model)       # the rule's tier, mapped by [assistant]
+    if config.provider == "claude":                  # the rule's tier, mapped by [assistant]
+        model, effort = config.claude_tier(model)
+    else:                                            # Claude only for connectors: the rule's own model
+        model, effort = model or "opus", ""
     effort = effort if effort in CLAUDE_EFFORTS else ""
     problem = ""
     for _ in range(attempts):

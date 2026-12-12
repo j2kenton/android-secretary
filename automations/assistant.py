@@ -9,7 +9,7 @@ import signal
 import subprocess
 import time
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import paths
 
@@ -19,6 +19,7 @@ DISTRO = "ubuntu"
 NAMES = {"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity"}
 CONNECTORS = ("claude", "codex")      # assistants with their own Gmail and Google Calendar connectors
 AGY_AGENT_NAME = "android-secretary-text"
+AGY_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 AGY_MIN_TIMEOUT = 240                   # seconds: Antigravity's answers vary a lot in time
 
 
@@ -50,6 +51,17 @@ class Settings:
             return self.small_model or "haiku", self.small_effort
         return self.model or asked or "opus", self.reasoning_effort
 
+    def agy_tier(self, asked: str) -> "Settings":
+        """These settings with the Antigravity model and effort for a rule that asked for `asked`
+        (the same tiers as claude_tier); an unset tier falls back to the everyday model."""
+        if asked == "opus":
+            model, effort = self.heavy_model, self.heavy_effort
+        elif asked == "haiku":
+            model, effort = self.small_model, self.small_effort
+        else:
+            model, effort = "", ""
+        return replace(self, model=model or self.model, reasoning_effort=effort or self.reasoning_effort)
+
     def codex_model_args(self) -> list[str]:
         if self.provider != "codex":
             return []
@@ -66,6 +78,9 @@ class Settings:
         why = "Antigravity has no connectors of its own" if self.provider == "agy" else "connectors are off"
         raise AssistantError(f"This rule needs Gmail or Google Calendar, and {why}. Set [assistant] "
                              "connector_provider = \"claude\" or \"codex\" in private.toml, or turn the rule off.")
+
+
+TIER_KEYS = ("model", "reasoning_effort", "heavy_model", "heavy_effort", "small_model", "small_effort")
 
 
 def settings() -> Settings:
@@ -98,6 +113,14 @@ def parse_settings(data: dict) -> Settings:
     model = config.get("model", "")
     if not isinstance(model, str) or "\x00" in model:
         raise AssistantError("[assistant] model must be a string")
+    # A provider's own table ([assistant.agy], [assistant.claude]) holds its models, so switching
+    # provider is one line; without one, the keys directly under [assistant] apply.
+    own = config.get(provider)
+    if isinstance(own, dict):
+        config = {**{k: v for k, v in config.items() if k not in TIER_KEYS}, **own}
+        model = config.get("model", "")
+        if not isinstance(model, str) or "\x00" in model:
+            raise AssistantError(f"[assistant.{provider}] model must be a string")
     tiers = {}
     for key in ("reasoning_effort", "heavy_effort", "small_effort"):
         tiers[key] = config.get(key, "")
@@ -164,6 +187,8 @@ def invocation(config: Settings, prompt: str) -> tuple[list[str], str]:
                    "-c", 'web_search="disabled"', *config.codex_model_args(), "-"]
         return [*UBUNTU, WORKSPACE, "assistant", "", *command], prompt
     model = [f"--model={config.model}"] if config.model else []
+    if config.reasoning_effort in AGY_EFFORTS:
+        model.append(f"--effort={config.reasoning_effort}")
     command = ["agy", "--agent", AGY_AGENT_NAME, "--input-format", "stream-json", "--output-format",
                "stream-json", "--disable-slash-commands", "--settings", json.dumps(AGY_SETTINGS),
                "--json-schema", json.dumps(AGY_SCHEMA), "--log-file", "/dev/null", *model]
