@@ -750,7 +750,7 @@ def _google_calendars(copy_cfg: dict | None = None) -> dict[str, str]:
     return {k: v for k, v in (("Personal", cfg.get("personal", "")), ("Family", cfg.get("family", ""))) if v}
 
 
-def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None = None, **_):
+def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None = None, brief: bool = False, **_):
     """✨ The assistant looks over the coming week and what came in lately, and raises what a good
     secretary would (proposals.py), each on a card: "✓ Do it" / "✋ No". Never in a quiet time."""
     cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
@@ -765,6 +765,8 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
             return FAILED
         log.info("proposals: %d new", len(new))
         settle(new)
+        if brief:
+            morning_brief(cals, _google_calendars(copy_cfg))
 
     if event.get("test"):
         return run()
@@ -806,10 +808,55 @@ def proposal_card(p: dict) -> None:
         text += f"\n{dg.LTR}📅 {p['name']}: {_span(p['old_start'], p['old_end'])} → {_span(p['start'], p['end'])}"
     elif p["kind"] == "calendar_add":
         text += f"\n{dg.LTR}📅 Adds \"{p['name']}\", {_span(p['start'], p['end'])}, to {p['calendar']}"
-    else:
+    else:                    # a follow-up: ▶ Start prepares it, "Remind me" sets the time (no snooze: that is the time)
         text += f"\n{dg.LTR}⏰ Reminds you {datetime.fromisoformat(p['when']):%a %d/%m %H:%M}"
+        _own_card(proposals.nid(p["id"]), f"✨ {p['title']}", text,
+                  [("✋ No", f"{run} propose no {p['id']}"), ("▶ Start", f"{run} propose start {p['id']}"),
+                   ("✓ Remind me", f"{run} propose do {p['id']}")], priority="default")
+        return
     buttons = [("✓ Do it", f"{run} propose do {p['id']}"), ("✋ No", f"{run} propose no {p['id']}")]
     _card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=SNOOZE, about="")
+
+
+def proposal_start(pid: str) -> int:
+    """▶ Start: the work prepared as one Gmail draft for the owner to check (never sent), then a card
+    with 📝 Open draft and ✓ Remind me."""
+    p = proposals.get(pid)
+    if not p:
+        return 1
+    nid, run = proposals.nid(pid), shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    remind = ("✓ Remind me", f"{run} propose do {pid}")
+    _own_card(nid, f"⏳ {p['title']}", "Preparing it as a draft for you to check…", priority="low")
+    try:
+        p = proposals.start(pid)
+    except claude.ClaudeError as e:
+        _own_card(nid, f"⚠️ Couldn't start: {p['title']}"[:60], f"Nothing was drafted. {str(e)[:150]}",
+                  [("↻ Try again", f"{run} propose start {pid}"), remind], priority="default")
+        return 1
+    if p.get("draft"):
+        d = p["draft"]
+        _own_card(nid, f"📝 Ready to check: {p['title']}"[:60],
+                  (d["summary"] or "A draft is waiting in Gmail.") + f"\n{dg.LTR}Nothing was sent.",
+                  [("📝 Open draft", android.cmd_open_url(d["url"])), remind], priority="default",
+                  on_tap=android.cmd_open_url(d["url"]))
+        return 0
+    _own_card(nid, f"✋ Nothing to prepare: {p['title']}"[:60], p.get("note") or "This one needs you.", [remind],
+              priority="default")
+    return 0
+
+
+def morning_brief(cals: dict, google: dict) -> None:
+    """☀️ Like Duet's morning note: a line on the day, then the two things most worth doing, soonest
+    first; each still has its own card with its buttons."""
+    day, items = proposals.brief(cals, google)
+    if not day and not items:
+        return
+    lines = [day] if day else []
+    for p in items[:2]:
+        lines.append(f"{dg.LTR}• {p['title']}: {p['why'][:110]}")
+    if len(items) > 2:
+        lines.append(f"{dg.LTR}+{len(items) - 2} more on their own cards")
+    _own_card("morning-brief", "☀️ Good morning", "\n".join(lines), priority="default")
 
 
 def settle(new: list[dict]) -> None:

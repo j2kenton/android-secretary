@@ -39,7 +39,8 @@ def rows_now():
         return proposals.calendar_rows(NOW, CALS, GOOGLE)
 
 
-REAL_NOTES = proposals.calcopy.notes          # before the module-wide stand-in below
+REAL_NOTES = proposals.calcopy.notes          # before the module-wide stand-ins below
+REAL_DRAFTS = proposals.drafts_text
 
 
 def setUpModule():
@@ -47,6 +48,7 @@ def setUpModule():
     _zone = mock.patch.object(proposals, "zone", return_value="Europe/London")
     _zone.start()
     mock.patch.object(proposals.calcopy, "notes", return_value={}).start()       # never the phone
+    mock.patch.object(proposals, "drafts_text", return_value="(none)").start()   # nor Gmail
 
 
 def tearDownModule():
@@ -306,3 +308,98 @@ class CardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TODO = {"kind": "follow_up", "title": "Answer the insurer", "why": "They asked for more on a claim (Gmail, Fri).",
+        "when": "2026-12-14T10:00"}
+
+
+def stored_todo():
+    proposals.STATE.unlink(missing_ok=True)
+    with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+        [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(json.dumps(TODO), [], ""))
+    return p
+
+
+class DraftsTests(unittest.TestCase):
+    def test_unsent_drafts_are_read_but_not_our_own_notes(self):
+        out = "\n".join(json.dumps(d) for d in (
+            {"subject": "Re: availability", "to": "Dana", "edited": "2026-12-11 09:30", "gist": "Half written, code 4829"},
+            {"subject": "✨ Prompt list", "to": "nobody", "edited": "2026-12-11 10:00", "gist": "our note"}))
+        ask = mock.Mock(return_value=Answer(out, ["mcp__claude_ai_Gmail__list_drafts"], ""))
+        text = REAL_DRAFTS(NOW, ask=ask)
+        self.assertIn("to Dana: Re: availability", text)
+        self.assertNotIn("Prompt list", text)
+        self.assertNotIn("4829", text)
+        self.assertEqual(ask.call_args.args[1], ["ToolSearch", "mcp__claude_ai_Gmail__list_drafts",
+                                                 "mcp__claude_ai_Gmail__get_draft"])                    # read only
+        self.assertEqual(ask.call_args.kwargs["config"].connector_provider, "claude")
+
+    def test_they_reach_the_noticing_pass(self):
+        ask = mock.Mock(return_value=Answer("NONE", [], ""))
+        proposals.STATE.unlink(missing_ok=True)
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            proposals.notice(CALS, GOOGLE, NOW, ask=ask, drafts=lambda now: "[12-11 09:30] to Dana: Re: availability")
+        self.assertIn("Unsent Gmail drafts:\n[12-11 09:30] to Dana: Re: availability", ask.call_args.args[0])
+
+
+class StartTests(unittest.TestCase):
+    def test_start_leaves_a_draft_and_can_never_send(self):
+        p = stored_todo()
+        done = Answer(json.dumps({"result": "drafted", "id": "d1", "url": "https://mail.google.com/mail/#drafts/d1",
+                                  "summary": "A reply asking which documents they need."}),
+                      ["mcp__claude_ai_Gmail__get_thread", "mcp__claude_ai_Gmail__create_draft"], "")
+        ask = mock.Mock(return_value=done)
+        q = proposals.start(p["id"], ask=ask)
+        self.assertEqual(q["draft"]["id"], "d1")
+        tools = ask.call_args.args[1]
+        self.assertIn("mcp__claude_ai_Gmail__create_draft", tools)
+        self.assertFalse(any(w in t for t in tools for w in ("send", "reply", "forward", "delete", "trash", "label")))
+        self.assertIn("Never attach a file, never add cc or bcc, never send", ask.call_args.args[0])
+
+    def test_a_strange_link_is_not_opened(self):
+        p = stored_todo()
+        done = Answer(json.dumps({"result": "drafted", "url": "https://evil.example/x"}),
+                      ["mcp__claude_ai_Gmail__create_draft"], "")
+        self.assertEqual(proposals.start(p["id"], ask=lambda *a, **k: done)["draft"]["url"], proposals.DRAFTS_URL)
+
+    def test_nothing_to_prepare_says_why(self):
+        p = stored_todo()
+        none = Answer(json.dumps({"result": "nothing", "note": "Only you can sign it."}), [], "")
+        q = proposals.start(p["id"], ask=lambda *a, **k: none)
+        self.assertNotIn("draft", q)
+        self.assertEqual(q["note"], "Only you can sign it.")
+
+    def test_follow_up_card_and_result_card(self):
+        p = stored_todo()
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.proposal_card(p)
+        self.assertEqual([b[0] for b in notify.call_args.kwargs["buttons"]], ["✋ No", "▶ Start", "✓ Remind me"])
+        self.assertIn("propose start", notify.call_args.kwargs["buttons"][1][1])
+        drafted = dict(p, draft={"id": "d1", "url": "https://mail.google.com/mail/#drafts/d1", "summary": "Reply ready."})
+        with mock.patch.object(actions.android, "notify") as notify, \
+             mock.patch.object(actions.proposals, "start", return_value=drafted):
+            actions.proposal_start(p["id"])
+        title, text = notify.call_args.args[:2]
+        self.assertTrue(title.startswith("📝 Ready to check:"))
+        self.assertIn("Nothing was sent.", text)
+        self.assertEqual([b[0] for b in notify.call_args.kwargs["buttons"]], ["📝 Open draft", "✓ Remind me"])
+
+
+class BriefTests(unittest.TestCase):
+    def test_a_line_on_the_day_then_the_two_soonest(self):
+        proposals.STATE.unlink(missing_ok=True)
+        todos = [dict(TODO, title=f"Task {n}", when=f"2026-12-1{n}T10:00") for n in (4, 2, 3)]
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer("\n".join(json.dumps(t) for t in todos), [], ""))
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS), \
+             mock.patch.object(proposals.claude, "ask", return_value=Answer("A quiet Friday with one session.", [], "")), \
+             mock.patch.object(actions.android, "notify") as notify:
+            actions.morning_brief(CALS, GOOGLE)
+        title, text = notify.call_args.args[:2]
+        self.assertEqual(title, "☀️ Good morning")
+        lines = [l.lstrip("\u200e") for l in text.splitlines()]
+        self.assertEqual(lines[0], "A quiet Friday with one session.")
+        self.assertIn("Task 2", lines[1])
+        self.assertIn("Task 3", lines[2])
+        self.assertIn("+1 more", lines[3])

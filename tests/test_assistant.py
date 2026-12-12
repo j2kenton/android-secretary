@@ -405,3 +405,13 @@ small_model = "gemini-4-hydrogen-low"
         cfg = self.cfg(self.TOML.replace('provider = "agy"', 'provider = "claude"'))
         self.assertEqual(cfg.claude_tier("opus")[0], "claude-opus-5-5")
         self.assertEqual(cfg.claude_tier("")[0], "claude-sonnet-5-5")
+
+
+class StreamParsing(unittest.TestCase):
+    def test_events_with_plain_text_messages_are_skipped(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "system", "message": "Connector reconnecting"}, "just a string", [1, 2],
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "t"}]}},
+            {"type": "result", "result": "OK"}))
+        ans = claude.parse_stream(out)
+        self.assertEqual((ans.text, ans.tools_called), ("OK", ["t"]))

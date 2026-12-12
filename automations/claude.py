@@ -203,9 +203,12 @@ def parse_stream(stdout: str) -> Answer:
             ev = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(ev, dict):
+            continue
         if ev.get("type") == "result":
             text = ev.get("result") or ""
-        for c in (ev.get("message") or {}).get("content") or []:
+        message = ev.get("message")             # some events carry plain text here (a notice, a warning)
+        for c in (message.get("content") or [] if isinstance(message, dict) else []):
             if not isinstance(c, dict):
                 continue
             if c.get("type") == "tool_use":

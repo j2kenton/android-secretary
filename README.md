@@ -59,6 +59,13 @@ What it does, in short:
   agreed the exact day and time) is done straight away and you're told, with
   "👁 View" and "↩ Undo". Calendar changes never email anyone and never touch
   repeating events, other people's invitations or events with guests.
+- **▶ Start, unsent drafts and a morning brief** (after Claude Duet): a ✨
+  follow-up card has "▶ Start", which prepares the task as one Gmail draft for
+  you to check (a reply to the email it came from, or a ✨ note to yourself,
+  using your Wispr Flow session notes and the calendar) and never sends
+  anything. The noticing pass also reads what's written in each calendar event
+  and your recent unsent Gmail drafts, and the 08:15 pass ends with a ☀️ card:
+  a line on the day and the two things most worth doing.
 - **📞 Calls read overnight**: if your phone records calls, each night the
   day's recordings are transcribed on the phone itself (whisper.cpp, set up by
   [live-call-assistant](https://github.com/j2kenton/live-call-assistant)'s

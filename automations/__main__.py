@@ -84,8 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     cc = sub.add_parser("calcopy", help="a 📅 Copy to Family? card's button: yes (copy it) or no (never)")
     cc.add_argument("answer", choices=("yes", "no"))
     cc.add_argument("event_id", help="one event id, or several separated by commas")
-    pr = sub.add_parser("propose", help="a ✨ proposal card's button: do it, no (never again), or undo it")
-    pr.add_argument("answer", choices=("do", "no", "undo"))
+    pr = sub.add_parser("propose", help="a ✨ proposal card's button: do it, no (never again), undo it, or start it (a draft)")
+    pr.add_argument("answer", choices=("do", "no", "undo", "start"))
     pr.add_argument("id")
     sub.add_parser("claude-last", help="the Claude Code conversation bin/claude-session resumes: folder and id")
     es = sub.add_parser("ensemble-snooze", help="the Ensemble card's 💤 button: no card until then; then a card only if still needed")
@@ -159,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
             proposals.answer_no(a.id)
             android.remove(proposals.nid(a.id))
             return 0
+        if a.answer == "start":
+            return actions.proposal_start(a.id)
         return actions.proposal_do(a.id) if a.answer == "do" else actions.proposal_undo(a.id)
     if a.cmd == "idea":                        # from a tap: no config needed
         from . import android, ideas
