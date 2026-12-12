@@ -1,5 +1,6 @@
 """Mailing lists read as one daily line (email_list.py)."""
 
+import json
 import tempfile
 import unittest
 from datetime import date
@@ -54,6 +55,20 @@ class LineTests(Base):
 
 
 class DecideTests(Base):
+    def test_todays_events_and_prayer_times_lead_and_ads_are_only_counted(self):
+        out = "\n".join(json.dumps(d) for d in (
+            {"thread": "abc123def4567890", "short": "bike for sale", "kind": "junk", "card": ""},
+            {"thread": "abc123def4567890", "short": "Tue 19:00 lecture", "kind": "", "card": ""},
+            {"thread": "abc123def4567890", "short": "Shabbat: candles 16:05", "kind": "prayer", "card": ""},
+            {"thread": "abc123def4567890", "short": "15:00 kids' show", "kind": "today", "card": ""},
+            {"thread": "abc123def4567890", "short": "water cut", "kind": "today", "card": "disruption", "line": "x"}))
+        posts = el.parse(out, "abc123def4567890")
+        self.assertEqual([p["kind"] for p in posts], ["junk", "", "prayer", "today", ""])   # a card is a card
+        rec = el.day_line("Green Hills", posts, day="2026-12-13")
+        self.assertEqual(rec["text"], "(4) 🕒 15:00 kids' show; 🕯 Shabbat: candles 16:05; Tue 19:00 lecture; "
+                                      "water cut; +1 ad cleared")
+        self.assertNotIn("bike", rec["text"])
+
     def test_offer_that_fits_and_closes_soon_is_a_card(self):
         posts = [{"thread": "a1b2c3d4e5", "short": "Hanukkah camp", "card": "", "title": "", "line": "",
                   "offer": {"name": "Hanukkah camp", "same_as": "", "deadline": "2026-11-21",
