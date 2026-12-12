@@ -415,3 +415,63 @@ class StreamParsing(unittest.TestCase):
             {"type": "result", "result": "OK"}))
         ans = claude.parse_stream(out)
         self.assertEqual((ans.text, ans.tools_called), ("OK", ["t"]))
+
+
+class CodexTiers(unittest.TestCase):
+    TOML = """[assistant]
+provider = "codex"
+model = "claude-sonnet-5-5"
+
+[assistant.agy]
+model = "gemini-4-neon-medium"
+heavy_model = "gemini-4-neon-high"
+
+[assistant.codex]
+model = "gpt-6.1-terra"
+reasoning_effort = "medium"
+heavy_model = "gpt-6.2-sol"
+heavy_effort = "high"
+small_model = "gpt-6-luna"
+small_effort = "low"
+"""
+
+    def setUp(self):
+        import tomllib
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.enterContext(patch.object(assistant, "LIMIT_FILE", Path(d.name) / "codex-limit.json"))
+        self.cfg = assistant.parse_settings(tomllib.loads(self.TOML))
+
+    def test_each_tier_gets_its_codex_model_and_effort(self):
+        seen = []
+        with patch.object(assistant, "ask", side_effect=lambda c, p, t: seen.append(c.codex_model_args()) or "OK"):
+            for tier in ("", "opus", "haiku"):
+                claude.ask("p", [], model=tier, config=self.cfg)
+        self.assertEqual(seen, [["--model=gpt-6.1-terra", "-c", 'model_reasoning_effort="medium"'],
+                                ["--model=gpt-6.2-sol", "-c", 'model_reasoning_effort="high"'],
+                                ["--model=gpt-6-luna", "-c", 'model_reasoning_effort="low"']])
+
+    def test_connector_runs_use_the_tier_too(self):
+        with patch.object(assistant, "ask_tools", return_value=("OK", ["t"], "")) as tools:
+            claude.ask("p", ["mcp__claude_ai_Gmail__search_threads"], model="opus", config=self.cfg)
+        self.assertIn("--model=gpt-6.2-sol", tools.call_args.args[0].codex_model_args())
+
+    def test_while_codex_is_out_antigravity_and_claude_stand_in(self):
+        assistant._note_limit(4102444800.0)
+        with patch.object(assistant, "ask", side_effect=lambda c, p, t: f"{c.provider}:{c.model}") as text, \
+             patch.object(claude, "_ask_once", return_value=claude.Answer("OK", ["t"], "")) as connectors:
+            self.assertEqual(claude.ask("p", [], model="opus", config=self.cfg).text, "agy:gemini-4-neon-high")
+            claude.ask("p", ["t"], config=self.cfg)
+        connectors.assert_called_once()                    # Gmail/Calendar through Claude meanwhile
+
+    def test_limit_found_mid_run_retries_on_the_stand_in(self):
+        calls = []
+
+        def run(c, p, t):
+            calls.append(c.provider)
+            if c.provider == "codex":
+                raise assistant.Limited(4102444800.0)
+            return "OK"
+        with patch.object(assistant, "ask", side_effect=run):
+            self.assertEqual(claude.ask("p", [], config=self.cfg).text, "OK")
+        self.assertEqual(calls, ["codex", "agy"])

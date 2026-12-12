@@ -40,6 +40,7 @@ class Settings:
     heavy_effort: str = ""
     small_model: str = ""          # Claude: for the tiny checks (rules that ask for "haiku")
     small_effort: str = ""
+    fallback: "Settings | None" = None   # Codex: who does the text work while its usage limit lasts
 
     def claude_tier(self, asked: str) -> tuple[str, str]:
         """The Claude model and --effort for a call whose rule asked for `asked` ("opus" = a careful
@@ -52,7 +53,7 @@ class Settings:
         return self.model or asked or "opus", self.reasoning_effort
 
     def agy_tier(self, asked: str) -> "Settings":
-        """These settings with the Antigravity model and effort for a rule that asked for `asked`
+        """These settings with the Antigravity or Codex model and effort for a rule that asked for `asked`
         (the same tiers as claude_tier); an unset tier falls back to the everyday model."""
         if asked == "opus":
             model, effort = self.heavy_model, self.heavy_effort
@@ -131,7 +132,12 @@ def parse_settings(data: dict) -> Settings:
         if not isinstance(tiers[key], str) or "\x00" in tiers[key]:
             raise AssistantError(f"[assistant] {key} must be a string")
         tiers[key] = tiers[key].strip()
-    return Settings(provider, connectors, model.strip(), **tiers)
+    fallback = None
+    if provider == "codex":      # while Codex's plan is used up: Antigravity's tiers if set up, else Claude's
+        other = "agy" if isinstance(data.get("assistant", {}).get("agy"), dict) else "claude"
+        fallback = parse_settings({**data, "assistant": {**data["assistant"], "provider": other,
+                                                         "connector_provider": "claude"}})
+    return Settings(provider, connectors, model.strip(), **tiers, fallback=fallback)
 
 
 UBUNTU = [PROOT_DISTRO, "login", DISTRO, "--", "bash", "-lc"]

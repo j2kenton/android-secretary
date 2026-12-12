@@ -106,6 +106,8 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
     answer from imagination). A good run takes about 20-40s."""
     try:
         config = config if config is not None else assistant.settings()
+        if config.provider == "codex" and config.fallback and assistant.codex_limited_until():
+            config = config.fallback          # Codex's plan is used up: the stand-in until it lifts
         provider = config.route(bool(tools or require_tool))
     except assistant.AssistantError as e:
         raise ClaudeError(str(e)) from e
@@ -113,7 +115,7 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
         provider = "claude"           # Codex's plan is used up: Claude's own connectors until it lifts
     if provider == "codex" and (tools or require_tool):    # Codex's own Gmail / Calendar
         try:
-            text, called, output = assistant.ask_tools(config, prompt, tools, timeout)
+            text, called, output = assistant.ask_tools(config.agy_tier(model), prompt, tools, timeout)
         except assistant.Limited as e:
             log.warning("%s; Gmail and Calendar go through Claude until then", e)
             provider = "claude"
@@ -126,9 +128,14 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
     if provider != "claude":
         if provider == "agy":                    # its run times vary a lot (a group round-up: 25s to 3 min)
             timeout = max(timeout, assistant.AGY_MIN_TIMEOUT)
-            config = config.agy_tier(model)
+        tiered = config.agy_tier(model)          # the rule's tier: Antigravity's or Codex's model and effort
         try:
-            return Answer(assistant.ask(config, prompt, timeout), [], "")
+            return Answer(assistant.ask(tiered, prompt, timeout), [], "")
+        except assistant.Limited as e:
+            if not config.fallback:
+                raise ClaudeError(str(e)) from e
+            log.warning("%s; the secretary's work goes to %s until then", e, assistant.NAMES[config.fallback.provider])
+            return ask(prompt, tools, model, timeout, attempts, require_tool, connect_wait, config=config.fallback)
         except assistant.AssistantError as e:
             raise ClaudeError(str(e)) from e
     st = _block_state()

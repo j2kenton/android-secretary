@@ -21,6 +21,13 @@
 # model = "gemini-4-hydrogen-medium"
 # heavy_model = "gemini-4-carbon-high"
 # small_model = "gemini-4-hydrogen-low"
+# [assistant.codex]                # Codex: while its usage limit lasts, [assistant.agy] (or Claude) stands in
+# model = "gpt-6.1-terra"
+# reasoning_effort = "medium"
+# heavy_model = "gpt-6.2-sol"
+# heavy_effort = "high"
+# small_model = "gpt-6-luna"
+# small_effort = "low"
 
 # Phone numbers, by alias: `from = ["@child"]` in a rule.
 [contacts]
