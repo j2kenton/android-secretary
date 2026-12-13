@@ -1012,7 +1012,8 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
         _clear(event)                            # marked read, or left in the shade; never snoozed
         return
     if meta_templates.category_change(event):   # Meta put a template in Marketing: its own appeal card
-        template_appeal_card(event, (secretary_cfg or {}).get("template_reasons"))
+        template_appeal_card(event, (secretary_cfg or {}).get("template_reasons"),
+                             (secretary_cfg or {}).get("template_appeal"))
         return
     key = elist.list_of(event, {k: v for k, v in (email_lists or {}).items() if v.get("on")})
     if key:
@@ -1036,14 +1037,18 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
         _learn_jid(event.get("title", ""))       # while it's live: a reply card can then open this chat
 
 
-def template_appeal_card(event, reasons: dict | None = None) -> None:
+def template_appeal_card(event, reasons: dict | None = None, where: dict | None = None) -> None:
     """⚖ Appeal copies the reason and opens Business Support Home; the owner files it there
-    (Meta's API can't). ✋ Not this one just takes the card down."""
+    (Meta's API can't). ✋ Not this one just takes the card down. `where` (private.toml
+    [secretary.template_appeal]): `url`, the business's own Category Updates page (from Meta's
+    email), and `browser`, the app to open it in (Meta's own app refuses it: "on a computer")."""
+    where = where or {}
     c = meta_templates.card(event, reasons)
     log.info("template category: %s", c["title"])
+    url = where.get("url") or meta_templates.SUPPORT_HOME
     _own_card(c["id"], c["title"], c["text"],
               [("✋ Not this one", "true"),
-               ("⚖ Appeal", f"{android.cmd_copy(c['reason'])}; {android.cmd_open_url(meta_templates.SUPPORT_HOME)}")])
+               ("⚖ Appeal", f"{android.cmd_copy(c['reason'])}; {android.cmd_open_in(url, where.get('browser', ''))}")])
 
 
 def urgent_watch(event, urgent: dict | None = None, **_):

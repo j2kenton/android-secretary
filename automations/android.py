@@ -709,6 +709,13 @@ def cmd_open_whatsapp_chat(jid: str | None) -> str:
             f"--es jid {shlex.quote(jid)}")
 
 
+def cmd_open_in(url: str, package: str = "") -> str:
+    """Open a link in this app (a browser), so a site with its own app (Meta's) isn't taken by it."""
+    if not package:
+        return cmd_open_url(url)
+    return f"{BIN}/am start --user 0 -a android.intent.action.VIEW -d {shlex.quote(url)} -p {shlex.quote(package)}"
+
+
 def cmd_copy(text: str) -> str:
     return f"{BIN}/termux-clipboard-set {shlex.quote(text)} && {BIN}/termux-toast Copied"
 

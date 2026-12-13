@@ -54,7 +54,7 @@ def card(event: dict, reasons: dict | None = None) -> dict:
     name = next((g for g in m.groups() if g), "") if m else ""
     what = f"“{name}”" if name else "a template"
     title = f"⚖️ Meta put {what} in Marketing"
-    lines = ["Appeal within 60 days: tap ⚖ Appeal, then Template Category Updates, tick it, Request Review.",
+    lines = ["Appeal within 60 days: tap ⚖ Appeal, tick it under Category updates, Request Review, paste.",
              "The reason is copied, ready to paste. Nothing is sent by itself."]
     if name and PROMO.search(name):
         lines.insert(0, "⚠ Its name sounds promotional: Meta may be right about this one.")

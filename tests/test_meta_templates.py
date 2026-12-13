@@ -59,6 +59,15 @@ class Collect(unittest.TestCase):
         self.assertIn(mt.SUPPORT_HOME, buttons[1][1])
         self.assertNotIn("send", buttons[1][1].lower().replace("termux-toast", ""))
 
+    def test_opens_the_business_page_in_the_browser(self):
+        where = {"url": "https://business.facebook.com/business-support-home/1/2/?templates_tab=category_updates",
+                 "browser": "com.microsoft.emmx"}
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.secretary_collect(MOVED, secretary_cfg={"template_appeal": where})
+        appeal = notify.call_args.kwargs["buttons"][1][1]
+        self.assertIn("templates_tab=category_updates", appeal)
+        self.assertIn("-p com.microsoft.emmx", appeal)
+
     def test_approval_email_still_goes_to_triage(self):
         with mock.patch.object(actions.android, "notify"), \
              mock.patch.object(actions.secretary, "collect", return_value=False) as triage:
