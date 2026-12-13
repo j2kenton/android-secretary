@@ -8,9 +8,12 @@ def zoho(title, body):
     return {"id": "z1", "package": "com.zoho.mail", "title": title, "body": body}
 
 
-MOVED = zoho("notification@facebookmail.com",
-             "Template category update\nThe category of your WhatsApp Message Template daily_joke has been "
-             "updated from Utility to Marketing. You can request a review within 60 days.")
+MOVED = zoho("noreply@email.meta.com",          # as Meta sent it on 2026-12-10
+             "The category of daily_joke was updated\nThe category of template daily_joke under the WhatsApp "
+             "Business account My Daily Dad Joke has been updated from UTILITY to MARKETING . If you believe that")
+WON = zoho("noreply@email.meta.com",
+           "The category of pause_notice was updated\nThe category of template pause_notice under the WhatsApp "
+           "Business account My Daily Dad Joke has been updated from MARKETING to UTILITY . If you believe that")
 APPROVED = zoho("notification@facebookmail.com",
                 "Your WhatsApp message template state has been changed\nThe English (US) version of your WhatsApp "
                 "Message Template extra_jokes_tip has been approved.  See template")
@@ -22,6 +25,7 @@ class Matching(unittest.TestCase):
 
     def test_plain_approvals_and_others_are_not(self):
         self.assertFalse(mt.category_change(APPROVED))
+        self.assertFalse(mt.category_change(WON))           # back to Utility: good news, no card
         self.assertFalse(mt.category_change({**MOVED, "package": "com.whatsapp"}))
         self.assertFalse(mt.category_change(zoho("deals@shop.com", "Our marketing template sale")))
         rejected = zoho("notification@facebookmail.com",

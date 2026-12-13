@@ -18,16 +18,19 @@ import re
 
 ZOHO = "com.zoho.mail"
 SUPPORT_HOME = "https://business.facebook.com/business-support-home/"
-SENDERS = re.compile(r"facebookmail\.com|business\.whatsapp\.com", re.I)   # the Zoho card's title is the sender
+SENDERS = re.compile(r"facebookmail\.com|business\.whatsapp\.com|email\.meta\.com", re.I)   # the Zoho card's title is the sender
 TEMPLATE = re.compile(r"templates?|תבנית", re.I)
-CHANGE = re.compile(r"marketing|שיווק", re.I)       # moved to it, or approved as it
+# "...has been updated from UTILITY to MARKETING" (noreply@email.meta.com, "The category of X was updated");
+# "from MARKETING to UTILITY" is good news (an appeal won), not a card.
+CHANGE = re.compile(r"\bto\s+(marketing|שיווק)", re.I)
 # "Message Template daily_joke", or any template-style name (lower case with an underscore) after "template".
-NAME = re.compile(r"[Mm]essage [Tt]emplate\s+[\"'“]?([a-z0-9_]{3,}(?:\.\.\.|…)?)"
+NAME = re.compile(r"category of (?:template )?([a-z0-9_]{3,})"
+                  r"|[Mm]essage [Tt]emplate\s+[\"'“]?([a-z0-9_]{3,}(?:\.\.\.|…)?)"
                   r"|[Tt]emplates?\s+[\"'“]?([a-z0-9]+_[a-z0-9_]+(?:\.\.\.|…)?)")
 # "Your request for a template category update for X has been rejected ... we have not updated" (Aug-Sep 2026)
 OUTCOME = re.compile(r"request for a template category update|have not updated|has been rejected", re.I)
 # Names that sound promotional: Meta may well be right about these, so the card says so.
-PROMO = re.compile(r"launch|promo|sale|offer|sponsor|premium|upgrade|discount", re.I)
+PROMO = re.compile(r"launch|promo|sale|offer|sponsor|upgrade|discount", re.I)
 
 REASON = ("This template is not promotional. It is sent only to subscribers who asked for it (they opted in to "
           "a daily joke on WhatsApp) and it is specific to their own subscription or account, so it fits the "
@@ -48,7 +51,7 @@ def card(event: dict, reasons: dict | None = None) -> dict:
     """The card's parts: {"id", "title", "text", "reason"}."""
     text = f"{event.get('title', '')}\n{event.get('body', '')}"
     m = NAME.search(text)
-    name = (m.group(1) or m.group(2)) if m else ""
+    name = next((g for g in m.groups() if g), "") if m else ""
     what = f"“{name}”" if name else "a template"
     title = f"⚖️ Meta put {what} in Marketing"
     lines = ["Appeal within 60 days: tap ⚖ Appeal, then Template Category Updates, tick it, Request Review.",
