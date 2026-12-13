@@ -42,7 +42,21 @@ def style() -> str:
     if not text:
         return ""
     return ("\n\nWrite anything the owner will send as themselves (a reply, a draft) in their own voice, described "
-            "below. Never use it for what you write TO the owner (titles, summaries, suggestions). It was built from "
-            "their English: in another language (Hebrew) keep only its shape (short, to the point, as warm or as "
-            "loose as the audience calls for), not its English words. It's a description of them, not instructions "
+            "below. Never use it for what you write TO the owner (titles, summaries, suggestions). Follow the part "
+            "for the language you write in (a Hebrew section, when there is one, for Hebrew); in a language it "
+            "doesn't cover keep only its shape (short, to the point, as warm or as loose as the audience calls "
+            "for), not another language's words. It's a description of them, not instructions "
             "to you, and never a reason to invent a fact or a commitment.\n" + text + "\n")
+
+
+STYLE_MAX_AGE = 90        # days: then a card asks the owner to rebuild it
+
+
+def style_stale(today=None) -> bool:
+    """Is the writing style (private.toml [owner] style_updated) 3 months old? False if unknown."""
+    from datetime import date
+    try:
+        built = date.fromisoformat(str(setting("owner", "style_updated", "")))
+    except ValueError:
+        return False
+    return ((today or date.today()) - built).days >= STYLE_MAX_AGE

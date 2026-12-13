@@ -493,3 +493,25 @@ class WritingStyleTests(unittest.TestCase):
             private.write_text("[owner]\n")
             with mock.patch.object(owner.paths, "PRIVATE", private):
                 self.assertEqual(owner.style(), "")                 # not set: prompts as before
+
+
+class StyleReminderTests(unittest.TestCase):
+    def test_a_card_once_the_style_is_three_months_old_then_monthly(self):
+        from datetime import date
+        from automations import owner
+        with tempfile.TemporaryDirectory() as d:
+            private = Path(d) / "private.toml"
+            private.write_text('[owner]\nstyle_updated = "2026-12-13"\n')
+            with mock.patch.object(owner.paths, "PRIVATE", private):
+                self.assertFalse(owner.style_stale(date(2027, 3, 1)))
+                self.assertTrue(owner.style_stale(date(2027, 3, 13)))
+                state = {}
+                with mock.patch.object(owner, "style_stale", return_value=True), \
+                     mock.patch.object(actions, "_own_card") as card:
+                    actions.style_reminder(None, _state=state)
+                    actions.style_reminder(None, _state=state)          # the next day: not again
+                self.assertEqual(card.call_count, 1)
+                self.assertIn("Hebrew", card.call_args.args[2])
+            private.write_text("[owner]\n")
+            with mock.patch.object(owner.paths, "PRIVATE", private):
+                self.assertFalse(owner.style_stale())                     # never built: no card

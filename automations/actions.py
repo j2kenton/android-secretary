@@ -2517,10 +2517,25 @@ def log_event(event, **_):
     log.info("event %s", event)
 
 
+def style_reminder(event=None, _state: dict | None = None, **_) -> None:
+    """Once the writing style is 3 months old, a card (at most once a month) to rebuild it:
+    Duet for the English, Claude Code for the Hebrew. Owner, 2026-12-13."""
+    from . import owner
+    state = _state if _state is not None else {}
+    if not owner.style_stale() or state.get("asked", 0) > time.time() - 30 * 86400:
+        return
+    state["asked"] = time.time()
+    _own_card("style-reminder", "✍️ Time to refresh your writing style",
+              "It's 3 months old. In Claude Duet, run \"Create your writing style\" again and paste it to Claude Code, "
+              "and ask Claude Code to re-read your Hebrew sent mail.",
+              [("Open Claude", android.cmd_open_app("com.anthropic.claude"))], priority="low")
+
+
 ACTIONS = {
     "backup": lambda event, **kw: backup.run(event, **kw),
     "open_app": open_app,
     "notify": notify,
+    "style_reminder": style_reminder,
     "reply_card": reply_card,
     "calendar_card": calendar_card,
     "alert_card": alert_card,
