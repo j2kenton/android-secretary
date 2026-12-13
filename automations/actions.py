@@ -384,7 +384,7 @@ def _without_times(text: str) -> str:
 def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[str, str]],
                          priority: str = "high", day=None, which=("evening", "morning"),
                          about: str | None = None, opens: tuple[str, str] | None = None,
-                         deadline: datetime | None = None) -> None:
+                         deadline: datetime | None = None, on_tap: str | None = None) -> None:
     """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
     many as fit in three: a reminder never pushes out the card's own button).
     A reminder takes the card away and brings it back then, with the same
@@ -395,7 +395,7 @@ def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[st
         deadline = reminders.deadline_in(about if about is not None else _without_times(f"{title}\n{text}"), now, day)
     reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline, opens=opens)
     extra = reminders.buttons(nid, now, day, which, deadline=deadline)
-    _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority, opens=opens)
+    _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority, opens=opens, on_tap=on_tap)
 
 
 # Cards for one person, one thing to do or one email can be snoozed (owner, 2026-12-11:
@@ -759,6 +759,7 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
         return
 
     def run():
+        _expire_proposals()
         try:
             new = proposals.notice(cals, _google_calendars(copy_cfg))
         except claude.ClaudeError as e:
@@ -801,22 +802,47 @@ def _span(start: str, end: str) -> str:
     return f"{b:%a %d/%m %H:%M}–{e:%H:%M}"
 
 
+def _proposal_opener(p: dict) -> tuple[str, str] | None:
+    """(what it is, the command) for a proposal's 📎 tap: the event, the chat or email, the drafts."""
+    src = p.get("source") or {}
+    if "event" in src:
+        return "the event", android.cmd_calendar_at(src["event"])
+    if src.get("url"):
+        return "your drafts", android.cmd_open_url(src["url"])
+    if src.get("thread"):
+        return "the email", android.cmd_open_url(f"https://mail.google.com/mail/u/0/#all/{src['thread']}")
+    if src.get("package"):
+        cmd = _source_opener(src)
+        what = "the chat" if src["package"] == "com.whatsapp" else "the email" if src["package"] in (GMAIL, ZOHO) \
+            else "where it came from"
+        return (what, cmd) if cmd else None
+    return None
+
+
 def proposal_card(p: dict) -> None:
-    """A ✨ proposal: what was noticed and where, what "Do it" would do, ✓ Do it / ✋ No (+ a snooze)."""
+    """A ✨ proposal: what was noticed and where, what "Do it" would do, ✓ Do it / ✋ No (+ a snooze).
+    Tapping the card opens where it came from (📎), and the card stays."""
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     text = p["why"]
+    opener = _proposal_opener(p)
+    tap = opener[1] if opener else None
     if p["kind"] == "calendar_change":
         text += f"\n{dg.LTR}📅 {p['name']}: {_span(p['old_start'], p['old_end'])} → {_span(p['start'], p['end'])}"
     elif p["kind"] == "calendar_add":
         text += f"\n{dg.LTR}📅 Adds \"{p['name']}\", {_span(p['start'], p['end'])}, to {p['calendar']}"
     else:                    # a follow-up: ▶ Start prepares it, "Remind me" sets the time (no snooze: that is the time)
         text += f"\n{dg.LTR}⏰ Reminds you {datetime.fromisoformat(p['when']):%a %d/%m %H:%M}"
+        if opener:
+            text += f"\n{dg.LTR}📎 Tap for {opener[0]}"
         _own_card(proposals.nid(p["id"]), f"✨ {p['title']}", text,
                   [("✋ No", f"{run} propose no {p['id']}"), ("▶ Start", f"{run} propose start {p['id']}"),
-                   ("✓ Remind me", f"{run} propose do {p['id']}")], priority="default")
+                   ("✓ Remind me", f"{run} propose do {p['id']}")], priority="default", on_tap=tap)
         return
+    if opener:
+        text += f"\n{dg.LTR}📎 Tap for {opener[0]}"
     buttons = [("✓ Do it", f"{run} propose do {p['id']}"), ("✋ No", f"{run} propose no {p['id']}")]
-    _card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=SNOOZE, about="")
+    _card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=SNOOZE, about="",
+                         on_tap=tap)
 
 
 def proposal_start(pid: str) -> int:
@@ -844,6 +870,13 @@ def proposal_start(pid: str) -> int:
     _own_card(nid, f"✋ Nothing to prepare: {p['title']}"[:60], p.get("note") or "This one needs you.", [remind],
               priority="default")
     return 0
+
+
+def _expire_proposals() -> None:
+    """Suggestions whose moment has passed close, and their cards go (a fast for a test that's over)."""
+    for pid in proposals.expire():
+        android.remove(proposals.nid(pid))
+        log.info("proposals: %s expired", pid)
 
 
 def morning_brief(cals: dict, google: dict) -> None:

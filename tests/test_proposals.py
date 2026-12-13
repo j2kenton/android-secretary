@@ -340,7 +340,7 @@ class DraftsTests(unittest.TestCase):
         proposals.STATE.unlink(missing_ok=True)
         with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
             proposals.notice(CALS, GOOGLE, NOW, ask=ask, drafts=lambda now: "[12-11 09:30] to Dana: Re: availability")
-        self.assertIn("Unsent Gmail drafts:\n[12-11 09:30] to Dana: Re: availability", ask.call_args.args[0])
+        self.assertIn("Unsent Gmail drafts (each line's ref first):\n[12-11 09:30] to Dana: Re: availability", ask.call_args.args[0])
 
 
 class StartTests(unittest.TestCase):
@@ -403,3 +403,69 @@ class BriefTests(unittest.TestCase):
         self.assertIn("Task 2", lines[1])
         self.assertIn("Task 3", lines[2])
         self.assertIn("+1 more", lines[3])
+
+
+class TimelyAndSourcedTests(unittest.TestCase):
+    """Owner, 2026-12-13: the fast was raised an hour before it began; Duet's items link to their source;
+    an item whose moment has passed shouldn't linger."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.enterContext(mock.patch.object(proposals, "STATE", Path(d.name) / "proposals.json"))
+        self.enterContext(mock.patch.object(proposals, "VAR", Path(d.name)))
+
+    def test_a_reminder_too_close_to_its_time_moves_earlier(self):
+        fast = {"kind": "follow_up", "title": "Start the 12-hour fast by 20:40", "why": "E3's notes: fast 12 h.",
+                "due": "2026-12-12T20:40", "when": "2026-12-12T19:40", "source": "E3"}
+        now = datetime(2026, 12, 12, 13, 15)
+        [p] = proposals.parse(json.dumps(fast), rows_now(), now)
+        self.assertEqual(p["when"], "2026-12-12T17:40")          # three hours ahead, not one
+        self.assertEqual(p["due"], "2026-12-12T20:40")
+        self.assertIn("event", p["source"])
+        late = datetime(2026, 12, 12, 19, 15)                    # found late: soon, but before it's due
+        self.assertEqual(proposals.parse(json.dumps(fast), rows_now(), late)[0]["when"], "2026-12-12T19:25")
+        self.assertEqual(proposals.parse(json.dumps(fast), rows_now(), datetime(2026, 12, 12, 21, 0)), [])
+
+    def test_sources_from_lately_and_drafts(self):
+        (Path(proposals.VAR) / "secretary").mkdir()
+        (Path(proposals.VAR) / "secretary" / "triaged.jsonl").write_text(json.dumps(
+            {"at": "2026-12-11 07:00", "app": "WhatsApp", "package": "com.whatsapp", "title": "Dana",
+             "summary": "Asks for the form by Monday", "kind": "act_now"}) + "\n")
+        refs = {}
+        text = proposals._lately(NOW, refs)
+        self.assertTrue(text.startswith("L1 [12-11 07:00] WhatsApp · Dana"))
+        todo = {**TODO, "source": "L1"}
+        [p] = proposals.parse(json.dumps(todo), rows_now(), NOW, refs)
+        self.assertEqual(p["source"], {"package": "com.whatsapp", "title": "Dana"})
+        [d] = proposals.parse(json.dumps({**TODO, "source": "D2"}), rows_now(), NOW, refs)
+        self.assertEqual(d["source"], {"url": proposals.DRAFTS_URL})
+        [n] = proposals.parse(json.dumps({**TODO, "source": "L99"}), rows_now(), NOW, refs)
+        self.assertNotIn("source", n)                            # a ref it made up: no link
+
+    def test_tapping_the_card_opens_the_source_and_keeps_it(self):
+        p = {"id": "x1", "kind": "follow_up", "title": "Answer the insurer", "why": "They asked.",
+             "when": "2026-12-14T10:00", "source": {"package": "com.google.android.gm", "thread": "19b2c3d4e5f60718"}}
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.proposal_card(p)
+        text, tap = notify.call_args.args[1], notify.call_args.kwargs["on_tap"]
+        self.assertIn("📎 Tap for the email", text)
+        self.assertIn("#all/19b2c3d4e5f60718", tap)
+        self.assertNotIn("remove", tap.lower().replace("termux-open-url", ""))   # the card stays
+
+    def test_passed_items_expire_and_their_cards_go(self):
+        st = {"items": {
+            "a": {"id": "a", "kind": "follow_up", "state": "open", "when": "2026-12-12T19:40", "due": "2026-12-12T20:40"},
+            "b": {"id": "b", "kind": "follow_up", "state": "open", "when": "2026-12-14T10:00"},
+            "c": {"id": "c", "kind": "follow_up", "state": "open", "when": "2026-12-09T10:00"},
+            "d": {"id": "d", "kind": "calendar_change", "state": "open", "start": "2026-12-13T18:00"},
+            "e": {"id": "e", "kind": "follow_up", "state": "done", "when": "2026-12-01T10:00"}}}
+        proposals.STATE.write_text(json.dumps(st))
+        with mock.patch.object(actions.android, "remove") as removed, \
+             mock.patch.object(proposals, "datetime", wraps=datetime) as dt:
+            dt.now.return_value = datetime(2026, 12, 13, 8, 15)
+            actions._expire_proposals()
+        self.assertEqual(sorted(c.args[0] for c in removed.call_args_list),
+                         sorted(proposals.nid(x) for x in ("a", "c")))      # past due; 2 days past its reminder
+        states = {k: v["state"] for k, v in json.loads(proposals.STATE.read_text())["items"].items()}
+        self.assertEqual(states, {"a": "expired", "b": "open", "c": "expired", "d": "open", "e": "done"})
