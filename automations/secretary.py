@@ -89,6 +89,9 @@ For EACH notification, output one JSON object per line (no other text, no code f
  "matter": "<for act_now or reply: the matter it's about, a short English name, the same for every notification
             about the same one (now or earlier: e.g. the case opened and a reply on it), e.g. 'AWS support case
             123456789', 'Meta Business billing'; it names their shared card. Empty for a chat message>",
+ "app": "<when the suggestion is to do it in a particular app other than the one that sent the notification (a
+         text saying results are ready in the health fund's app, a bank's email saying to sign in its app): that
+         app's name as the notification calls it, e.g. 'Healthfund'; else empty>",
  "url": "<a link copied exactly from the notification that opens the thing itself (the case, the bill, the
          console page), else empty>",
  "household": <true when it seems relevant to the owner's partner too, so they'd want it forwarded to her: the
@@ -288,6 +291,22 @@ def _event(e) -> dict | None:
             "minutes": max(5, min(minutes, 24 * 60)), "location": str(e.get("location") or "")[:80]}
 
 
+def app_package(name: str, apps: dict | None = None, installed=()) -> str | None:
+    """The app a suggestion names ("Healthfund") -> its package, when that's certain:
+    private.toml [secretary.apps] {name: package}, then a known app's name, then the one
+    installed app with a part of its package equal to the name (org.healthfund.android;
+    not co.il.club.healthfundplus). None when unknown or ambiguous."""
+    key = re.sub(r"[\W_]", "", (name or "").lower().replace(" app", ""))
+    if not key:
+        return None
+    for table in ((apps or {}), {v: k for k, v in dg.APP_NAMES.items()}):
+        for n, pkg in table.items():
+            if re.sub(r"[\W_]", "", n.lower()) == key:
+                return pkg
+    hits = [p for p in installed if key in p.lower().split(".")]
+    return hits[0] if len(hits) == 1 else None
+
+
 def parse(answer: str, count: int) -> dict[int, dict]:
     """Claude's JSON lines -> {index: suggestion}; anything malformed is skipped."""
     out = {}
@@ -313,6 +332,9 @@ def parse(answer: str, count: int) -> dict[int, dict]:
                 out[i]["booked"] = True
             if d.get("household") is True:
                 out[i]["household"] = True
+            named = str(d.get("app") or "").strip()[:40]
+            if named:
+                out[i]["app_named"] = named       # "app" is the app it came from
             for k, n in (("matter", 60), ("url", 500)):
                 v = str(d.get(k) or "").strip()
                 if v:

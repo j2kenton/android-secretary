@@ -477,6 +477,25 @@ LAUNCHERS = {"com.anthropic.claude": "com.anthropic.claude/.mainactivity.MainAct
              "com.sec.android.daemonapp": "com.sec.android.daemonapp/com.samsung.android.weather.app.AppLauncherActivity"}
 
 
+PACKAGES_FILE = os.path.join(os.path.dirname(ADB_SERIAL_FILE), "packages.json")
+
+
+def installed_packages(max_age: float = 86400) -> list[str]:
+    """The installed apps' package names, read at most once a day. [] if unknown."""
+    import time
+    try:
+        if time.time() - os.path.getmtime(PACKAGES_FILE) < max_age:
+            return json.loads(open(PACKAGES_FILE, encoding="utf-8").read())
+    except (OSError, ValueError):
+        pass
+    out = adb_output("cmd package list packages")
+    names = sorted(l.split(":", 1)[1].strip() for l in (out or "").splitlines() if l.startswith("package:"))
+    if names:
+        with open(PACKAGES_FILE, "w", encoding="utf-8") as f:
+            json.dump(names, f)
+    return names
+
+
 def launcher(package: str) -> str | None:
     """An app's launch activity ("pkg/.Activity"). Termux can't see every app by
     package name (Android's package visibility), so `am start -p` fails for some

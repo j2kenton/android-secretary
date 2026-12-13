@@ -1174,6 +1174,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
             secretary.log_judged(r, bool(done))
             if not done and r.get("key"):
                 retry_later(r["key"])
+    _apps_to_open(records, (secretary_cfg or {}).get("apps"))
     records = _jobs(records, state)
     _mark_jobs_read(state)
     _cap_to_summary(records, (secretary_cfg or {}).get("summary_max", []))
@@ -1265,8 +1266,26 @@ def _forward_to(r: dict) -> str:
     return forward.ME
 
 
+def _apps_to_open(records: list[dict], apps: dict | None) -> None:
+    """A suggestion to do it in another app (a text from Healthfund saying the results
+    are in its app; owner, 2026-12-13): that app's package, as "open_package",
+    for the tap and the card's button. Only an app that's installed or listed."""
+    installed = None
+    for r in records:
+        if not r.get("app_named"):
+            continue
+        if installed is None:
+            installed = android.installed_packages()
+        pkg = secretary.app_package(r["app_named"], apps, installed)
+        if pkg and pkg != r.get("package") and (pkg in installed or pkg in (apps or {}).values()):
+            r["open_package"] = pkg
+
+
 def _source_opener(r: dict) -> str | None:
-    """What tapping an update opens: its chat for a chat app, else the app it came from."""
+    """What tapping an update opens: the app its suggestion names (open_package),
+    else its chat for a chat app, else the app it came from."""
+    if r.get("open_package"):
+        return android.cmd_open_app(r["open_package"])
     if r.get("package") == "com.whatsapp":
         jid = _chat_jid(r.get("title", ""))
         if jid:
@@ -1741,6 +1760,9 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
             _chat_name(r) if re.fullmatch(r"\+?[\d -]{7,}", _chat_name(r)) else "")
         if number:
             buttons.append(("📞 Call back", f"{android.BIN}/termux-telephony-call {shlex.quote(number)}"))
+    if r.get("open_package"):                  # "check it in the Healthfund app": that app, not the text
+        buttons.append((f"📲 Open {r['app_named']}",
+                        android.cmd_open_app(r["open_package"])))
     if not buttons:
         buttons = [(f"Open {r['app']}", android.cmd_open_app(r["package"]))]
     _card_with_reminders(nid, head, body, buttons, "high" if entry["urgent"] else "default", which=SNOOZE,

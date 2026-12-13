@@ -531,3 +531,38 @@ class CappedChatReadTests(unittest.TestCase):
             actions.secretary_triage({}, secretary_cfg={"summary_max": ["גינת הפרחים 🍃"]}, _state={})
         self.assertEqual(clear.call_args.args[0]["key"], "0|com.whatsapp|59|abc|1")
         self.assertEqual([c.args[0] for c in dismiss.call_args_list], ["com.example"])
+
+
+class OpenTheNamedAppTests(unittest.TestCase):
+    """Owner, 2026-12-13: a text from Healthfund saying the results are in its app should open the app, not the text."""
+
+    INSTALLED = ["org.healthfund.android", "co.il.club.healthfundplus", "com.samsung.android.messaging"]
+
+    def test_the_name_finds_the_one_app(self):
+        self.assertEqual(secretary.app_package("Healthfund", None, self.INSTALLED), "org.healthfund.android")
+        self.assertEqual(secretary.app_package("the Healthfund app".replace("the ", ""), None, self.INSTALLED),
+                         "org.healthfund.android")
+        self.assertEqual(secretary.app_package("קופה", {"קופה": "org.healthfund.android"}, []), "org.healthfund.android")
+        self.assertEqual(secretary.app_package("WhatsApp", None, []), "com.whatsapp")       # a known app's name
+        self.assertIsNone(secretary.app_package("Clalit", None, self.INSTALLED))            # not installed
+        self.assertIsNone(secretary.app_package("android", None, self.INSTALLED))           # ambiguous
+        self.assertIsNone(secretary.app_package("", None, self.INSTALLED))
+
+    def test_parse_keeps_the_app_apart_from_the_source(self):
+        out = secretary.parse(json.dumps({"i": 0, "summary": "Lab results are ready", "kind": "later",
+                                          "suggestion": "Check them in the Healthfund app", "app": "Healthfund"}), 1)
+        self.assertEqual(out[0]["app_named"], "Healthfund")
+        self.assertNotIn("app", out[0])
+
+    def test_the_tap_and_the_button_open_it(self):
+        from automations import actions
+        r = {"package": "com.samsung.android.messaging", "app": "Messages", "app_named": "Healthfund"}
+        with mock.patch.object(actions.android, "installed_packages", return_value=self.INSTALLED), \
+             mock.patch.object(actions.android, "launcher", return_value=None):
+            actions._apps_to_open([r, {"package": "com.whatsapp"}], None)
+            self.assertEqual(r["open_package"], "org.healthfund.android")
+            self.assertIn("org.healthfund.android", actions._source_opener(r))
+        same = {"package": "org.healthfund.android", "app_named": "Healthfund"}
+        with mock.patch.object(actions.android, "installed_packages", return_value=self.INSTALLED):
+            actions._apps_to_open([same], None)
+        self.assertNotIn("open_package", same)                    # it came from that app already
