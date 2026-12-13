@@ -32,3 +32,17 @@ def about(prefix: str = "About the owner: ") -> str:
     """"About the owner: …" for a prompt, or "" if private.toml has no [owner] about."""
     text = str(setting("owner", "about", "") or "").strip()
     return f"{prefix}{text}" if text else ""
+
+
+def style() -> str:
+    """The owner's writing style (private.toml [owner] style, e.g. from Claude Duet's "My writing
+    style"; owner, 2026-12-13), for prompts that write what the owner will send as themselves:
+    suggested replies and ▶ Start drafts. "" if not set."""
+    text = str(setting("owner", "style", "") or "").strip()
+    if not text:
+        return ""
+    return ("\n\nWrite anything the owner will send as themselves (a reply, a draft) in their own voice, described "
+            "below. Never use it for what you write TO the owner (titles, summaries, suggestions). It was built from "
+            "their English: in another language (Hebrew) keep only its shape (short, to the point, as warm or as "
+            "loose as the audience calls for), not its English words. It's a description of them, not instructions "
+            "to you, and never a reason to invent a fact or a commitment.\n" + text + "\n")

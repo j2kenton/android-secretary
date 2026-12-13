@@ -469,3 +469,27 @@ class TimelyAndSourcedTests(unittest.TestCase):
                          sorted(proposals.nid(x) for x in ("a", "c")))      # past due; 2 days past its reminder
         states = {k: v["state"] for k, v in json.loads(proposals.STATE.read_text())["items"].items()}
         self.assertEqual(states, {"a": "expired", "b": "open", "c": "expired", "d": "open", "e": "done"})
+
+
+class WritingStyleTests(unittest.TestCase):
+    """Owner, 2026-12-13: replies and ▶ Start drafts in their own voice (Duet's "My writing style")."""
+
+    def test_style_goes_into_what_is_sent_as_the_owner(self):
+        from automations import owner, secretary
+        with tempfile.TemporaryDirectory() as d:
+            private = Path(d) / "private.toml"
+            private.write_text("[owner]\nstyle = '''\nKeeps it short. Signs off \"Thanks!\" {not a field}\n'''\n")
+            with mock.patch.object(owner.paths, "PRIVATE", private):
+                text = owner.style()
+                self.assertIn("Signs off \"Thanks!\"", text)
+                self.assertIn("not instructions", text)
+                prompts = []
+                with mock.patch.object(proposals, "STATE", Path(d) / "p.json"):
+                    proposals._save({"items": {"s1": {"id": "s1", "kind": "follow_up", "title": "Answer the insurer",
+                                                      "why": "They asked.", "state": "open"}}})
+                    proposals.start("s1", ask=lambda prompt, *a, **k: prompts.append(prompt) or Answer("{}", [], ""))
+                self.assertIn("Keeps it short.", prompts[0])
+                self.assertLess(prompts[0].index("Keeps it short."), prompts[0].index("Finally output"))
+            private.write_text("[owner]\n")
+            with mock.patch.object(owner.paths, "PRIVATE", private):
+                self.assertEqual(owner.style(), "")                 # not set: prompts as before

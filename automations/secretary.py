@@ -448,7 +448,7 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
                            now=datetime.now().strftime("%A %Y-%m-%d %H:%M"),
                            decided="\n".join(f"- {d}" for d in decided) or "(none yet)",
                            judge=JUDGE.format(taste=taste) if judged else "") \
-        + jobs_prompt(jobs, batch) + "\n\n" + listing
+        + owner.style() + jobs_prompt(jobs, batch) + "\n\n" + listing
     ans = claude.ask(prompt, [], model=model, connect_wait=0)
     found = parse(ans.text, len(batch))
     records = [{**it, **found[i]} for i, it in enumerate(batch) if i in found]

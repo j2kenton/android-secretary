@@ -690,7 +690,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
                                    surfaced="\n".join(f"- {s}" for s in surfaced) or "(nothing)",
                                    **{k: v.format(shabbat=shabbat_of(now.strftime("%Y-%m-%d %H:%M")), times=listed)
                                       for k, v in times_parts.items()},
-                                   messages=listing), [], model=model, connect_wait=0)
+                                   messages=listing) + owner.style(), [], model=model, connect_wait=0)
     out, seen, decisions = [], set(), []
     new_schedules = {}
     for raw in ans.text.splitlines():
