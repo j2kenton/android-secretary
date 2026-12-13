@@ -24,6 +24,8 @@ CHANGE = re.compile(r"marketing|שיווק", re.I)       # moved to it, or appro
 # "Message Template daily_joke", or any template-style name (lower case with an underscore) after "template".
 NAME = re.compile(r"[Mm]essage [Tt]emplate\s+[\"'“]?([a-z0-9_]{3,}(?:\.\.\.|…)?)"
                   r"|[Tt]emplates?\s+[\"'“]?([a-z0-9]+_[a-z0-9_]+(?:\.\.\.|…)?)")
+# "Your request for a template category update for X has been rejected ... we have not updated" (Aug-Sep 2026)
+OUTCOME = re.compile(r"request for a template category update|have not updated|has been rejected", re.I)
 # Names that sound promotional: Meta may well be right about these, so the card says so.
 PROMO = re.compile(r"launch|promo|sale|offer|sponsor|premium|upgrade|discount", re.I)
 
@@ -37,6 +39,8 @@ def category_change(event: dict) -> bool:
     if event.get("package") != ZOHO:
         return False
     text = f"{event.get('title', '')}\n{event.get('body', '')}"
+    if OUTCOME.search(text):      # Meta's answer to a review request: news, not a new change to appeal
+        return False
     return bool(SENDERS.search(text) and TEMPLATE.search(text) and CHANGE.search(text))
 
 

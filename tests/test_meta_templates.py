@@ -24,6 +24,11 @@ class Matching(unittest.TestCase):
         self.assertFalse(mt.category_change(APPROVED))
         self.assertFalse(mt.category_change({**MOVED, "package": "com.whatsapp"}))
         self.assertFalse(mt.category_change(zoho("deals@shop.com", "Our marketing template sale")))
+        rejected = zoho("notification@facebookmail.com",
+                        "Your request for a template category update for pause_notice has been rejected\nYour WhatsApp "
+                        "message template pause_notice does not meet our guidelines of the MARKETING category that you "
+                        "requested. Thus, we have not updated message template's category.")
+        self.assertFalse(mt.category_change(rejected))      # an answer to a review, left to the secretary
 
     def test_card_names_it_and_warns_on_promotional_names(self):
         c = mt.card(MOVED)
