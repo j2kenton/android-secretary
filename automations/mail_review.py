@@ -107,6 +107,8 @@ def _source(route, headers, subject):
     if route.get("list_id"):
         if not list_id or list_id[1].lower() != route["list_id"].lower():
             return False
+    elif route.get("any_sender"):          # any sender, so only by its subject (and it must have one)
+        return bool(route.get("subject")) and bool(re.search(route["subject"], subject, re.I))
     elif sender not in route.get("senders", []):
         return False
     return not route.get("subject") or bool(re.search(route["subject"], subject, re.I))
@@ -188,6 +190,8 @@ def _match_mail(answer, routes, seen, excluded=()):
         # If one item is an attachment, a partial view is insufficient to acknowledge the email.
         safe = (decision.get("safe_read") is True and not PROTECTED.search(subject)
                 and not attachment and bool(content.strip()) and tier != "keep")
+        if route.get("notice_only"):       # only for the ✨ suggestions: no card, no summary, never marked read
+            tier, safe = ("keep" if tier in ("keep", "label") else "skip"), False
         label = route.get("target_label", "")
         if label:
             bulk = bool(headers.get("list-id") or headers.get("list-unsubscribe"))

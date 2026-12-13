@@ -105,3 +105,21 @@ class GmailReviewTests(unittest.TestCase):
             post.assert_not_called()
             self.assertEqual(mail_review.post_summaries(), 1)
             modify.assert_called_once_with([ID], remove=["UNREAD"])
+
+
+class PerksRouteTests(unittest.TestCase):
+    """A notice-only route from any sender (owner, 2026-12-13): it only feeds the ✨ suggestions."""
+    ROUTES = {"school": {"query": "x", "any_sender": True, "notice_only": True, "subject": "expir|gift card",
+                         "description": "Perks"}}
+
+    def test_any_sender_by_subject_only_and_never_a_card_or_read(self):
+        for tier in ("card", "summary", "skip"):
+            [row] = mail_review._match_mail(answer(tier, "Your gift card expires soon"), self.ROUTES, set())
+            self.assertEqual(row["tier"], "skip")
+            self.assertFalse(row["safe"])
+        for tier in ("keep", "label"):
+            [row] = mail_review._match_mail(answer(tier, "Your gift card expires soon"), self.ROUTES, set())
+            self.assertEqual(row["tier"], "keep")
+        self.assertEqual(list(mail_review._match_mail(answer("card", "Change of room"), self.ROUTES, set())), [])
+        no_subject = {"school": {**self.ROUTES["school"], "subject": ""}}
+        self.assertEqual(list(mail_review._match_mail(answer("card", "Your gift card expires"), no_subject, set())), [])

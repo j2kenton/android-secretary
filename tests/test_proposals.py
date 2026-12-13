@@ -495,6 +495,22 @@ class WritingStyleTests(unittest.TestCase):
                 self.assertEqual(owner.style(), "")                 # not set: prompts as before
 
 
+class PerksTests(unittest.TestCase):
+    def test_expiring_credit_is_a_follow_up_and_a_far_off_one_is_kept(self):
+        self.assertIn("gift card", proposals.NOTICE)
+        self.assertIn("Never a code", proposals.NOTICE)
+        now = datetime(2026, 12, 13, 9, 0)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(proposals, "STATE", Path(d) / "p.json"):
+            (Path(d) / "p.json").write_text(json.dumps({"items": {
+                "old": {"id": "old", "at": "2026-09-01T09:00", "state": "open", "title": "a",
+                        "when": "2026-09-02T10:00"},
+                "far": {"id": "far", "at": "2026-09-01T09:00", "state": "open", "title": "b",
+                        "when": "2027-06-01T10:00", "due": "2027-06-08T23:59"}}}))
+            proposals.store([], now)
+            items = proposals._load()["items"]
+        self.assertEqual(set(items), {"far"})
+
+
 class StyleReminderTests(unittest.TestCase):
     def test_a_one_off_check_in_on_the_set_date(self):
         from automations import owner

@@ -74,6 +74,10 @@ Zoho Mail is the owner's side-project mail (their own projects' accounts: AWS, M
 domain). Watch it as closely as the rest: a deprecation or end of support, a usage or billing alert, a renewal,
 expiry or verification with a deadline is a follow_up, in good time before the deadline, saying what to check
 and where (e.g. "Check if your app still calls the retiring model").
+A credit, gift card, voucher, points or reward balance that is already the owner's and expires (owner,
+2026-12-13) is a follow_up: "due" the expiry, "when" about a week before (sooner if it's close), the title what and
+how much and by when (e.g. "Use the ₪200 gift card by 31 Jan"), "why" where it came from and how to redeem it.
+Never a code or card number. Not adverts, offers or rewards that need a new purchase, sign-up or referral.
 An unsent Gmail draft that was clearly meant to go (a reply someone is waiting for, something due) is a follow_up:
 "Finish and send …", saying what it still lacks.
 Never: sending a message, buying, paying, deleting, or changing an event's guests, title or place.
@@ -404,7 +408,9 @@ def store(found: list[dict], now: datetime, most: int = MAX_NEW, **extra) -> lis
     st = _load()
     items = st.setdefault("items", {})
     cut = (now - timedelta(days=KEEP_DAYS)).isoformat()
-    for k in [k for k, i in items.items() if i.get("at", "") < cut]:
+    ahead = now.isoformat(timespec="minutes")
+    for k in [k for k, i in items.items() if i.get("at", "") < cut
+              and max(str(i.get("when") or ""), str(i.get("due") or "")) < ahead]:   # a far-off expiry stays
         del items[k]
     new = []
     for p in found:
