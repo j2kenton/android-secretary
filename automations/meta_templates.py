@@ -1,0 +1,56 @@
+"""Meta moved a WhatsApp template to Marketing: a card to appeal it.
+
+Meta often recategorizes the owner's UTILITY templates as MARKETING (dearer per
+message), and an appeal often puts them back. Appeals can only be filed in
+WhatsApp Manager (Business Support Home -> Template Category Updates -> Request
+Review), within 60 days; Meta's API has no way to file one, and a robot clicking
+through Meta's site as the owner would risk the business account. So when
+Meta's email about it shows up (the Zoho app's notification, from facebookmail
+or business.whatsapp), it gets its own card instead of the secretary's triage:
+"⚖ Appeal" copies a reason ready to paste and opens Business Support Home.
+Nothing is filed or sent by itself, and the email's notification stays.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+
+ZOHO = "com.zoho.mail"
+SUPPORT_HOME = "https://business.facebook.com/business-support-home/"
+SENDERS = re.compile(r"facebookmail\.com|business\.whatsapp\.com", re.I)   # the Zoho card's title is the sender
+TEMPLATE = re.compile(r"templates?|תבנית", re.I)
+CHANGE = re.compile(r"marketing|שיווק", re.I)       # moved to it, or approved as it
+# "Message Template daily_joke", or any template-style name (lower case with an underscore) after "template".
+NAME = re.compile(r"[Mm]essage [Tt]emplate\s+[\"'“]?([a-z0-9_]{3,}(?:\.\.\.|…)?)"
+                  r"|[Tt]emplates?\s+[\"'“]?([a-z0-9]+_[a-z0-9_]+(?:\.\.\.|…)?)")
+# Names that sound promotional: Meta may well be right about these, so the card says so.
+PROMO = re.compile(r"launch|promo|sale|offer|sponsor|premium|upgrade|discount", re.I)
+
+REASON = ("This template is not promotional. It is sent only to subscribers who asked for it (they opted in to "
+          "a daily joke on WhatsApp) and it is specific to their own subscription or account, so it fits the "
+          "Utility category: requested by the user and specific to them. Please restore the Utility category.")
+
+
+def category_change(event: dict) -> bool:
+    """Meta's email saying a template's category was (or will be) changed."""
+    if event.get("package") != ZOHO:
+        return False
+    text = f"{event.get('title', '')}\n{event.get('body', '')}"
+    return bool(SENDERS.search(text) and TEMPLATE.search(text) and CHANGE.search(text))
+
+
+def card(event: dict, reasons: dict | None = None) -> dict:
+    """The card's parts: {"id", "title", "text", "reason"}."""
+    text = f"{event.get('title', '')}\n{event.get('body', '')}"
+    m = NAME.search(text)
+    name = (m.group(1) or m.group(2)) if m else ""
+    what = f"“{name}”" if name else "a template"
+    title = f"⚖️ Meta put {what} in Marketing"
+    lines = ["Appeal within 60 days: tap ⚖ Appeal, then Template Category Updates, tick it, Request Review.",
+             "The reason is copied, ready to paste. Nothing is sent by itself."]
+    if name and PROMO.search(name):
+        lines.insert(0, "⚠ Its name sounds promotional: Meta may be right about this one.")
+    reason = (reasons or {}).get(name.rstrip(".…"), REASON)
+    nid = "appeal-" + hashlib.sha1((name or text).encode()).hexdigest()[:10]
+    return {"id": nid, "title": title, "text": "\n".join(lines), "reason": reason, "name": name}

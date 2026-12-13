@@ -49,6 +49,7 @@ from . import parcels
 from . import ideas
 from . import calendar_copy as calcopy
 from . import email_list as elist
+from . import meta_templates
 from . import backup
 
 log = logging.getLogger("automations")
@@ -1010,6 +1011,9 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
         log.info("greeting from %s: marked read", sch.clean(event.get("title", "")))
         _clear(event)                            # marked read, or left in the shade; never snoozed
         return
+    if meta_templates.category_change(event):   # Meta put a template in Marketing: its own appeal card
+        template_appeal_card(event, (secretary_cfg or {}).get("template_reasons"))
+        return
     key = elist.list_of(event, {k: v for k, v in (email_lists or {}).items() if v.get("on")})
     if key:
         elist.note(key)
@@ -1030,6 +1034,16 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
             return
     if secretary.collect(event, noise, _state) and event.get("package") == "com.whatsapp":
         _learn_jid(event.get("title", ""))       # while it's live: a reply card can then open this chat
+
+
+def template_appeal_card(event, reasons: dict | None = None) -> None:
+    """⚖ Appeal copies the reason and opens Business Support Home; the owner files it there
+    (Meta's API can't). ✋ Not this one just takes the card down."""
+    c = meta_templates.card(event, reasons)
+    log.info("template category: %s", c["title"])
+    _own_card(c["id"], c["title"], c["text"],
+              [("✋ Not this one", "true"),
+               ("⚖ Appeal", f"{android.cmd_copy(c['reason'])}; {android.cmd_open_url(meta_templates.SUPPORT_HOME)}")])
 
 
 def urgent_watch(event, urgent: dict | None = None, **_):

@@ -465,6 +465,16 @@ email and its app counts once, and lines stay three days. LinkedIn's own
 notifications are swiped; Gmail's stay, except an unlikely one's once it's read.
 Every verdict is in `var/secretary/triaged.jsonl`.
 
+
+**WhatsApp templates put in Marketing.** When Meta's email says a WhatsApp
+template went to (or was approved as) Marketing, it gets its own ⚖️ card instead
+of the secretary's triage. ⚖ Appeal copies a reason ready to paste and opens
+Business Support Home, where the appeal is filed (Template Category Updates →
+Request Review, within 60 days): Meta's API can't file one, so nothing is filed
+or sent by itself. A template whose name sounds promotional is flagged on the
+card. Per-template reasons can go in private.toml `[secretary.template_reasons]`
+(`daily_joke = "..."`).
+
 ## Ensemble
 
 One card says Ensemble's state first: 🔵 needs you (a card waits, a run was

@@ -1,0 +1,61 @@
+import unittest
+from unittest import mock
+
+from automations import actions, meta_templates as mt
+
+
+def zoho(title, body):
+    return {"id": "z1", "package": "com.zoho.mail", "title": title, "body": body}
+
+
+MOVED = zoho("notification@facebookmail.com",
+             "Template category update\nThe category of your WhatsApp Message Template daily_joke has been "
+             "updated from Utility to Marketing. You can request a review within 60 days.")
+APPROVED = zoho("notification@facebookmail.com",
+                "Your WhatsApp message template state has been changed\nThe English (US) version of your WhatsApp "
+                "Message Template extra_jokes_tip has been approved.  See template")
+
+
+class Matching(unittest.TestCase):
+    def test_meta_moving_a_template_to_marketing(self):
+        self.assertTrue(mt.category_change(MOVED))
+
+    def test_plain_approvals_and_others_are_not(self):
+        self.assertFalse(mt.category_change(APPROVED))
+        self.assertFalse(mt.category_change({**MOVED, "package": "com.whatsapp"}))
+        self.assertFalse(mt.category_change(zoho("deals@shop.com", "Our marketing template sale")))
+
+    def test_card_names_it_and_warns_on_promotional_names(self):
+        c = mt.card(MOVED)
+        self.assertEqual(c["title"], "⚖️ Meta put “daily_joke” in Marketing")
+        self.assertNotIn("promotional", c["text"])
+        self.assertIn("Utility", c["reason"])
+        promo = mt.card(zoho(MOVED["title"], MOVED["body"].replace("daily_joke", "premium_launch")))
+        self.assertIn("may be right", promo["text"])
+        own = mt.card(MOVED, {"daily_joke": "The joke they subscribed to."})
+        self.assertEqual(own["reason"], "The joke they subscribed to.")
+
+
+class Collect(unittest.TestCase):
+    def test_gets_the_appeal_card_not_triage(self):
+        with mock.patch.object(actions.android, "notify") as notify, \
+             mock.patch.object(actions.secretary, "collect") as triage:
+            actions.secretary_collect(MOVED)
+        triage.assert_not_called()
+        title, _text = notify.call_args.args[:2]
+        buttons = notify.call_args.kwargs["buttons"]
+        self.assertIn("daily_joke", title)
+        self.assertEqual([b[0] for b in buttons], ["✋ Not this one", "⚖ Appeal"])     # yes on the right
+        self.assertIn("termux-clipboard-set", buttons[1][1])
+        self.assertIn(mt.SUPPORT_HOME, buttons[1][1])
+        self.assertNotIn("send", buttons[1][1].lower().replace("termux-toast", ""))
+
+    def test_approval_email_still_goes_to_triage(self):
+        with mock.patch.object(actions.android, "notify"), \
+             mock.patch.object(actions.secretary, "collect", return_value=False) as triage:
+            actions.secretary_collect(APPROVED)
+        triage.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
