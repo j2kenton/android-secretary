@@ -488,7 +488,11 @@ def installed_packages(max_age: float = 86400) -> list[str]:
             return json.loads(open(PACKAGES_FILE, encoding="utf-8").read())
     except (OSError, ValueError):
         pass
-    out = adb_output("cmd package list packages")
+    try:                                      # from Termux itself: over adb the list comes back empty
+        out = subprocess.run(["/system/bin/cmd", "package", "list", "packages"], capture_output=True,
+                             text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
     names = sorted(l.split(":", 1)[1].strip() for l in (out or "").splitlines() if l.startswith("package:"))
     if names:
         with open(PACKAGES_FILE, "w", encoding="utf-8") as f:
