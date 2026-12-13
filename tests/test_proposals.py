@@ -496,6 +496,21 @@ class WritingStyleTests(unittest.TestCase):
 
 
 class StyleReminderTests(unittest.TestCase):
+    def test_a_one_off_check_in_on_the_set_date(self):
+        from automations import owner
+        state = {}
+        with mock.patch.object(owner, "setting", return_value="2000-01-01"), \
+             mock.patch.object(owner, "style_stale", return_value=False), \
+             mock.patch.object(actions, "_own_card") as card:
+            actions.style_reminder(None, _state=state)
+            actions.style_reminder(None, _state=state)
+        self.assertEqual(card.call_count, 1)
+        self.assertEqual(card.call_args.args[0], "style-check")
+        with mock.patch.object(owner, "setting", return_value="2999-01-01"), \
+             mock.patch.object(actions, "_own_card") as card:
+            actions.style_reminder(None, _state={})
+        card.assert_not_called()
+
     def test_a_card_once_the_style_is_three_months_old_then_monthly(self):
         from datetime import date
         from automations import owner
@@ -512,6 +527,7 @@ class StyleReminderTests(unittest.TestCase):
                     actions.style_reminder(None, _state=state)          # the next day: not again
                 self.assertEqual(card.call_count, 1)
                 self.assertIn("Hebrew", card.call_args.args[2])
+                self.assertIn("Claude Code to re-read", card.call_args.args[2])   # not Duet-only
             private.write_text("[owner]\n")
             with mock.patch.object(owner.paths, "PRIVATE", private):
                 self.assertFalse(owner.style_stale())                     # never built: no card

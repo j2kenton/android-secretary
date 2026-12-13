@@ -2518,17 +2518,31 @@ def log_event(event, **_):
 
 
 def style_reminder(event=None, _state: dict | None = None, **_) -> None:
-    """Once the writing style is 3 months old, a card (at most once a month) to rebuild it:
-    Duet for the English, Claude Code for the Hebrew. Owner, 2026-12-13."""
+    """Once the writing style is 3 months old, a card (at most once a month) to rebuild it,
+    and once on [owner] style_check_on (Duet's free month ending), a card asking whether to
+    stop relying on Duet. Either way the owner chooses: Duet, or Claude Code re-reading the
+    sent mail (English and Hebrew). Owner, 2026-12-13."""
+    from datetime import date
     from . import owner
     state = _state if _state is not None else {}
+    open_claude = [("Open Claude", android.cmd_open_app("com.anthropic.claude"))]
+    check_on = str(owner.setting("owner", "style_check_on") or "")
+    if check_on and not state.get("checked") and date.today().isoformat() >= check_on:
+        state["checked"] = check_on
+        _own_card("style-check", "✍️ Your writing style without Duet?",
+                  "Duet's free month is probably ending. Your English writing style came from Duet; "
+                  "Claude Code can rebuild it from your sent mail instead, the way it did the Hebrew, "
+                  "so the secretary doesn't depend on Duet. Ask Claude Code if you want that.",
+                  open_claude, priority="low")
+        return
     if not owner.style_stale() or state.get("asked", 0) > time.time() - 30 * 86400:
         return
     state["asked"] = time.time()
     _own_card("style-reminder", "✍️ Time to refresh your writing style",
-              "It's 3 months old. In Claude Duet, run \"Create your writing style\" again and paste it to Claude Code, "
-              "and ask Claude Code to re-read your Hebrew sent mail.",
-              [("Open Claude", android.cmd_open_app("com.anthropic.claude"))], priority="low")
+              "It's 3 months old. Ask Claude Code to re-read your sent mail and rebuild it, English "
+              "and Hebrew. Or, if you still use Duet, run \"Create your writing style\" there and "
+              "paste it to Claude Code.",
+              open_claude, priority="low")
 
 
 ACTIONS = {
