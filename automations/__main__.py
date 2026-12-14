@@ -88,6 +88,9 @@ def main(argv: list[str] | None = None) -> int:
     ew.add_argument("token")
     tl = sub.add_parser("travel-left", help="from a 🚌 card's ✓ Leaving: no more cards for that trip")
     tl.add_argument("key")
+    tc = sub.add_parser("travel-card", help="from a 🚌 / 🏠 card's 🔄 Live: post it again with the live arrivals")
+    tc.add_argument("key")
+    tc.add_argument("which", choices=("ahead", "now", "home"))
     sub.add_parser("usage", help="how much of each AI allowance is used (Claude Code, Codex, Antigravity)")
     sub.add_parser("usage-card", help="from the 🔋 card's 🔄: refresh the figures and post the card again")
     sn = sub.add_parser("usage-snooze", help="from the 🔋 card's 💤: no 🔋 card for N hours")
@@ -172,6 +175,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import edits
         edits.watch(a.token)
         return 0
+    if a.cmd == "travel-card":                 # from a tap
+        from . import actions
+        return actions.travel_card(a.key, a.which)
     if a.cmd == "travel-left":                 # from a tap: no config needed
         from . import travel
         travel.left(a.key)

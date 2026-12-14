@@ -26,6 +26,7 @@ import math
 import re
 import shlex
 import tomllib
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -36,9 +37,13 @@ from .paths import VAR
 log = logging.getLogger("automations")
 
 STORE = VAR / "travel.json"
+STOPS = VAR / "travel-stops.json"        # stop position -> its code, for live arrivals
 LOOK_EVERY = timedelta(minutes=5)
 SPAN = timedelta(hours=26)
 AHEAD = timedelta(minutes=20)       # the 🚌 card, this long before the leave time
+HOME_AFTER = timedelta(minutes=30)  # the 🏠 card, this long after the start
+HOME_UNTIL = timedelta(hours=3)
+HOME_ALT_BONUS = 5                  # on the way home, other lines that would do count for more (no stranding)
 FLOOR = 60                          # minutes: never less (owner: "just remind me an hour in advance")
 PAD = 1.0                           # the estimate (already a cautious one: 1.3 on top was 40 minutes earlier than
                                     # the owner really left, 2026-12-14), times this...
@@ -54,6 +59,7 @@ RAIL_BONUS = 5                      # each light rail / train ride
 ALT_BONUS = 3                       # each other line to the same stop as the first ride (up to 3)
 RAIL = {"LIGHT_RAIL", "TRAM", "RAIL", "HEAVY_RAIL", "SUBWAY", "METRO_RAIL"}
 HOME = ""                           # private.toml [travel] home
+LIVE = "https://curlbus.app"
 ONLINE = re.compile(r"^\s*(https?://|www\.)|meet\.google|zoom\.us|teams\.microsoft", re.I)
 
 FIELDS = "event_id:title:begin:end:allDay:calendar_id:eventLocation:selfAttendeeStatus:eventStatus"
@@ -202,13 +208,16 @@ def _t(s: str) -> datetime:
 def summarise(route: dict) -> dict | None:
     """A Routes API route -> {leave (first departure less the walk before it), depart, arrive, legs: text}."""
     steps = [s for leg in route.get("legs", []) for s in leg.get("steps", [])]
-    walk, parts, rides, first, arrive = 0, [], [], None, None
+    walk, after, parts, rides, first, arrive = 0, 0, [], [], None, None
     for s in steps:
         td = s.get("transitDetails")
         if not td:
             if first is None:
                 walk += _secs(s.get("staticDuration"))
+            else:
+                after += _secs(s.get("staticDuration"))     # the walk at the other end (and between rides)
             continue
+        after = 0
         sd = td.get("stopDetails", {})
         dep, arr = _t(sd["departureTime"]), _t(sd["arrivalTime"])
         line = td.get("transitLine", {})
@@ -217,22 +226,27 @@ def summarise(route: dict) -> dict | None:
         what = {"BUS": "🚌", "LIGHT_RAIL": "🚊", "TRAM": "🚊", "RAIL": "🚆", "HEAVY_RAIL": "🚆"}.get(kind, "🚌")
         stop = sd.get("departureStop", {}).get("name", "")
         parts.append(f"{what} {name} {dep:%H:%M} from {stop}".strip())
-        rides.append({"line": name, "rail": kind in RAIL, "from": stop,
-                      "to": sd.get("arrivalStop", {}).get("name", "")})
+        ll = sd.get("departureStop", {}).get("location", {}).get("latLng", {})
+        rides.append({"line": name, "rail": kind in RAIL, "from": stop, "dep": dep.isoformat(timespec="minutes"),
+                      "to": sd.get("arrivalStop", {}).get("name", ""),
+                      "lat": ll.get("latitude"), "lon": ll.get("longitude")})
         first = first or dep
         arrive = arr
     if first is None:
         return None
     leave = (first - timedelta(seconds=walk) - timedelta(minutes=WALK_PAD)).replace(second=0, microsecond=0)
+    arrive += timedelta(seconds=after)
     return {"leave": leave, "depart": first, "arrive": arrive, "legs": " → ".join(parts),
             "walk": round(walk / 60), "rides": rides, "changes": len(rides) - 1}
 
 
-def google_routes(origin: str, dest: str, arrive_by: datetime, key: str, opener=urllib.request.urlopen) -> list[dict]:
-    """Routes API, by public transport, arriving by `arrive_by`: each route summarised (summarise)."""
+def google_routes(origin: str, dest: str, when: datetime, key: str, opener=urllib.request.urlopen,
+                  depart: bool = False) -> list[dict]:
+    """Routes API, by public transport, arriving by `when` (or leaving from it, `depart`): each route
+    summarised (summarise)."""
     body = {"origin": {"address": origin}, "destination": {"address": dest}, "travelMode": "TRANSIT",
-            "arrivalTime": arrive_by.astimezone().isoformat(), "computeAlternativeRoutes": True,
-            "languageCode": "en", "regionCode": "IL"}
+            ("departureTime" if depart else "arrivalTime"): when.astimezone().isoformat(),
+            "computeAlternativeRoutes": True, "languageCode": "en", "regionCode": "IL"}
     req = urllib.request.Request(
         "https://routes.googleapis.com/directions/v2:computeRoutes", data=json.dumps(body).encode(), method="POST",
         headers={"Content-Type": "application/json", "X-Goog-Api-Key": key,
@@ -288,6 +302,15 @@ def pick(pool: list[dict], begin: datetime) -> tuple[dict | None, dict | None]:
     return best, (later[0] if later else None)
 
 
+def live_spec(r: dict, pool) -> dict | None:
+    """What the live line watches: the first ride's line (and the others that would do) at its stop."""
+    first = (r.get("rides") or [{}])[0]
+    if first.get("lat") is None or first.get("rail"):
+        return None
+    return {"lines": [first["line"], *alternatives(r, pool)], "lat": first["lat"], "lon": first["lon"],
+            "stop": first.get("from", "")}
+
+
 def describe(r: dict, pool) -> str:
     n = _changes(r)
     text = r["legs"] + (" (direct)" if n == 0 else f" ({n} change{'s' * (n > 1)})")
@@ -312,12 +335,12 @@ def plan(ev: dict, verdict: dict, cfg: dict, routes=None) -> dict:
             pool = []
         main, backup = pick(pool, begin)
         if main:
-            return {"leave": main["leave"], "how": describe(main, pool),
+            return {"leave": main["leave"], "how": describe(main, pool), "live": live_spec(main, pool),
                     "backup": f"if you miss it: {backup['legs'].split(' → ')[0]}" if backup else ""}
     minutes = verdict.get("minutes") or 0
     lead = lead_minutes(minutes, FLOOR if verdict.get("sure", True) else FLOOR + 15)
     how = f"about {minutes} min by bus, plus slack" if minutes else "plenty of time, to be safe"
-    return {"leave": begin - timedelta(minutes=lead), "how": how, "backup": ""}
+    return {"leave": begin - timedelta(minutes=lead), "how": how, "backup": "", "live": None}
 
 
 # --- cards ------------------------------------------------------------------------------------------------
@@ -334,13 +357,18 @@ def nid(key: str) -> str:
 
 
 def cards_due(d: dict, now: datetime) -> list[tuple[str, dict]]:
-    """("ahead" | "now", trip) for each card whose time has come, each once."""
+    """("ahead" | "now" | "home", trip) for each card whose time has come, each once. The way home: not before
+    HOME_AFTER into the appointment (owner, 2026-12-14: "don't tell me until the earliest point where it's
+    realistic that I might be willing to leave"), and not once it's HOME_UNTIL in."""
     out = []
     for key, t in d.get("trips", {}).items():
-        if t.get("left") or not t.get("leave"):
+        if not t.get("leave"):
             continue
         leave, begin = datetime.fromisoformat(t["leave"]), datetime.fromisoformat(t["begin"])
-        if now >= begin - timedelta(minutes=5):
+        if begin + HOME_AFTER <= now < begin + HOME_UNTIL and not t.get("told_home"):
+            out.append(("home", {**t, "key": key}))
+            continue
+        if t.get("left") or now >= begin - timedelta(minutes=5):
             continue
         if now >= leave and not t.get("told_now"):
             out.append(("now", {**t, "key": key}))
@@ -349,16 +377,134 @@ def cards_due(d: dict, now: datetime) -> list[tuple[str, dict]]:
     return out
 
 
-def card(which: str, t: dict, now: datetime) -> tuple[str, str]:
+def home_route(t: dict, cfg: dict, now: datetime, routes=None) -> dict | None:
+    """The way home from trip `t`, leaving from about now: the best by arrival home, CHANGE_COST a change,
+    less the rail and HOME_ALT_BONUS for each other line that would do; the backup is the next best that leaves
+    later. None without a Google key or a route."""
+    key, home = cfg.get("google_key", ""), cfg.get("home", HOME)
+    if not (key and home and t.get("where")):
+        return None
+    try:
+        pool = (routes or google_routes)(t["where"], home, now + timedelta(minutes=5), key, depart=True)
+    except Exception as e:                       # noqa: BLE001
+        log.warning("travel: no Google route home from %r (%s)", t["label"], e)
+        return None
+    pool = list({r["legs"]: r for r in pool}.values())
+    if not pool:
+        return None
+
+    def cost(r):
+        rail = sum(1 for x in r.get("rides", []) if x.get("rail"))
+        return ((r["arrive"] - now).total_seconds() / 60 + CHANGE_COST * _changes(r) - RAIL_BONUS * rail
+                - HOME_ALT_BONUS * min(3, len(alternatives(r, pool))))
+    best = min(pool, key=cost)
+    later = sorted((r for r in pool if r["depart"] > best["depart"]), key=cost)
+    return {"how": describe(best, pool), "first": best["legs"].split(" → ")[0], "arrive": best["arrive"],
+            "backup": f"or later: {later[0]['legs'].split(' → ')[0]}" if later else "", "live": live_spec(best, pool)}
+
+
+# --- live arrivals (the Ministry of Transport's feed, through curlbus.app: no key) -------------------------
+
+def _get(url: str, opener=urllib.request.urlopen, wait=None):
+    """JSON from the feed; asked too often (429), once more after a few seconds."""
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "android-secretary"})
+    for attempt in (1, 2):
+        try:
+            with opener(req, timeout=15) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 2:
+                raise
+            (wait or __import__("time").sleep)(4)
+
+
+def arrivals(code: str, get=_get) -> list[tuple[str, datetime]]:
+    """(line, expected time) of the buses on their way to stop `code`."""
+    data = get(f"{LIVE}/{code}")
+    out = []
+    for v in (data.get("visits") or {}).get(str(code), []):
+        try:
+            out.append((str(v["line_name"]), datetime.fromisoformat(v["eta"]).astimezone().replace(tzinfo=None)))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return sorted(out, key=lambda x: x[1])
+
+
+def stop_code(spec: dict, get=_get) -> tuple[str, list | None]:
+    """The stop's code, from its position: the nearest stop within 150 m that one of the lines calls at
+    (remembered), and the arrivals there if they were fetched on the way. Few requests: the feed limits them."""
+    where = f"{spec['lat']:.4f},{spec['lon']:.4f}"
+    try:
+        stops = json.loads(STOPS.read_text())
+    except (OSError, ValueError):
+        stops = {}
+    if where in stops:
+        return stops[where], None
+    near = sorted((s for s in get(f"{LIVE}/nearby?lat={spec['lat']}&lon={spec['lon']}")
+                   if float(s.get("distance", 1e9)) <= 150), key=lambda s: float(s["distance"]))
+    code, found = "", None
+    for s in near[:2]:
+        try:
+            got = arrivals(s["code"], get)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                raise
+            continue                             # the feed fails for some stops (500): try the next
+        if any(line in spec["lines"] for line, _ in got):
+            code, found = str(s["code"]), got
+            break
+    if not code and near and float(near[0]["distance"]) <= 60:
+        code = str(near[0]["code"])
+    if code:
+        stops[where] = code
+        STOPS.write_text(json.dumps(stops))
+    return code, found
+
+
+def live_text(spec: dict | None, now: datetime, get=_get) -> str:
+    """"📡 Live: 516 in 7, 19 min · 509 in 4 min" for the lines in `spec` at its stop; "" if it can't be had."""
+    if not spec:
+        return ""
+    try:
+        code, got = stop_code(spec, get)
+        if not code:
+            return ""
+        due: dict[str, list[int]] = {}
+        for line, eta in (got if got is not None else arrivals(code, get)):
+            mins = round((eta - now).total_seconds() / 60)
+            if line in spec["lines"] and mins >= 0:
+                due.setdefault(line, []).append(mins)
+    except Exception as e:                       # noqa: BLE001 - live is a bonus: none, quietly
+        log.warning("travel: no live arrivals (%s)", e)
+        return ""
+    if not due:
+        return f"📡 Live: no {'/'.join(spec['lines'][:3])} on its way to the stop yet"
+    parts = [f"{line} in {', '.join(str(m) for m in sorted(set(ms))[:2])} min"     # one bus, two reports: once
+             for line, ms in sorted(due.items(), key=lambda x: min(x[1]))]
+    return "📡 Live: " + " · ".join(parts[:3])
+
+
+def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None, routes=None) -> tuple[str, str]:
+    """A card's title and text. "home" looks up the way home now; `live` gives the live line (live_text)."""
     leave, begin = datetime.fromisoformat(t["leave"]), datetime.fromisoformat(t["begin"])
-    if which == "now":
-        title = f"🚶 Time to leave: {t['label']} at {begin:%H:%M}"
+    spec = t.get("live")
+    if which == "home":
+        r = home_route(t, cfg or {}, now, routes)
+        spec = r and r["live"]
+        title = f"🏠 Home from {t['label']}" + (f": {r['first'].split(' from ')[0]}" if r else "")
+        lines = [r["how"], r["backup"], f"Home about {r['arrive']:%H:%M}"] if r else \
+            ["When you're ready: 🗺 Routes home"]
     else:
-        mins = max(1, round((leave - now).total_seconds() / 60))
-        title = f"🚌 Leave at {leave:%H:%M} (in {mins} min): {t['label']} at {begin:%H:%M}"
-    lines = [t.get("how") or ""] + ([t["backup"]] if t.get("backup") else [])
-    if not t.get("sure", True):
-        lines.append(f"Not sure exactly where: I took {t['where']}.")
+        if which == "now":
+            title = f"🚶 Time to leave: {t['label']} at {begin:%H:%M}"
+        else:
+            mins = max(1, round((leave - now).total_seconds() / 60))
+            title = f"🚌 Leave at {leave:%H:%M} (in {mins} min): {t['label']} at {begin:%H:%M}"
+        lines = [t.get("how") or ""] + ([t["backup"]] if t.get("backup") else [])
+        if not t.get("sure", True):
+            lines.append(f"Not sure exactly where: I took {t['where']}.")
+    if live:
+        lines.append(live(spec))
     return title, "\n".join(x for x in lines if x)
 
 
@@ -395,13 +541,14 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
                                     "where": v.get("where", ""), "sure": v.get("sure", True),
                                     "minutes": v.get("minutes", 0), "begin": ev["begin"].isoformat(),
                                     "leave": p["leave"].isoformat(timespec="minutes"), "how": p["how"],
-                                    "backup": p["backup"], "planned_at": now.isoformat(timespec="minutes")}
+                                    "backup": p["backup"], "live": p.get("live"),
+                                    "planned_at": now.isoformat(timespec="minutes")}
                 log.info("travel: %s at %s: leave %s (%s)", trips[ev["key"]]["label"], ev["begin"].strftime("%H:%M"),
                          p["leave"].strftime("%H:%M"), p["how"])
     posted = []
     for which, t in cards_due(d, now):
         post(which, t)
-        trips[t["key"]]["told_ahead" if which == "ahead" else "told_now"] = now.isoformat(timespec="minutes")
+        trips[t["key"]][f"told_{which}"] = now.isoformat(timespec="minutes")
         posted.append(t["key"])
     month_ago = (now - timedelta(days=30)).isoformat()
     for k in [k for k, t in trips.items() if t["begin"] < month_ago]:
@@ -426,7 +573,18 @@ def left(key: str, now: datetime | None = None) -> bool:
     return True
 
 
-def buttons(t: dict) -> list[tuple[str, str]]:
+def buttons(t: dict, which: str = "now", cfg: dict | None = None) -> list[tuple[str, str]]:
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
-    return [("🗺 Routes", android.cmd_open_url(maps_url(t["where"] or t["label"]))),   # from where the phone is
-            ("✓ Leaving", f"{run} travel-left {shlex.quote(t['key'])}")]
+    key = shlex.quote(t["key"])
+    again = ("🔄 Live", f"(nohup sh -c 'sleep 2; {run} travel-card {key} {which}' >/dev/null 2>&1 &)")
+    if which == "home":
+        return [("🗺 Routes home", android.cmd_open_url(maps_url((cfg or {}).get("home") or "home"))), again]
+    out = [("🗺 Routes", android.cmd_open_url(maps_url(t["where"] or t["label"])))]   # from where the phone is
+    if t.get("live"):
+        out.append(again)
+    return out + [("✓ Leaving", f"{run} travel-left {key}")]
+
+
+def trip(key: str) -> dict | None:
+    t = _load().get("trips", {}).get(key)
+    return {**t, "key": key} if t else None

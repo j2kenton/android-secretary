@@ -29,6 +29,7 @@ class TravelTests(unittest.TestCase):
     def setUp(self):
         d = Path(tempfile.mkdtemp())
         self.enterContext(mock.patch.object(travel, "STORE", d / "t.json"))
+        self.enterContext(mock.patch.object(travel, "STOPS", d / "stops.json"))
 
     def test_calendar_rows_with_their_location(self):
         out = ("Row: 0 event_id=61, title=D: DENTIST: CENTRE, begin=1797256800000, end=1797260400000, allDay=0, "
@@ -137,6 +138,61 @@ class TravelTests(unittest.TestCase):
         travel.watch(lambda w, t: posted.append(w), NOW + timedelta(minutes=10), {6}, {}, rows=[no],
                      ask=lambda p: '{"trip": false}')
         self.assertNotIn(no["key"], travel._load()["trips"])
+
+    def test_the_way_home_half_an_hour_in_once_even_after_leaving(self):
+        posted = []
+        post = lambda which, t: posted.append((which, t["key"]))           # noqa: E731
+        travel.watch(post, NOW, {6}, {}, rows=[DENTIST_EV], ask=ask_trip())
+        travel.left(DENTIST_EV["key"], datetime(2026, 12, 14, 10, 57))
+        travel.watch(post, datetime(2026, 12, 14, 12, 29), {6}, {}, rows=[], ask=ask_trip())
+        self.assertEqual(posted, [])                                        # not before half an hour in
+        travel.watch(post, datetime(2026, 12, 14, 12, 30), {6}, {}, rows=[], ask=ask_trip())
+        travel.watch(post, datetime(2026, 12, 14, 12, 31), {6}, {}, rows=[], ask=ask_trip())
+        self.assertEqual(posted, [("home", DENTIST_EV["key"])])
+
+    def test_the_home_card_weighs_routes_and_says_when_home(self):
+        d = lambda h, m: datetime(2026, 12, 14, h, m)                       # noqa: E731
+
+        def r(dep, arr, *rides):
+            return {"depart": d(*dep), "arrive": d(*arr), "leave": d(*dep),
+                    "legs": " → ".join(f"🚌 {ln} {dep[0]}:{dep[1]:02} from A" for ln, _ in rides),
+                    "rides": [{"line": ln, "to": to, "from": "A", "lat": 31.7, "lon": 35.2} for ln, to in rides],
+                    "changes": len(rides) - 1}
+        pool = [r((12, 40), (13, 5), ("9", "Home")), r((12, 35), (13, 0), ("18", "Herzog"), ("6", "Home")),
+                r((12, 50), (13, 15), ("9", "Home"))]
+        t = {"key": "k", "label": "Dentist, centre", "where": "Centre", "leave": "2026-12-14T11:00",
+             "begin": "2026-12-14T12:00"}
+        title, text = travel.card("home", t, d(12, 30), {"google_key": "k", "home": "Home"},
+                                  live=lambda spec: f"live {spec['lines']}", routes=lambda *a, **k: pool)
+        self.assertEqual(title, "🏠 Home from Dentist, centre: 🚌 9 12:40")
+        self.assertEqual(text.splitlines(), ["🚌 9 12:40 from A (direct)", "or later: 🚌 9 12:50 from A",
+                                             "Home about 13:05", "live ['9']"])
+        title, text = travel.card("home", t, d(12, 30), {}, live=lambda spec: "")
+        self.assertEqual((title, text), ("🏠 Home from Dentist, centre", "When you're ready: 🗺 Routes home"))
+
+    def test_live_arrivals_at_the_stop_found_by_position(self):
+        now = datetime(2026, 12, 14, 11, 0)
+        eta = lambda m: (now + timedelta(minutes=m)).astimezone().isoformat()   # noqa: E731
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            if "nearby" in url:
+                return [{"code": "111", "distance": 40}, {"code": "222", "distance": 90}]
+            code = url.rsplit("/", 1)[1]
+            visits = {"111": [{"line_name": "18", "eta": eta(3)}],
+                      "222": [{"line_name": "516", "eta": eta(7)}, {"line_name": "516", "eta": eta(19)},
+                              {"line_name": "509", "eta": eta(4)}, {"line_name": "516", "eta": eta(-2)}]}[code]
+            return {"visits": {code: visits}}
+        spec = {"lines": ["516", "509"], "lat": 31.77, "lon": 35.19, "stop": "Junction"}
+        self.assertEqual(travel.live_text(spec, now, get), "📡 Live: 509 in 4 min · 516 in 7, 19 min")
+        calls.clear()
+        travel.live_text(spec, now, get)
+        self.assertEqual([c for c in calls if "nearby" in c], [])            # the stop is remembered
+        self.assertEqual(travel.live_text({**spec, "lines": ["99"]}, now, get),
+                         "📡 Live: no 99 on its way to the stop yet")
+        self.assertEqual(travel.live_text(spec, now, lambda url: 1 / 0), "")    # the feed down: no line
+        self.assertEqual(travel.live_text(None, now, get), "")
 
     def test_routes_button_opens_maps_by_public_transport(self):
         url = travel.maps_url("City Centre, Haifa")

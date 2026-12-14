@@ -2657,17 +2657,27 @@ def session_watch(event=None, calendars: dict | None = None, sessions_cfg: dict 
 
 
 def travel_watch(event=None, calendars: dict | None = None, **_) -> None:
-    """Every minute: when to leave for an appointment by bus, allowing plenty of time (travel.py; owner,
-    2026-12-14). A 🚌 card before the leave time, a 🚶 one at it, each with 🗺 Routes and ✓ Leaving."""
+    """Every minute: when to leave for an appointment by bus, allowing plenty of time, and half an hour in, the
+    way home (travel.py; owner, 2026-12-14). Cards with 🗺 Routes, 🔄 Live and ✓ Leaving."""
     from . import travel
     cfg = travel.config()
     names = cfg.get("calendars") or ["Personal"]
     ids = {int((calendars or {})[n]) for n in names if n in (calendars or {})}
+    travel.watch(lambda which, t: travel_card(t, which, cfg), ids=ids, cfg=cfg)
 
-    def post(which, t):
-        title, text = travel.card(which, t, datetime.now())
-        _own_card(travel.nid(t["key"]), title, text, travel.buttons(t), priority="high")
-    travel.watch(post, ids=ids, cfg=cfg)
+
+def travel_card(t, which: str, cfg: dict | None = None) -> int:
+    """Post (or, from 🔄 Live, post again) a trip's card, with the live arrivals as they are now."""
+    from . import travel
+    cfg = travel.config() if cfg is None else cfg
+    if isinstance(t, str):
+        t = travel.trip(t)
+        if not t:
+            return 1
+    now = datetime.now()
+    title, text = travel.card(which, t, now, cfg, live=lambda spec: travel.live_text(spec, now))
+    _own_card(travel.nid(t["key"]), title, text, travel.buttons(t, which, cfg), priority="high")
+    return 0
 
 
 def reply_habits(event=None, **_) -> None:
