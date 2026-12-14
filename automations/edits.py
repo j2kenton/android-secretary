@@ -138,8 +138,15 @@ def look(chat: str, key: str, group: bool = False) -> str:
 
 
 def _dump() -> str:
-    return android.adb_output("uiautomator dump /data/local/tmp/sec-ui.xml >/dev/null 2>&1; "
-                              "cat /data/local/tmp/sec-ui.xml; rm -f /data/local/tmp/sec-ui.xml", timeout=30) or ""
+    """The screen as XML; "" if adb isn't reachable; "ERR: <why>" if Android wouldn't read it (often: the screen
+    wasn't still, "could not get idle state")."""
+    out = android.adb_output("rm -f /data/local/tmp/sec-ui.xml; uiautomator dump /data/local/tmp/sec-ui.xml 2>&1 "
+                             "| tail -1 | sed 's/^/STATUS: /'; cat /data/local/tmp/sec-ui.xml 2>/dev/null; "
+                             "rm -f /data/local/tmp/sec-ui.xml", timeout=30)
+    if out is None:
+        return ""
+    status, _, xml = out.partition("\n")
+    return xml if "<hierarchy" in xml else "ERR: " + status.removeprefix("STATUS: ").strip()[:120]
 
 
 def chat_on_screen(xml: str) -> dict | None:
@@ -228,6 +235,9 @@ def _first_match(chats: list[dict], dump, sleep, looks: int = LOOKS) -> tuple[di
         if not xml.strip():
             why = "adb not reachable"        # e.g. after a restart, before Wireless debugging is back
             break
+        if xml.startswith("ERR: "):
+            why = "the screen couldn't be read: " + xml[5:]
+            continue                         # try again a second later
         c = chat_on_screen(xml)
         if c:
             hit = next((p for p in chats if c["name"] and _plain(p["chat"]) == _plain(c["name"])), None)

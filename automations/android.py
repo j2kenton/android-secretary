@@ -169,7 +169,14 @@ if [ -z "$S" ]; then
   for c in $(cat {shlex.quote(ADB_SERIAL_FILE)} 2>/dev/null) 127.0.0.1:5555; do
     adb connect "$c" >/dev/null 2>&1
   done
-  S=$({first})
+  # Just connected, the phone shows as "authorizing" or "offline" for a moment (each call starts adb afresh, as
+  # proot ends it after each one): wait up to 3s for it to be ready rather than fail (2026-12-14).
+  for i in 1 2 3 4 5 6; do
+    S=$({first})
+    [ -n "$S" ] && break
+    adb devices | grep -qE "[[:space:]](authorizing|offline|connecting)$" || break
+    sleep 0.5
+  done
 fi
 [ -n "$S" ] || exit 3
 echo "$S" > {shlex.quote(ADB_SERIAL_FILE)}
