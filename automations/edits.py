@@ -225,6 +225,9 @@ def _first_match(chats: list[dict], dump, sleep, looks: int = LOOKS) -> tuple[di
     for i in range(looks):
         sleep(0.7 if i == 0 else 1)          # the chat opening
         xml = dump()
+        if not xml.strip():
+            why = "adb not reachable"        # e.g. after a restart, before Wireless debugging is back
+            break
         c = chat_on_screen(xml)
         if c:
             hit = next((p for p in chats if c["name"] and _plain(p["chat"]) == _plain(c["name"])), None)
