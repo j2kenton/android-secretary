@@ -49,6 +49,20 @@ class GmailReviewTests(unittest.TestCase):
         self.assertTrue(items["a1"]["delivered"] and items["a1"]["safe"])      # read along with the first
         self.assertFalse(items["d2"]["safe"])                                  # the first stays unread: so does the copy
 
+    def test_a_later_correction_in_a_thread_is_shown_and_the_earlier_notice_is_not(self):
+        def row(mid, title, received, **kw):
+            return {"id": mid, "thread": "t1", "route": "interviews", "tier": "card", "title": title,
+                    "sender": "interviewing.io", "received": received, "safe": False, **kw}
+        items = {r["id"]: r for r in (row("e1", "Coaching moved to 7:00 pm", 100),
+                                      row("e2", "Coaching moved to 6:00 pm", 100 + 420))}
+        mail_review._copies(items)
+        self.assertTrue(items["e1"].get("duplicate"))                          # superseded, never shown
+        self.assertFalse(items["e2"].get("duplicate"))
+        items = {r["id"]: r for r in (row("f1", "Coaching moved to 7:00 pm", 100, delivered=True),
+                                      row("f2", "Coaching moved to 6:00 pm", 100 + 420))}
+        mail_review._copies(items)
+        self.assertFalse(items["f2"].get("duplicate"))                         # already shown: the update still is
+
     def test_search_without_a_full_read_is_insufficient(self):
         self.assertEqual(list(mail_review._match_mail(answer(read=False), ROUTES, set())), [])
 

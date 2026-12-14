@@ -45,7 +45,8 @@ clearly routine or clearly complete handling, never for important individualized
 For job mail with several openings, review every role; don't use only the first job in the subject. Use
 card for a strong match, summary for a plausible match, and skip only when every role is a clear mismatch.
 For interview mail, quote the real booking number when present and include the definite new local time for
-a change. A reminder can be skipped only if it just repeats a calendar event; provide its exact title and
+a change. When a later message in the same thread corrects or replaces an earlier one (a new time), the
+earlier one is skip and only the latest is a card. A reminder can be skipped only if it just repeats a calendar event; provide its exact title and
 date and time in event, with no guess. Include a release or article link only when it is exactly in the
 message and identifies its single substantive story, never a homepage or unsubscribe link.
 For shul timetables, read a supported attachment when needed. If its text is partial, an image, or cannot
@@ -262,20 +263,28 @@ def _match_mail(answer, routes, seen, excluded=()):
 
 def _copies(items):
     """The same email twice (sent to two of the owner's addresses, or twice in one thread): only the
-    first is shown. A copy is the same thread, or the same sender and title received within 10 minutes.
-    It's read along with the first only when both are safe to mark read."""
+    first is shown. A copy is the same sender and title received within 10 minutes, or in the same thread
+    the same title or within 2 minutes. It's read along with the first only when both are safe to mark read.
+    A later, different message in a thread is an update: it's shown, and an earlier one not shown yet never is
+    (owner, 2026-12-14: "rescheduled to 7 pm", then a correction to 6 pm minutes later, and the 7 pm card was
+    the one kept)."""
     first = {}
     for row in sorted(items.values(), key=lambda r: (r.get("received", 0), not r.get("delivered"), r["id"])):
         if row.get("duplicate") or row["tier"] not in ("card", "summary", "skip"):
             continue
         title = " ".join(str(row.get("title", "")).casefold().split())
-        orig = first.get(("thread", row["thread"])) or next(
+        older = first.get(("thread", row["thread"]))
+        orig = older if older is not None and (
+            " ".join(str(older.get("title", "")).casefold().split()) == title
+            or abs(row.get("received", 0) - older.get("received", 0)) <= 120) else next(
             (o for (kind, *k), o in first.items() if kind == "title" and k == [row.get("sender"), title]
              and abs(row.get("received", 0) - o.get("received", 0)) <= 600), None)
         if orig is not None and orig["route"] == row["route"]:
             if not row.get("delivered"):
                 row.update(duplicate=True, delivered=True, safe=bool(row.get("safe") and orig.get("safe")))
             continue
+        if older is not None and older["route"] == row["route"] and not older.get("delivered"):
+            older.update(duplicate=True, delivered=True, safe=False, superseded_by=row["id"])
         first[("thread", row["thread"])] = row
         if row.get("sender") and title:
             first[("title", row["sender"], title)] = row

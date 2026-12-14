@@ -10,7 +10,7 @@ get that far. For each one that's a trip:
 - the leave time: with a Google Maps key ([travel] google_key, the Routes API), the bus Google would pick to
   arrive SLACK_EARLY minutes early, then the one before it (the plan), with the later one named as the backup;
   without one, the estimate padded (x PAD + EARLY), and never less than FLOOR minutes ("if it seems to be
-  somewhere in Jerusalem, just remind me an hour in advance");
+  somewhere in [the city], just remind me an hour in advance");
 - a 🚌 card AHEAD minutes before it, and a 🚶 "leave now" card at it, each with 🗺 Routes (Google Maps, by public
   transport) and ✓ Leaving (kept, with the time: what the next estimates learn from).
 
