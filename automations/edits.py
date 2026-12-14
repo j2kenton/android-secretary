@@ -186,6 +186,8 @@ def remember(p: dict, xml: str, now: datetime | None = None) -> int:
     from . import memory
     c = chat_on_screen(xml)
     if not c or not p.get("key") or not c["name"] or _plain(c["name"]) != _plain(p["chat"]):
+        log.info("chat memory: screen read skipped (%s)", "no WhatsApp chat on screen" if not c
+                 else "a different chat on screen" if c["name"] else "no chat name on screen")
         return 0
     now = now or datetime.now()
     since = (now - timedelta(days=memory.HISTORY_DAYS)).strftime(memory.FMT)
@@ -208,8 +210,8 @@ def remember(p: dict, xml: str, now: datetime | None = None) -> int:
         if memory.add(p["key"], p["chat"], who, text, at.strftime(memory.FMT)):
             known.add((r["mine"], text))
             added += 1
-    if added:
-        log.info("chat memory: %d messages read from the screen", added)
+    log.info("chat memory: screen read: %d messages on screen (%d mine), %d new", len(c["rows"]),
+             sum(r["mine"] for r in c["rows"]), added)
     return added
 
 
@@ -253,7 +255,10 @@ def opened(titles: list[str], dump=_dump, sleep=time.sleep) -> int:
             c = chat_on_screen(xml)
             if c:
                 hit = next((p for p in chats if _plain(p["chat"]) == _plain(c["name"])), None)
+                if not hit:
+                    log.info("chat memory: a notification went, but a different chat is on screen")
                 return remember(hit, xml) if hit else 0
+        log.info("chat memory: a notification went, but no WhatsApp chat came on screen")
         return 0
     finally:
         _OPENED.release()
