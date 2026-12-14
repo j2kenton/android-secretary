@@ -46,6 +46,13 @@ EARLY = 10                          # ...plus this: arrive about 10 minutes earl
 SLACK_EARLY = 20                    # with Google: the plan arrives this early; the backup at least BACKUP_EARLY
 BACKUP_EARLY = 5
 WALK_PAD = 5                        # with Google: extra minutes before the first walk
+# Weighing routes (owner, 2026-12-14): "significantly better to take fewer buses wherever possible... even worth
+# walking a bit more"; several lines going the same way "also has some weight... I'm not relying on one specific
+# bus"; the light rail "more reliable in terms of time". In minutes, against how early one has to leave:
+CHANGE_COST = 15                    # each change
+RAIL_BONUS = 5                      # each light rail / train ride
+ALT_BONUS = 3                       # each other line to the same stop as the first ride (up to 3)
+RAIL = {"LIGHT_RAIL", "TRAM", "RAIL", "HEAVY_RAIL", "SUBWAY", "METRO_RAIL"}
 HOME = ""                           # private.toml [travel] home
 ONLINE = re.compile(r"^\s*(https?://|www\.)|meet\.google|zoom\.us|teams\.microsoft", re.I)
 
@@ -195,7 +202,7 @@ def _t(s: str) -> datetime:
 def summarise(route: dict) -> dict | None:
     """A Routes API route -> {leave (first departure less the walk before it), depart, arrive, legs: text}."""
     steps = [s for leg in route.get("legs", []) for s in leg.get("steps", [])]
-    walk, parts, first, arrive = 0, [], None, None
+    walk, parts, rides, first, arrive = 0, [], [], None, None
     for s in steps:
         td = s.get("transitDetails")
         if not td:
@@ -210,13 +217,15 @@ def summarise(route: dict) -> dict | None:
         what = {"BUS": "🚌", "LIGHT_RAIL": "🚊", "TRAM": "🚊", "RAIL": "🚆", "HEAVY_RAIL": "🚆"}.get(kind, "🚌")
         stop = sd.get("departureStop", {}).get("name", "")
         parts.append(f"{what} {name} {dep:%H:%M} from {stop}".strip())
+        rides.append({"line": name, "rail": kind in RAIL, "from": stop,
+                      "to": sd.get("arrivalStop", {}).get("name", "")})
         first = first or dep
         arrive = arr
     if first is None:
         return None
     leave = (first - timedelta(seconds=walk) - timedelta(minutes=WALK_PAD)).replace(second=0, microsecond=0)
     return {"leave": leave, "depart": first, "arrive": arrive, "legs": " → ".join(parts),
-            "walk": round(walk / 60)}
+            "walk": round(walk / 60), "rides": rides, "changes": len(rides) - 1}
 
 
 def google_routes(origin: str, dest: str, arrive_by: datetime, key: str, opener=urllib.request.urlopen) -> list[dict]:
@@ -233,22 +242,59 @@ def google_routes(origin: str, dest: str, arrive_by: datetime, key: str, opener=
     return [s for s in (summarise(rt) for rt in data.get("routes", [])) if s]
 
 
+def _changes(r: dict) -> int:
+    return r.get("changes", r["legs"].count("→"))
+
+
+def alternatives(r: dict, pool) -> list[str]:
+    """Other lines in `pool` whose first ride goes from near the same start to the same stop as `r`'s: any of
+    them will do (owner: "whichever comes")."""
+    first = (r.get("rides") or [{}])[0]
+    if not first.get("to"):
+        return []
+    return sorted({o["rides"][0]["line"] for o in pool if o.get("rides") and o["rides"][0]["to"] == first["to"]
+                   and o["rides"][0]["line"] != first["line"]})
+
+
+def score(r: dict, begin: datetime, pool) -> float:
+    """Lower is better: minutes from leaving to the start, plus CHANGE_COST a change, less RAIL_BONUS a rail
+    ride and ALT_BONUS for each other line that would do for the first ride."""
+    rail = sum(1 for x in r.get("rides", []) if x.get("rail"))
+    return ((begin - r["leave"]).total_seconds() / 60 + CHANGE_COST * _changes(r) - RAIL_BONUS * rail
+            - ALT_BONUS * min(3, len(alternatives(r, pool))))
+
+
 def pick(pool: list[dict], begin: datetime) -> tuple[dict | None, dict | None]:
-    """(plan, backup) from all the routes found: the plan is the bus before the last one that still arrives
-    SLACK_EARLY early, and that last one is the backup (owner: "allowing plenty of time"). With only one such,
-    the backup is any later one arriving at least BACKUP_EARLY early. Equal departures: fewer changes first."""
-    uniq = {r["legs"]: r for r in pool}.values()
-    order = lambda r: (r["depart"], -r["legs"].count("→"))                     # noqa: E731
-    viable = sorted((r for r in uniq if r["arrive"] <= begin - timedelta(minutes=SLACK_EARLY)), key=order)
+    """(plan, backup) from all the routes found. Of those arriving SLACK_EARLY early, the best by score(); if
+    it's the last of its kind (the same lines), the one before it is the plan and it's the backup ("allowing
+    plenty of time"); otherwise the backup is the next later one arriving at least BACKUP_EARLY early, the same
+    lines first."""
+    uniq = list({r["legs"]: r for r in pool}.values())
+    viable = [r for r in uniq if r["arrive"] <= begin - timedelta(minutes=SLACK_EARLY)]
     if not viable:
         return None, None
-    last = viable[-1]
-    earlier = [r for r in viable if r["depart"] < last["depart"]]
-    if earlier:
-        return earlier[-1], last
-    later = sorted((r for r in uniq if r["depart"] > last["depart"]
-                    and r["arrive"] <= begin - timedelta(minutes=BACKUP_EARLY)), key=order)
-    return last, (later[0] if later else None)
+    best = min(viable, key=lambda r: (score(r, begin, uniq), r["depart"]))
+    kind = lambda r: tuple(x["line"] for x in r.get("rides", [])) or r["legs"]     # noqa: E731
+    same = sorted((r for r in viable if kind(r) == kind(best)), key=lambda r: r["depart"])
+    before = [r for r in same if r["depart"] < best["depart"]]
+    if not before and same[-1] is best:
+        before = sorted((r for r in uniq if kind(r) == kind(best) and r["depart"] < best["depart"]),
+                        key=lambda r: r["depart"])
+    if before and best is same[-1]:
+        return before[-1], best
+    later = sorted((r for r in uniq if r["depart"] > best["depart"]
+                    and r["arrive"] <= begin - timedelta(minutes=BACKUP_EARLY)),
+                   key=lambda r: (kind(r) != kind(best), r["depart"]))
+    return best, (later[0] if later else None)
+
+
+def describe(r: dict, pool) -> str:
+    n = _changes(r)
+    text = r["legs"] + (" (direct)" if n == 0 else f" ({n} change{'s' * (n > 1)})")
+    alts = alternatives(r, pool)
+    if alts:
+        text += f"\nor any of {', '.join(alts)} to {r['rides'][0]['to']}"
+    return text
 
 
 def plan(ev: dict, verdict: dict, cfg: dict, routes=None) -> dict:
@@ -266,7 +312,7 @@ def plan(ev: dict, verdict: dict, cfg: dict, routes=None) -> dict:
             pool = []
         main, backup = pick(pool, begin)
         if main:
-            return {"leave": main["leave"], "how": main["legs"],
+            return {"leave": main["leave"], "how": describe(main, pool),
                     "backup": f"if you miss it: {backup['legs'].split(' → ')[0]}" if backup else ""}
     minutes = verdict.get("minutes") or 0
     lead = lead_minutes(minutes, FLOOR if verdict.get("sure", True) else FLOOR + 15)

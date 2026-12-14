@@ -81,18 +81,30 @@ class TravelTests(unittest.TestCase):
         self.assertEqual(p["leave"], d(10, 59))
         self.assertEqual(p["backup"], "if you miss it: 🚌 34 11:25 from Main Street")
 
-    def test_the_plan_is_the_bus_before_the_last_that_arrives_20_minutes_early(self):
+    def test_routes_are_weighed_fewer_changes_rail_and_lines_that_all_do(self):
         d = lambda h, m: datetime(2026, 12, 14, h, m)                       # noqa: E731
-        r = lambda dep, arr, legs: {"depart": d(*dep), "arrive": d(*arr), "legs": legs,   # noqa: E731
-                                    "leave": d(*dep) - timedelta(minutes=16)}
-        pool = [r((11, 9), (11, 16), "🚌 516 11:09"), r((11, 2), (11, 29), "🚌 39 11:02 → 🚌 71 11:17"),
-                r((11, 21), (11, 28), "🚌 516 11:21"), r((11, 33), (11, 40), "🚌 516 11:33"),
-                r((11, 17), (11, 45), "🚌 92 11:17 → 🚌 72 11:30"), r((11, 33), (11, 40), "🚌 516 11:33")]
-        main, backup = travel.pick(pool, d(12, 0))
-        self.assertEqual((main["legs"], backup["legs"]), ("🚌 516 11:21", "🚌 516 11:33"))
-        main, backup = travel.pick([r((11, 21), (11, 28), "a"), r((11, 40), (11, 52), "b")], d(12, 0))
-        self.assertEqual((main["legs"], backup["legs"]), ("a", "b"))              # only one 20 early: a later backup
-        self.assertEqual(travel.pick([r((11, 40), (11, 52), "b")], d(12, 0)), (None, None))
+
+        def r(dep, arr, *rides, walk=16):
+            rides_ = [{"line": ln, "to": to, "rail": ln == "L1"} for ln, to in rides]
+            return {"depart": d(*dep), "arrive": d(*arr), "leave": d(*dep) - timedelta(minutes=walk),
+                    "legs": " → ".join(f"{ln} {dep[0]}:{dep[1]:02}" for ln, _ in rides), "rides": rides_,
+                    "changes": len(rides_) - 1}
+        begin = d(12, 0)
+        direct = [r((11, 9), (11, 16), ("516", "North Jn")), r((11, 21), (11, 28), ("516", "North Jn")),
+                  r((11, 33), (11, 40), ("516", "North Jn"))]
+        change = r((11, 30), (11, 39), ("6", "Herzog"), ("72", "North Jn"))     # leaves later, but a change
+        main, backup = travel.pick(direct + [change], begin)
+        self.assertEqual((main["depart"], backup["depart"]), (d(11, 21), d(11, 33)))   # the bus before the last
+        self.assertIn("(direct)", travel.describe(main, direct))
+        # a change that saves 20 minutes is worth it; a later 516 than the last safe one is no backup
+        quick = r((11, 45), (11, 58), ("6", "Herzog"), ("72", "North Jn"), walk=10)
+        self.assertLess(travel.score(quick, begin, [quick]), travel.score(direct[2], begin, [direct[2]]))
+        # three lines to the same stop all do: a bonus, and said on the card
+        pool = [r((11, 0), (11, 30), ("6", "Herzog"), ("9", "Centre")), r((11, 2), (11, 30), ("509", "Herzog")),
+                r((11, 4), (11, 30), ("92", "Herzog"))]
+        self.assertEqual(travel.alternatives(pool[0], pool), ["509", "92"])
+        self.assertIn("or any of 509, 92 to Herzog", travel.describe(pool[0], pool))
+        self.assertEqual(travel.pick([r((11, 40), (11, 52), ("516", "x"))], begin), (None, None))
 
     def test_a_card_ahead_then_one_at_the_leave_time_then_none_after_leaving(self):
         posted = []
