@@ -51,14 +51,14 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(usage.check(notify), [])                      # told already
         title, text, buttons = cards[0]
         self.assertEqual(title, "🔋 AI allowance running low")
-        self.assertEqual(text.splitlines(), ["❌ Codex wk: 82%, resets tomorrow",
-                                             "% used:", "✅ Claude: 5h 11% · wk 30%", "✅ Codex: 5h 10%",
+        self.assertEqual(text.splitlines(), ["❌ Codex: 82% (wk), resets tomorrow",
+                                             "% used:", "✅ Claude: 11% (5h) · 30% (wk)", "✅ Codex: 10% (5h)",
                                              "Secretary: Antigravity (AGY Gemini)"])
         self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
         usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
         self.assertEqual(len(usage.check(notify)), 1)                  # used up: a new card
         self.assertEqual(cards[-1][0], "🔋 AI allowance used up:")
-        self.assertTrue(cards[-1][1].startswith("⛔ Codex wk: resets tomorrow"))
+        self.assertTrue(cards[-1][1].startswith("⛔ Codex (wk): resets tomorrow"))
 
     def test_resets_say_tomorrow_or_in_days(self):
         from datetime import datetime
@@ -74,7 +74,7 @@ class UsageTests(unittest.TestCase):
                          ["✅", "✅", "🟡", "🟡", "❌", "❌", "⛔"])
         usage._put("Claude Code", [{"window": "5 hours", "used": 0.11, "resets": 1},
                                    {"window": "week", "used": 0.58, "resets": 1}])
-        self.assertIn("🟡 Claude: 5h 11% · wk 58%", usage.card_body(usage._load())[1])
+        self.assertIn("🟡 Claude: 11% (5h) · 58% (wk)", usage.card_body(usage._load())[1])
 
     def test_refresh_posts_anyway_and_a_snooze_holds_it_back_then_brings_it_back(self):
         usage._put("Codex", [{"window": "week", "used": 0.9, "resets": 5}])

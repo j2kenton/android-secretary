@@ -299,14 +299,16 @@ def card_body(d: dict) -> tuple[list[str], str]:
             used, win = r.get("used", 0), WIN.get(r["window"], r["window"])
             level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
             if not level:
-                rest.setdefault(name, []).append(f"{win} {round(used * 100)}%")
+                rest.setdefault(name, []).append(f"{round(used * 100)}% ({win})")
                 worst[name] = max(worst.get(name, 0), used)
                 continue
             keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
             resets = f"resets {_soon(r.get('resets'))}" if r.get("resets") else ""
             # used up: the title says so ("used up:"), so just when it resets
-            what = resets if level == "out" else ", ".join(filter(None, [f"{round(used * 100)}%", resets]))
-            top.append(f"{mark(used)} {name} {win}" + (f": {what}" if what else ""))
+            if level == "out":                     # "⛔ AGY 3rd-pty (wk): resets in 2 days"
+                top.append(f"{mark(used)} {name} ({win})" + (f": {resets}" if resets else ""))
+            else:                                  # "❌ Codex: 82% (wk), resets tomorrow"
+                top.append(f"{mark(used)} {name}: " + ", ".join(filter(None, [f"{round(used * 100)}% ({win})", resets])))
     top.sort(key=lambda t: not t.startswith("⛔"))
     lines_ = top + (["% used:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
                                                                      for n, v in rest.items()]
