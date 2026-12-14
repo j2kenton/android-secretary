@@ -172,6 +172,18 @@ calendars = "@calendars"
 copy_cfg = "@calendar_copy"
 brief = true
 
+# ⏳ Waiting on others: each working morning, emails you sent that nobody has
+# answered (Gmail, read only; a later email from them, or the thing done, settles
+# it). When a nudge is due: a ✨ card; ▶ Start drafts the nudge, never sent.
+# See automations/waiting.py.
+[[rule]]
+name = "waiting-on-others"
+source = "clock"
+at = ["10:00"]
+
+[[rule.actions]]
+type = "waiting_check"
+
 # 📞 Calls: each night the day's recorded calls are transcribed on the phone
 # (whisper.cpp, as live-call-assistant sets it up; the audio never leaves the
 # phone), secrets are blanked, and the assistant reads them for what was

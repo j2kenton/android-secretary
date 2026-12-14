@@ -44,6 +44,7 @@ from . import mail_review
 from . import proposals
 from . import calls
 from . import freetime
+from . import waiting
 from . import script
 import subprocess
 from . import reminders
@@ -794,6 +795,31 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
     if event.get("test"):
         return run()
     threading.Thread(target=run, name="proposals", daemon=True).start()
+
+
+def waiting_check(event, **_):
+    """⏳ Waiting on others (waiting.py): emails the owner sent that nobody answered, a ✨ follow-up card each
+    when a nudge is due (▶ Start drafts it, never sent); a card goes by itself once they answer. Working days."""
+    if urg.quiet_now() or datetime.now().weekday() in (4, 5):
+        return
+
+    def run():
+        try:
+            new, over = waiting.check()
+        except claude.ClaudeError as e:
+            log.warning("waiting: no answer (%s); again next time", e)
+            return FAILED
+        for pid in over:                         # they answered: its card goes
+            p = proposals.get(pid)
+            if p and p.get("state") == "open":
+                proposals.update(pid, state="answered")
+                android.remove(proposals.nid(pid))
+        log.info("waiting: %d new nudge(s), %d answered", len(new), len(over))
+        settle(new)
+
+    if event.get("test"):
+        return run()
+    threading.Thread(target=run, name="waiting", daemon=True).start()
 
 
 def calls_overnight(event, calendars: dict | None = None, copy_cfg: dict | None = None, coaching_repo: str = "", **_):
@@ -2837,6 +2863,7 @@ ACTIONS = {
     "calendar_copy": calendar_copy,
     "proposals_notice": proposals_notice,
     "calls_overnight": calls_overnight,
+    "waiting_check": waiting_check,
     "after_quiet": after_quiet,
     "after_shabbat": after_quiet,          # its old name
     "secretary_triage": secretary_triage,

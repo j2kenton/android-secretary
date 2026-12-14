@@ -561,13 +561,16 @@ DRAFTS_URL = "https://mail.google.com/mail/u/0/#drafts"
 START = """You're the owner's secretary. {about}
 It's {now} ({tz}). The owner tapped "Start" on a task you raised:
 Task: {title}
-Why: {why}
+Why: {why}{where}
 
 Prepare it as far as you can WITHOUT sending anything, and leave the result as ONE Gmail draft for the owner
 to check.
 Step 1: call ToolSearch with query "select:{tools}" to load the tools.
 Read only what this task needs: the email it came from (search_threads, get_thread), the owner's session and
 meeting notes in Wispr Flow (search_meetings, then get_meeting), the calendar (list_events).
+- If the task is a nudge (the owner is waiting on someone's answer): create_draft as a reply in that email
+  thread (replyToMessageId = the id of its latest message; "to" = only the person the owner is waiting on,
+  never the owner), a short, friendly follow-up written as the owner would, in the thread's language.
 - If the task is answering an email: create_draft as a reply to it (replyToMessageId = the id of its latest
   message; "to" = only that message's sender), written as the owner would, in the email's language, with
   [brackets] for anything only the owner knows or must attach.
@@ -589,7 +592,9 @@ def start(pid: str, ask=None) -> dict:
     if not p:
         return {}
     prompt = START.format(about=owner.about(), now=datetime.now().strftime("%A %Y-%m-%d %H:%M"), tz=zone() or "local",
-                          title=p["title"], why=p["why"], style=owner.style(), tools=",".join(t for t in START_TOOLS if t != "ToolSearch"))
+                          title=p["title"], why=p["why"],
+                          where=f"\nEmail thread: {p['source']['thread']}" if isinstance(p.get("source"), dict)
+                          and p["source"].get("thread") else "", style=owner.style(), tools=",".join(t for t in START_TOOLS if t != "ToolSearch"))
     ans = (ask or claude.ask)(prompt, START_TOOLS, model="opus", timeout=600, attempts=1, config=claude_only())
     d = _result(ans.text)
     if DRAFTED in ans.tools_called:
