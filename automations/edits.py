@@ -9,7 +9,8 @@ most a minute: the box's latest text, until they tap Send (the box empties), lea
 var/secretary/edits.jsonl (secrets blanked; private, never in git). If the events can't be followed, it falls
 back to looking at the screen every few seconds.
 
-When the watch ends and they're still in that chat, and once after "💬 Open chat" from a card, what's on screen
+When the watch ends and they're still in that chat, once after "💬 Open chat" from a card, and once after they
+tap a WhatsApp notification (it leaves the shade and that chat is on screen: opened()), what's on screen
 of that chat goes into the chat memory (memory.py): the owner's own side, which notifications never show, and
 anything they missed. Only a chat the owner opened from a card, checked by its header; one look, no scrolling.
 No other screen is ever read.
@@ -26,6 +27,7 @@ import json
 import logging
 import re
 import shlex
+import threading
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
@@ -223,6 +225,49 @@ def read_chat(token: str, dump=_dump, sleep=time.sleep) -> int:
         if chat_on_screen(xml):
             return remember(p, xml)
     return 0
+
+
+_OPENED = threading.Lock()
+
+
+def opened(titles: list[str], dump=_dump, sleep=time.sleep) -> int:
+    """WhatsApp notifications just went from the shade (owner, 2026-12-14: tapping one should let the secretary
+    read that chat too). If a moment later one of those chats is on screen, it's read once for the chat memory,
+    like "💬 Open chat"; anything else on screen (read on another device, another chat) is left alone."""
+    from .actions import _chat_nid, _person
+    from . import groups as grp
+    chats = []
+    for t in titles:
+        r = {"package": "com.whatsapp", "title": t}
+        group = grp.parse(t, "", lambda x: False)[0]
+        name, key = group or _person(r), _chat_nid(r)
+        if name and key:
+            chats.append({"chat": name, "key": key, "group": bool(group)})
+    if not chats or not _OPENED.acquire(blocking=False):
+        return 0
+    try:
+        for _ in range(3):
+            sleep(2)
+            xml = dump()
+            c = chat_on_screen(xml)
+            if c:
+                hit = next((p for p in chats if _plain(p["chat"]) == _plain(c["name"])), None)
+                return remember(hit, xml) if hit else 0
+        return 0
+    finally:
+        _OPENED.release()
+
+
+def opened_soon(titles: list[str]) -> None:
+    """opened() in the background, so the daemon's loop isn't held up by the screen read."""
+    threading.Thread(target=lambda: _safe(opened, titles), daemon=True).start()
+
+
+def _safe(fn, *a):
+    try:
+        fn(*a)
+    except Exception as e:                       # never let a screen read take the daemon down
+        log.warning("chat memory: screen read failed: %s", e)
 
 
 def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time, events=_events) -> dict | None:

@@ -196,6 +196,14 @@ class ChatMemoryTests(unittest.TestCase):
         self.assertTrue(any("someone: any news?" in l for l in lines))
         self.assertTrue(any("me: I can" in l for l in lines))
 
+    def test_a_tapped_notification_reads_that_chat_only(self):
+        from datetime import datetime
+        xml = chat([row("Pray for me", False)], name="James")
+        with mock.patch.object(self.memory, "add", return_value=True) as add:
+            self.assertEqual(edits.opened(["James", "Shul: Avi"], dump=lambda: xml, sleep=lambda s: None), 1)
+            self.assertEqual(add.call_args.args[0][:7], "person-")
+            self.assertEqual(edits.opened(["Dana"], dump=lambda: xml, sleep=lambda s: None), 0)   # another chat
+
     def test_read_chat_waits_for_the_chat_to_open(self):
         token = edits.look("James", "person-abc").split("chat-read ")[1].split()[0]
         shots = iter(["<hierarchy/>", chat([row("ok", True)])])

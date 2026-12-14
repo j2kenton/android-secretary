@@ -57,6 +57,7 @@ class NotificationSource(Source):
 
     def poll(self) -> list[dict]:
         current = android.notifications()
+        self._opened(current)
         seen = set(self.state.get("seen", []))
         keys = {f"{n.get('key')}|{n.get('when')}": n for n in current if not n.get("ongoing")}
         first = "seen" not in self.state
@@ -76,6 +77,23 @@ class NotificationSource(Source):
             "body": n.get("content", ""),
             "when": n.get("when", ""),
         } for k, n in fresh.items()]
+
+
+    def _opened(self, current: list[dict]) -> None:
+        """WhatsApp chats whose notification just left the shade (most often: the owner tapped it): the chat
+        memory reads that chat if it's what's on screen (edits.opened)."""
+        wa = {n.get("key", ""): n.get("title", "") for n in current
+              if n.get("packageName") == "com.whatsapp" and not n.get("ongoing")}
+        if not current:                             # a failed read: keep what was there
+            return
+        before = self.state.get("whatsapp")
+        self.state["whatsapp"] = wa
+        if before is None:                          # the first read: nothing to compare
+            return
+        gone = [t for k, t in before.items() if k not in wa and t]
+        if gone:
+            from . import edits
+            edits.opened_soon(gone)
 
 
 class ClockSource(Source):

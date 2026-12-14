@@ -300,6 +300,19 @@ class MediaPlayerTests(unittest.TestCase):
             events = src.poll()
         self.assertEqual([e["key"] for e in events], [msg["key"]])
 
+    def test_a_whatsapp_notification_leaving_the_shade_reads_that_chat(self):
+        msg = {"key": "0|com.whatsapp|1|null|10563", "packageName": "com.whatsapp", "title": "Dana",
+               "content": "hi", "when": "2026-11-15 09:48:30"}
+        other = {"key": "0|com.other|2|null|1", "packageName": "com.other", "title": "x", "when": "1"}
+        from automations import edits, sources
+        src = sources.NotificationSource({"notification": {"seen": []}})
+        with mock.patch.object(sources.android, "media_keys", return_value=set()), \
+             mock.patch.object(edits, "opened_soon") as opened:
+            for shade in ([msg, other], [msg, other], [], [other]):     # [] is a failed read: no change
+                with mock.patch.object(sources.android, "notifications", return_value=shade):
+                    src.poll()
+        opened.assert_called_once_with(["Dana"])
+
     def test_media_keys_parses_dumpsys(self):
         line = ("    NotificationRecord(0x0e9b27f7: pkg=com.example.learning user=UserHandle{0} id=100000002 "
                 "tag=null importance=2 key=0|com.example.learning|100000002|null|10753: Notification("
