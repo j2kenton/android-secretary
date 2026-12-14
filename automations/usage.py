@@ -28,6 +28,12 @@ log = logging.getLogger("automations")
 
 STORE = VAR / "ai-usage.json"
 WARN = 0.8              # used: a heads-up
+HALF = 0.5              # used: past this the line turns 🟡 (exactly half used is still ✅: half full)
+
+
+def mark(used: float) -> str:
+    """Colour by how much is used (owner, 2026-12-14): ✅ up to half, 🟡 past half, ❌ from WARN, ⛔ used up."""
+    return "⛔" if used >= 0.995 else "❌" if used >= WARN else "🟡" if used > HALF else "✅"
 PROBE_HOURS = 3
 MARKER = "android-secretary usage check"
 from .android import PROOT_DISTRO
@@ -227,12 +233,11 @@ def lines(d: dict, only_alerts: bool = False) -> list[tuple[str, str]]:
             level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
             if only_alerts and not level:
                 continue
-            mark = {"out": "⛔", "warn": "⚠️"}.get(level, "✓")
             what = "used up" if level == "out" else f"{round(used * 100)}% used"
             resets = f", resets {_when(r.get('resets'))}" if r.get("resets") else ""
             key = f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}" if level else ""
-            out.append((key, f"{mark} {tool}, {r['window']}: {what}{resets}"))
-    out.sort(key=lambda x: (not x[1].startswith("⛔"), not x[1].startswith("⚠️")))
+            out.append((key, f"{mark(used)} {tool}, {r['window']}: {what}{resets}"))
+    out.sort(key=lambda x: (not x[1].startswith("⛔"), not x[1].startswith("❌")))
     return out
 
 
@@ -267,8 +272,9 @@ SNOOZE_HOURS = 3
 
 def card_body(d: dict) -> tuple[list[str], str]:
     """The card, condensed to a line each (owner, 2026-12-14: it was cut off): (alert keys, text). The low or
-    used-up windows first, with when they reset; then "% used:" and one line per tool for the rest."""
-    keys, top, rest = [], [], {}
+    used-up windows first, with when they reset; then "% used:" and one line per tool for the rest, coloured by
+    its fuller window (mark)."""
+    keys, top, rest, worst = [], [], {}, {}
     if until := _codex_refusing():
         keys.append(f"Codex|limit|{int(until)}|out")
         top.append(f"⛔ Codex: refusing, till {_when(until)}")
@@ -279,13 +285,15 @@ def card_body(d: dict) -> tuple[list[str], str]:
             level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
             if not level:
                 rest.setdefault(name, []).append(f"{win} {round(used * 100)}%")
+                worst[name] = max(worst.get(name, 0), used)
                 continue
             keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
             what = "used up" if level == "out" else f"{round(used * 100)}%"
             resets = f", resets {_when(r.get('resets'))}" if r.get("resets") else ""
-            top.append(f"{'⛔' if level == 'out' else '⚠️'} {name} {win}: {what}{resets}")
+            top.append(f"{mark(used)} {name} {win}: {what}{resets}")
     top.sort(key=lambda t: not t.startswith("⛔"))
-    lines_ = top + (["% used:"] if top and rest else []) + [f"✓ {n}: {' · '.join(v)}" for n, v in rest.items()]
+    lines_ = top + (["% used:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
+                                                                     for n, v in rest.items()]
     return keys, "\n".join(lines_)
 
 

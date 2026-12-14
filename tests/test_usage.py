@@ -51,14 +51,21 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(usage.check(notify), [])                      # told already
         title, text, buttons = cards[0]
         self.assertEqual(title, "🔋 AI allowance running low")
-        self.assertEqual(text.splitlines(), ["⚠️ Codex wk: 82%, resets " + usage._when(time.time() + 86400),
-                                             "% used:", "✓ Claude: 5h 11% · wk 30%", "✓ Codex: 5h 10%",
+        self.assertEqual(text.splitlines(), ["❌ Codex wk: 82%, resets " + usage._when(time.time() + 86400),
+                                             "% used:", "✅ Claude: 5h 11% · wk 30%", "✅ Codex: 5h 10%",
                                              "Secretary: Antigravity (AGY Gemini)"])
         self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
         usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
         self.assertEqual(len(usage.check(notify)), 1)                  # used up: a new card
         self.assertEqual(cards[-1][0], "🔋 AI allowance used up")
         self.assertTrue(cards[-1][1].startswith("⛔ Codex wk: used up, resets"))
+
+    def test_colours_by_how_much_is_used(self):
+        self.assertEqual([usage.mark(u) for u in (0, 0.5, 0.51, 0.79, 0.8, 0.99, 1.0)],
+                         ["✅", "✅", "🟡", "🟡", "❌", "❌", "⛔"])
+        usage._put("Claude Code", [{"window": "5 hours", "used": 0.11, "resets": 1},
+                                   {"window": "week", "used": 0.58, "resets": 1}])
+        self.assertIn("🟡 Claude: 5h 11% · wk 58%", usage.card_body(usage._load())[1])
 
     def test_refresh_posts_anyway_and_a_snooze_holds_it_back_then_brings_it_back(self):
         usage._put("Codex", [{"window": "week", "used": 0.9, "resets": 5}])
