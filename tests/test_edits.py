@@ -55,9 +55,27 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(len(edits.pairs()), 1)
 
     def test_nothing_sent_nothing_kept(self):
-        before = chat([row("old one", True)], box="will do!")
+        before = chat([row("old one", True)], box="will do! hope it all goes well")
         self.assertIsNone(self.run_watch([before] + ["<hierarchy/>"] * 20))
         self.assertEqual(edits.pairs(), [])
+
+    def test_after_a_minute_unsent_what_they_typed_is_the_direction(self):
+        before = chat([row("old one", True)], box="will do! hope it all goes well")
+        typing = chat([row("old one", True)], box="what time is it?")
+        got = self.run_watch([before] + [typing] * 20)
+        self.assertEqual((got["sent"], got.get("unsent")), ("what time is it?", True))
+
+    def test_watched_for_a_minute_at_most(self):
+        before = chat([row("old one", True)], box="will do! hope it all goes well")
+        looks = []
+        cmd = edits.offer("James", "x", "will do! hope it all goes well")
+        t = [0]
+        def clock():
+            t[0] += 1
+            return t[0]
+        edits.watch(cmd.split("edit-watch ")[1].split()[0], dump=lambda: looks.append(1) or before,
+                    sleep=lambda s: t.__setitem__(0, t[0] + s), clock=clock)
+        self.assertLessEqual(t[0], 70)
 
     def test_a_habit_is_used_only_once_confirmed(self):
         for i in range(edits.MIN_NEW):

@@ -2,7 +2,8 @@
 
 When the owner taps "✏️ Open with reply", WhatsApp opens with the suggestion typed in; they may send it as it
 is, change it, or write something else. Right after that tap only, watch() reads that chat on the screen (adb,
-uiautomator) for a few minutes, until a new message of theirs appears, and keeps the pair (suggested, sent) in
+uiautomator) for at most a minute, until a new message of theirs appears (or, if
+they haven't sent yet, what they've typed by then: the direction they took), and keeps the pair (suggested, sent) in
 var/secretary/edits.jsonl (secrets blanked; private, never in git). No other screen is ever read.
 
 Once enough pairs are in, review() asks Claude for a clear pattern (seen several times) in how what they send
@@ -31,9 +32,9 @@ DIR = VAR / "secretary"
 PENDING = DIR / "edits-pending.json"
 LOG = DIR / "edits.jsonl"
 HABITS = DIR / "habits.json"
-WATCH = 300            # seconds the chat is watched after the tap
-EVERY = 8              # seconds between looks
-AWAY = 60              # seconds out of WhatsApp: they've moved on
+WATCH = 60             # seconds the chat is watched after the tap: at most a minute (owner, 2026-12-14)
+EVERY = 6              # seconds between looks
+AWAY = 20              # seconds out of WhatsApp: they've moved on
 MIN_NEW = 8            # pairs before a review
 WA = "com.whatsapp:id/"
 
@@ -96,7 +97,7 @@ def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time) -> dict | N
     if not p:
         return None
     _save(PENDING, pending)
-    start, before, away = clock(), None, None
+    start, before, away, typed = clock(), None, None, ""
     while clock() - start < WATCH:
         seen = screen(dump())
         if seen is None:
@@ -106,6 +107,7 @@ def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time) -> dict | N
         else:
             away = None
             mine, box = seen
+            typed = box
             if before is None:
                 before = set(mine)          # what was there already
             else:
@@ -113,7 +115,9 @@ def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time) -> dict | N
                 if new and not box.strip():
                     return record(p, new[-1])
         sleep(EVERY)
-    log.info("edits: nothing sent in the watched chat")
+    if typed.strip() and _norm(typed) != _norm(p["suggested"]):   # not sent yet: the direction they took
+        return record(p, typed, sent_yet=False)
+    log.info("edits: nothing sent or changed in the watched chat")
     return None
 
 
@@ -121,10 +125,10 @@ def _norm(s: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", "", s.lower()).split())
 
 
-def record(p: dict, sent: str) -> dict:
+def record(p: dict, sent: str, sent_yet: bool = True) -> dict:
     row = {"at": datetime.now().isoformat(timespec="minutes"), "chat": p["chat"], "said": redact(p["said"]),
            "suggested": redact(p["suggested"]), "sent": redact(sent[:600]),
-           "same": _norm(sent) == _norm(p["suggested"])}
+           "same": _norm(sent) == _norm(p["suggested"]), **({} if sent_yet else {"unsent": True})}
     DIR.mkdir(parents=True, exist_ok=True)
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
