@@ -191,19 +191,20 @@ def remember(p: dict, xml: str, now: datetime | None = None) -> int:
     since = (now - timedelta(days=memory.HISTORY_DAYS)).strftime(memory.FMT)
     known = {(r.get("sender") == "me", " ".join(r.get("text", "").split())) for r in memory._read(memory.KEPT)
              + memory._read(memory.PENDING) if r.get("chat") == p["key"] and r.get("at", "") >= since}
-    added = 0
+    added, prev = 0, None
     for r in c["rows"]:
         text = " ".join(r["text"].split())
         if not text or (r["mine"], text) in known:
             continue
         who = "me" if r["mine"] else (r["sender"].strip() or "someone") if p.get("group") else p["chat"]
-        at = now
+        at = prev or now                           # no time shown on it: just after the one above
         m = re.match(r"(\d{1,2}):(\d{2})\s*([AaPp][Mm])?", r["time"] or "")
         if m:
             h = int(m[1]) % 12 + (12 if (m[3] or "").lower() == "pm" else 0) if m[3] else int(m[1])
             at = now.replace(hour=h, minute=int(m[2]))
             if at > now:
                 at -= timedelta(days=1)            # shown with a time only: today, or yesterday if later
+        prev = at
         if memory.add(p["key"], p["chat"], who, text, at.strftime(memory.FMT)):
             known.add((r["mine"], text))
             added += 1
