@@ -401,6 +401,24 @@ def notification_actions(key: str) -> list[str] | None:
     return labels if found else None
 
 
+_CLEARED: dict[str, float] = {}      # chat filter -> when the secretary itself asked Tasker to clear it
+
+
+def _cleared(chat: str) -> None:
+    now = time.time()
+    for k in [k for k, t in _CLEARED.items() if now - t > 300]:
+        del _CLEARED[k]
+    _CLEARED[chat] = now
+
+
+def cleared_by_us(title: str, within: float = 120) -> bool:
+    """Did the secretary itself just mark this chat read or dismiss it (so its notification leaving the shade
+    wasn't the owner tapping it)?"""
+    chat = chat_filter(title)
+    return any(time.time() - t < within and (chat.startswith(k) or k.startswith(chat))
+               for k, t in _CLEARED.items() if k and chat)
+
+
 def dismiss(package: str, title: str, key: str = "") -> bool:
     """Ask Tasker/AutoNotification to cancel another app's notification, as a
     swipe would (the chat stays unread; the app posts afresh for the next
@@ -412,6 +430,7 @@ def dismiss(package: str, title: str, key: str = "") -> bool:
     chat = chat_filter(title)
     if not package or len(chat) < 3:
         return False
+    _cleared(chat)
     _run(["am", "broadcast", "--user", "0", "-a", "phoneautomations.DISMISS",
           "--es", "app", package, "--es", "chat", chat, "--es", "key", key])
     return True
@@ -433,6 +452,7 @@ def mark_read(package: str, title: str, key: str = "") -> bool:
             if not match:
                 return False
             button = match
+    _cleared(chat)
     _run(["am", "broadcast", "--user", "0", "-a", "phoneautomations.MARK_READ",
           "--es", "app", package, "--es", "chat", chat, "--es", "button", button])
     return True
@@ -454,6 +474,7 @@ def mark_read_pinned(package: str, chat: str, key: str) -> bool:
         if not match:
             return False
         button = match
+    _cleared(chat_filter(chat))
     _run(["am", "broadcast", "--user", "0", "-a", "phoneautomations.MARK_READ_TEXT",
           "--es", "app", package, "--es", "text", f"{chat} pinned", "--es", "button", button])
     return True

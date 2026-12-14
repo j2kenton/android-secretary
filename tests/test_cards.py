@@ -313,6 +313,23 @@ class MediaPlayerTests(unittest.TestCase):
                     src.poll()
         opened.assert_called_once_with(["Dana"])
 
+    def test_a_chat_the_secretary_marked_read_itself_is_not_taken_for_a_tap(self):
+        """2026-12-14: Tasker's mark-read took the building group's notification away, and a read followed."""
+        from automations import edits, sources
+        msg = {"key": "0|com.whatsapp|1|null|9", "packageName": "com.whatsapp", "title": "חברי בניין הלר 3: Keli",
+               "content": "hi", "when": "1"}
+        other = {"key": "0|com.other|2|null|1", "packageName": "com.other", "title": "x", "when": "1"}
+        src = sources.NotificationSource({"notification": {"seen": []}})
+        with mock.patch.object(sources.android, "media_keys", return_value=set()), \
+             mock.patch.object(sources.android, "_run"), mock.patch.object(edits, "opened_soon") as opened:
+            with mock.patch.object(sources.android, "notifications", return_value=[msg, other]):
+                src.poll()
+            with mock.patch.object(sources.android, "notification_actions", return_value=["Mark as read"]):
+                self.assertTrue(sources.android.mark_read("com.whatsapp", msg["title"], msg["key"]))
+            with mock.patch.object(sources.android, "notifications", return_value=[other]):
+                src.poll()
+        opened.assert_not_called()
+
     def test_media_keys_parses_dumpsys(self):
         line = ("    NotificationRecord(0x0e9b27f7: pkg=com.example.learning user=UserHandle{0} id=100000002 "
                 "tag=null importance=2 key=0|com.example.learning|100000002|null|10753: Notification("

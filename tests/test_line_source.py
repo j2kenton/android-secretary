@@ -38,7 +38,8 @@ class LineSourceTests(unittest.TestCase):
              mock.patch.object(actions.summaries, "post") as post:
             actions._groups_summary()
         family, shared = post.call_args_list
-        self.assertEqual(family.kwargs["on_tap"], actions.android.cmd_open_whatsapp_chat("123@g.us"))
+        self.assertTrue(family.kwargs["on_tap"].startswith(actions.android.cmd_open_whatsapp_chat("123@g.us") + "; "))
+        self.assertIn("chat-read", family.kwargs["on_tap"])          # and reads the group once, once open
         (_a, _l, neighbours), (_b, _m, alumni) = shared.args[2]
         self.assertEqual(neighbours["open"], actions.android.cmd_open_whatsapp_chat("123@g.us"))
         self.assertEqual((neighbours["to"], alumni["to"]), ("partner", "me"))        # community: the partner; work: me

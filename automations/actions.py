@@ -2326,9 +2326,11 @@ def _open_group_button(r: dict) -> tuple[str, str]:
     jid = android.jid_for(r["group"])
     if r.get("telegram") and not jid:
         return ("💬 Open in Telegram", android.cmd_open_app(TELEGRAM))
-    if not jid:                                 # chat id not known yet: only WhatsApp itself
-        return ("Open WhatsApp", android.cmd_open_whatsapp_chat(None))
-    return (OPEN_CHAT, android.cmd_open_whatsapp_chat(jid))
+    if not jid:                                 # chat id not known yet: only WhatsApp itself; if they go into the
+        return ("Open WhatsApp", android.cmd_open_whatsapp_chat(None)    # group soon after, it's read then
+                + edits.look(r["group"], memory.group_key(r["group"]), True, looks=15))
+    return (OPEN_CHAT, android.cmd_open_whatsapp_chat(jid)   # once open, read once for the chat memory (owner)
+            + edits.look(r["group"], memory.group_key(r["group"]), True))
 
 
 def _texted_offers(senders) -> list[str]:
@@ -2406,7 +2408,8 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
 def _family_group_summary(group: str, rows: list[dict], today: str) -> None:
     nid = "family-group-" + hashlib.sha1(group.encode()).hexdigest()[:12]
     jid = android.jid_for(group, exact=True)
-    on_tap = android.cmd_open_whatsapp_chat(jid if jid and jid.endswith("@g.us") else None)
+    on_tap = android.cmd_open_whatsapp_chat(jid if jid and jid.endswith("@g.us") else None) \
+        + edits.look(group, memory.group_key(group), True)
     lines = [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}")
              for s in rows]
     summaries.post(nid, f"👨‍👩‍👧 {group} · Updates", lines, nid=nid, on_tap=on_tap)

@@ -132,9 +132,10 @@ def offer(chat: str, said: str, suggested: str, key: str = "", group: bool = Fal
                   "app": app}, "edit-watch")
 
 
-def look(chat: str, key: str, group: bool = False) -> str:
-    """For a "💬 Open chat" button: the shell that, once the chat is open, reads it once for the chat memory."""
-    return _pend({"chat": chat, "key": key, "group": group}, "chat-read")
+def look(chat: str, key: str, group: bool = False, looks: int = 0) -> str:
+    """For a "💬 Open chat" button: the shell that, once the chat is open, reads it once for the chat memory.
+    `looks`: how many seconds to wait for it (a button that only opens WhatsApp: they go into the chat by hand)."""
+    return _pend({"chat": chat, "key": key, "group": group, **({"looks": looks} if looks else {})}, "chat-read")
 
 
 def _dump() -> str:
@@ -255,7 +256,7 @@ def read_chat(token: str, dump=_dump, sleep=time.sleep) -> int:
     if not p:
         return 0
     _save(PENDING, pending)
-    hit, xml = _first_match([p], dump, sleep)
+    hit, xml = _first_match([p], dump, sleep, looks=p.get("looks", LOOKS))
     return remember(hit, xml) if hit else 0
 
 

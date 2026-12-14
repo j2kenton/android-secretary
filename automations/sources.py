@@ -90,7 +90,7 @@ class NotificationSource(Source):
         self.state["whatsapp"] = wa
         if before is None:                          # the first read: nothing to compare
             return
-        gone = [t for k, t in before.items() if k not in wa and t]
+        gone = [t for k, t in before.items() if k not in wa and t and not android.cleared_by_us(t)]
         if gone:
             from . import edits
             edits.opened_soon(gone)
