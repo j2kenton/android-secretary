@@ -287,9 +287,10 @@ SNOOZE_HOURS = 3
 
 
 def card_body(d: dict) -> tuple[list[str], str]:
-    """The card, condensed to a line each (owner, 2026-12-14: it was cut off): (alert keys, text). The low or
-    used-up windows first, with when they reset; then "% used:" and one line per tool for the rest, coloured by
-    its fuller window (mark)."""
+    """The card, condensed to a line each (owner, 2026-12-14: it was cut off): (alert keys, text). The used-up
+    windows first (the title says "used up:"), with when they reset; then "% used:" and one line per tool for
+    the rest, low ones included ("Codex can be with the other Codex in a single line"), marked by its fuller
+    window (mark)."""
     keys, top, rest, worst = [], [], {}, {}
     if until := _codex_refusing():
         keys.append(f"Codex|limit|{int(until)}|out")
@@ -299,18 +300,14 @@ def card_body(d: dict) -> tuple[list[str], str]:
         for r in sorted(t.get("rows", []), key=lambda r: r["window"] != "5 hours"):    # always 5h, then wk
             used, win = r.get("used", 0), WIN.get(r["window"], r["window"])
             level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
-            if not level:
-                rest.setdefault(name, []).append(f"{round(used * 100)}% ({win})")
-                worst[name] = max(worst.get(name, 0), used)
-                continue
-            keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
-            resets = f"resets {_soon(r.get('resets'))}" if r.get("resets") else ""
-            # used up: the title says so ("used up:"), so just when it resets
+            if level:
+                keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
             if level == "out":                     # "⛔ AGY 3rd-pty (wk): resets in 2D"
+                resets = f"resets {_soon(r.get('resets'))}" if r.get("resets") else ""
                 top.append(f"{mark(used)} {name} ({win})" + (f": {resets}" if resets else ""))
-            else:                                  # "🔺 Codex: 82% (wk), resets tomorrow"
-                top.append(f"{mark(used)} {name}: " + ", ".join(filter(None, [f"{round(used * 100)}% ({win})", resets])))
-    top.sort(key=lambda t: not t.startswith("⛔"))
+                continue
+            rest.setdefault(name, []).append(f"{round(used * 100)}% ({win})")
+            worst[name] = max(worst.get(name, 0), used)
     lines_ = top + (["% used:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
                                                                      for n, v in rest.items()]
     return keys, "\n".join(lines_)
