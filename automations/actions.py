@@ -2675,6 +2675,19 @@ def reply_habits(event=None, **_) -> None:
                   priority="low")
 
 
+def ai_usage(event=None, **_) -> None:
+    """🔋 A heads-up when an AI allowance (Claude Code, Codex, Antigravity's Gemini or Claude/GPT) passes 80% used
+    or runs out, once per window (usage.py; owner, 2026-12-14). Says what the secretary runs on meanwhile."""
+    from . import usage
+    try:
+        cfg = assistant.settings()
+        provider = assistant.NAMES.get(cfg.provider, cfg.provider) + (f" ({cfg.model})" if cfg.model else "")
+    except Exception:                            # noqa: BLE001
+        provider = ""
+    new = usage.check(lambda title, text: _own_card("ai-usage", title, text, [], priority="default"), provider)
+    log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
+
+
 def style_reminder(event=None, _state: dict | None = None, **_) -> None:
     """Once the writing style is 3 months old, a card (at most once a month) to rebuild it,
     and once on [owner] style_check_on (Duet's free month ending), a card asking whether to
@@ -2708,6 +2721,7 @@ ACTIONS = {
     "open_app": open_app,
     "notify": notify,
     "style_reminder": style_reminder,
+    "ai_usage": ai_usage,
     "session_watch": session_watch,
     "reply_habits": reply_habits,
     "reply_card": reply_card,

@@ -1,0 +1,262 @@
+"""How much of each AI allowance is used, and a heads-up card before one runs out (owner, 2026-12-14:
+"give me a heads up when running out").
+
+- Claude Code: every run the secretary makes reports it (stream-json "rate_limit_event": the 5-hour and weekly
+  windows); claude.parse_stream hands it to note_claude(). With no run for PROBE_HOURS, a tiny prompt asks.
+- Codex: the secretary's runs are --ephemeral (nothing kept), and `codex exec --json` doesn't report it, so every
+  PROBE_HOURS a tiny prompt with nothing private in it runs, its session record is read for "rate_limits", and
+  that record (found by its marker) is deleted. While Codex refuses, var/codex-limit.json says until when.
+- Antigravity: `agy usage --json` (uses no allowance), per model group (Gemini; Claude and GPT).
+
+check() runs hourly: a card when a window passes WARN used or runs out, once per window and reset.
+`bin/automations usage` prints the table.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import shlex
+import subprocess
+import time
+from datetime import datetime
+
+from . import paths
+from .paths import VAR
+
+log = logging.getLogger("automations")
+
+STORE = VAR / "ai-usage.json"
+WARN = 0.8              # used: a heads-up
+PROBE_HOURS = 3
+MARKER = "android-secretary usage check"
+from .android import PROOT_DISTRO
+PROOT = [PROOT_DISTRO, "login", "ubuntu", "--", "bash", "-lc"]
+
+
+def _load() -> dict:
+    try:
+        return json.loads(STORE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(d: dict) -> None:
+    STORE.parent.mkdir(parents=True, exist_ok=True)
+    STORE.write_text(json.dumps(d, indent=1))
+
+
+def _put(tool: str, rows: list[dict]) -> None:
+    d = _load()
+    d.setdefault("tools", {})[tool] = {"at": time.time(), "rows": rows}
+    _save(d)
+
+
+def _sh(script: str, timeout: float) -> str | None:
+    try:
+        out = subprocess.run([*PROOT, script], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+# ---- Claude Code ------------------------------------------------------------
+
+def claude_rows(info: dict) -> list[dict]:
+    names = {"five_hour": "5 hours", "seven_day": "week"}
+    rows = []
+    for key, w in (info.get("unifiedWindows") or {}).items():
+        if key in names and isinstance(w, dict) and "utilization" in w:
+            used = 1.0 if w.get("status") == "rejected" else float(w["utilization"])
+            rows.append({"window": names[key], "used": used, "resets": w.get("resetsAt")})
+    return rows
+
+
+def note_claude(info: dict) -> None:
+    """From a Claude Code run's rate_limit_event. Never raises: a run must not fail over this."""
+    try:
+        rows = claude_rows(info)
+        if rows:
+            _put("Claude Code", rows)
+    except Exception as e:                       # noqa: BLE001
+        log.debug("usage: couldn't keep Claude's figures: %s", e)
+
+
+def _claude_probe() -> None:
+    out = _sh("cd /tmp && DISABLE_AUTOUPDATER=1 claude -p --model claude-haiku-5-5 --tools '' "
+              "--no-session-persistence --disable-slash-commands --output-format stream-json --verbose "
+              f"{shlex.quote('Reply with just: ok (' + MARKER + ')')} </dev/null", 120)
+    for line in (out or "").splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(ev, dict) and ev.get("type") == "rate_limit_event":
+            note_claude(ev.get("rate_limit_info") or {})
+
+
+# ---- Codex -------------------------------------------------------------------
+
+def codex_rows(limits: dict) -> list[dict]:
+    rows = []
+    for key in ("primary", "secondary"):
+        w = limits.get(key)
+        if isinstance(w, dict) and "used_percent" in w:
+            mins = w.get("window_minutes") or 0
+            name = "5 hours" if mins == 300 else "week" if mins == 10080 else f"{mins // 60} hours"
+            rows.append({"window": name, "used": float(w["used_percent"]) / 100, "resets": w.get("resets_at")})
+    return rows
+
+
+def _find(obj, key):
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for v in obj.values():
+            if (got := _find(v, key)) is not None:
+                return got
+    elif isinstance(obj, list):
+        for v in obj:
+            if (got := _find(v, key)) is not None:
+                return got
+    return None
+
+
+def _codex_probe() -> None:
+    model = _codex_small_model()
+    prompt = shlex.quote(f"Reply with just: ok ({MARKER})")
+    script = (
+        "cd /tmp && codex --ask-for-approval never exec --json --skip-git-repo-check --ignore-user-config "
+        "--ignore-rules --sandbox read-only -c 'web_search=\"disabled\"' "
+        + (f"-m {shlex.quote(model)} " if model else "") + f"{prompt} </dev/null >/dev/null 2>&1; "
+        # only the probe's own record: the newest one holding the marker (never one of the owner's sessions)
+        f"f=$(grep -l {shlex.quote(MARKER)} $(find ~/.codex/sessions -name '*.jsonl' -mmin -5 2>/dev/null) "
+        "/dev/null 2>/dev/null | head -1); [ -n \"$f\" ] && grep rate_limits \"$f\" | tail -1; "
+        "[ -n \"$f\" ] && rm -f \"$f\"; true")
+    out = _sh(script, 180)
+    for line in reversed((out or "").splitlines()):
+        try:
+            limits = _find(json.loads(line), "rate_limits")
+        except ValueError:
+            continue
+        if isinstance(limits, dict) and (rows := codex_rows(limits)):
+            _put("Codex", rows)
+            return
+
+
+def _codex_small_model() -> str:
+    try:
+        import tomllib
+        with open(paths.ROOT / "private.toml", "rb") as f:
+            return str(tomllib.load(f).get("assistant", {}).get("codex", {}).get("small_model", ""))
+    except (OSError, ValueError):
+        return ""
+
+
+def _codex_refusing() -> float:
+    try:
+        until = float(json.loads((VAR / "codex-limit.json").read_text()).get("until", 0))
+    except (OSError, ValueError):
+        return 0
+    return until if until > time.time() else 0
+
+
+# ---- Antigravity -------------------------------------------------------------
+
+def agy_rows(data: dict) -> dict[str, list[dict]]:
+    tools = {}
+    for g in (_find(data, "groups") or []):
+        name = str(g.get("name", ""))
+        label = "Antigravity Gemini" if "gemini" in name.lower() else f"Antigravity {name.replace(' models', '')}"
+        rows = []
+        for b in g.get("buckets") or []:
+            if "remaining_fraction" not in b:
+                continue                          # "disabled"
+            window = "week" if b.get("window") == "weekly" or "weekly" in str(b.get("id")) else "5 hours"
+            try:
+                resets = datetime.fromisoformat(str(b.get("reset_time")).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                resets = None
+            rows.append({"window": window, "used": 1 - float(b["remaining_fraction"]), "resets": resets})
+        if any(r["window"] == "week" and r["used"] >= 0.995 for r in rows):   # its 5 hours shows "disabled"
+            rows = [r for r in rows if r["window"] == "week"]
+        if rows:
+            tools[label] = rows
+    return tools
+
+
+def _agy() -> None:
+    out = _sh("agy usage --json </dev/null", 60)
+    try:
+        data = json.loads(out or "")
+    except ValueError:
+        return
+    for tool, rows in agy_rows(data).items():
+        _put(tool, rows)
+
+
+# ---- the check ---------------------------------------------------------------
+
+def refresh(now: float | None = None) -> dict:
+    now = now or time.time()
+    tools = _load().get("tools", {})
+    _agy()
+    if now - tools.get("Codex", {}).get("at", 0) > PROBE_HOURS * 3600 and not _codex_refusing():
+        _codex_probe()
+    if now - tools.get("Claude Code", {}).get("at", 0) > PROBE_HOURS * 3600:
+        _claude_probe()
+    return _load()
+
+
+def _when(ts) -> str:
+    if not ts:
+        return ""
+    t = datetime.fromtimestamp(float(ts))
+    return t.strftime("%H:%M") if t.date() == datetime.now().date() else t.strftime("%a %d %b %H:%M")
+
+
+def lines(d: dict, only_alerts: bool = False) -> list[tuple[str, str]]:
+    """(alert key or "", text) per window, worst first."""
+    out = []
+    tools = dict(d.get("tools", {}))
+    if until := _codex_refusing():
+        out.append((f"Codex|limit|{int(until)}|out", f"⛔ Codex: refusing, until {_when(until)}"))
+    for tool, t in sorted(tools.items()):
+        for r in t.get("rows", []):
+            used = r.get("used", 0)
+            level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
+            if only_alerts and not level:
+                continue
+            mark = {"out": "⛔", "warn": "⚠️"}.get(level, "✓")
+            what = "used up" if level == "out" else f"{round(used * 100)}% used"
+            resets = f", resets {_when(r.get('resets'))}" if r.get("resets") else ""
+            key = f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}" if level else ""
+            out.append((key, f"{mark} {tool}, {r['window']}: {what}{resets}"))
+    out.sort(key=lambda x: (not x[1].startswith("⛔"), not x[1].startswith("⚠️")))
+    return out
+
+
+def check(notify, provider: str = "") -> list[str]:
+    """Refresh, then a card for any window newly past WARN or used up. Returns the new alerts."""
+    d = refresh()
+    alerts = lines(d, only_alerts=True)
+    told = set(d.get("told", []))
+    new = [text for key, text in alerts if key and key not in told]
+    if new:
+        body = "\n".join(text for _k, text in alerts)
+        if provider:
+            body += f"\nThe secretary runs on {provider} now."
+        notify("🔋 AI allowance running low" if not any(t.startswith("⛔") for t in new) else "🔋 AI allowance used up",
+               body)
+        d["told"] = sorted(told | {k for k, _t in alerts if k})[-200:]
+        _save(d)
+    return new
+
+
+def report() -> str:
+    d = refresh()
+    rows = lines(d)
+    if not rows:
+        return "No figures yet."
+    stamp = {t: datetime.fromtimestamp(v["at"]).strftime("%H:%M") for t, v in d.get("tools", {}).items()}
+    return "\n".join(text for _k, text in rows) + "\n(as of " + ", ".join(f"{t} {s}" for t, s in sorted(stamp.items())) + ")"

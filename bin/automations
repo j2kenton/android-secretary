@@ -122,6 +122,7 @@ case "${1:-status}" in
   logs)     tail -n "${2:-40}" "$ROOT/var/automations.log" ;;
   doctor)   if in_proot; then termux_run "$ROOT/bin/automations" doctor; else py doctor; fi ;;
   assistant) shift; assistant_session "$@" ;;
+  usage)    if in_proot; then termux_run "$ROOT/bin/automations" usage; else py usage; fi ;;
   assistant-check) if in_proot; then termux_run "$ROOT/bin/automations" assistant-check; else py assistant-check; fi ;;
   termux)   shift; termux_run "$@" ;;
   adb)      shift; if in_proot; then termux_run "$ROOT/bin/automations" adb "$@"; else py adb "$@"; fi ;;
@@ -130,5 +131,5 @@ case "${1:-status}" in
     tm new-session -d -s adb-wait "exec '$ROOT/bin/automations' adb --wait ${2:-240}"
     echo "waiting for Wireless debugging in the background (tmux session adb-wait)" ;;
   validate|replay|fire|groups|assign|resolve|seen|remind|sms|idea|calcopy|propose|edit-watch|chat-read|habit|ensemble-snooze|claude-last|assistant-provider|memory) shift_cmd=$1; shift; py "$shift_cmd" "$@" ;;
-  *) echo "usage: $0 start|stop|restart|status|logs|doctor|assistant [attach|start|status]|assistant-check|adb|adb-wait [MINUTES]|termux COMMAND...|validate|replay|fire RULE|groups|assign GROUP PROFILE|resolve N|seen|remind NID WHEN|sms NUMBER TEXT|idea yes|no NID|calcopy yes|no ID|propose do|no|undo|start ID|edit-watch TOKEN|chat-read TOKEN|habit yes|no ID|ensemble-snooze [MINUTES]|claude-last|memory [forget NAME]"; exit 2 ;;
+  *) echo "usage: $0 start|stop|restart|status|logs|doctor|assistant [attach|start|status]|assistant-check|usage|adb|adb-wait [MINUTES]|termux COMMAND...|validate|replay|fire RULE|groups|assign GROUP PROFILE|resolve N|seen|remind NID WHEN|sms NUMBER TEXT|idea yes|no NID|calcopy yes|no ID|propose do|no|undo|start ID|edit-watch TOKEN|chat-read TOKEN|habit yes|no ID|ensemble-snooze [MINUTES]|claude-last|memory [forget NAME]"; exit 2 ;;
 esac

@@ -214,6 +214,9 @@ def parse_stream(stdout: str) -> Answer:
             continue
         if ev.get("type") == "result":
             text = ev.get("result") or ""
+        if ev.get("type") == "rate_limit_event" and isinstance(ev.get("rate_limit_info"), dict):
+            from . import usage                  # how much of Claude's allowance is used (usage.py)
+            usage.note_claude(ev["rate_limit_info"])
         message = ev.get("message")             # some events carry plain text here (a notice, a warning)
         for c in (message.get("content") or [] if isinstance(message, dict) else []):
             if not isinstance(c, dict):

@@ -86,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     cc.add_argument("event_id", help="one event id, or several separated by commas")
     ew = sub.add_parser("edit-watch", help="after ✏️ Open with reply: keep what the owner sends next to the suggestion")
     ew.add_argument("token")
+    sub.add_parser("usage", help="how much of each AI allowance is used (Claude Code, Codex, Antigravity)")
     cr = sub.add_parser("chat-read", help="after 💬 Open chat: read that chat once, for the chat memory")
     cr.add_argument("token")
     hb = sub.add_parser("habit", help="a ✍️ habit card's button: use it in suggested replies, or never ask again")
@@ -163,6 +164,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "edit-watch":                  # from a tap, in the background: no config needed
         from . import edits
         edits.watch(a.token)
+        return 0
+    if a.cmd == "usage":
+        from . import usage
+        print(usage.report())
         return 0
     if a.cmd == "chat-read":                   # from a tap, in the background: no config needed
         from . import edits
