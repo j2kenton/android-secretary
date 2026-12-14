@@ -81,6 +81,19 @@ class TravelTests(unittest.TestCase):
         self.assertEqual(p["leave"], d(10, 59))
         self.assertEqual(p["backup"], "if you miss it: 🚌 34 11:25 from Main Street")
 
+    def test_the_plan_is_the_bus_before_the_last_that_arrives_20_minutes_early(self):
+        d = lambda h, m: datetime(2026, 12, 14, h, m)                       # noqa: E731
+        r = lambda dep, arr, legs: {"depart": d(*dep), "arrive": d(*arr), "legs": legs,   # noqa: E731
+                                    "leave": d(*dep) - timedelta(minutes=16)}
+        pool = [r((11, 9), (11, 16), "🚌 516 11:09"), r((11, 2), (11, 29), "🚌 39 11:02 → 🚌 71 11:17"),
+                r((11, 21), (11, 28), "🚌 516 11:21"), r((11, 33), (11, 40), "🚌 516 11:33"),
+                r((11, 17), (11, 45), "🚌 92 11:17 → 🚌 72 11:30"), r((11, 33), (11, 40), "🚌 516 11:33")]
+        main, backup = travel.pick(pool, d(12, 0))
+        self.assertEqual((main["legs"], backup["legs"]), ("🚌 516 11:21", "🚌 516 11:33"))
+        main, backup = travel.pick([r((11, 21), (11, 28), "a"), r((11, 40), (11, 52), "b")], d(12, 0))
+        self.assertEqual((main["legs"], backup["legs"]), ("a", "b"))              # only one 20 early: a later backup
+        self.assertEqual(travel.pick([r((11, 40), (11, 52), "b")], d(12, 0)), (None, None))
+
     def test_a_card_ahead_then_one_at_the_leave_time_then_none_after_leaving(self):
         posted = []
         post = lambda which, t: posted.append((which, t["key"]))           # noqa: E731

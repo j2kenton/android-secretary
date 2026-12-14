@@ -7,8 +7,8 @@ from the phone, with each event's location. A new event is looked at once by the
 from home? Where, and roughly how long by public transport, cautiously? Online events (a link for a place) never
 get that far. For each one that's a trip:
 
-- the leave time: with a Google Maps key ([travel] google_key, the Routes API), the bus Google would pick to
-  arrive SLACK_EARLY minutes early, then the one before it (the plan), with the later one named as the backup;
+- the leave time: with a Google Maps key ([travel] google_key, the Routes API), of the routes that arrive
+  SLACK_EARLY minutes early, the one before the last (the plan), with the last named as the backup;
   without one, the estimate padded (x PAD + EARLY), and never less than FLOOR minutes ("if it seems to be
   somewhere in [the city], just remind me an hour in advance");
 - a 🚌 card AHEAD minutes before it, and a 🚶 "leave now" card at it, each with 🗺 Routes (Google Maps, by public
@@ -214,7 +214,7 @@ def summarise(route: dict) -> dict | None:
         arrive = arr
     if first is None:
         return None
-    leave = first - timedelta(seconds=walk) - timedelta(minutes=WALK_PAD)
+    leave = (first - timedelta(seconds=walk) - timedelta(minutes=WALK_PAD)).replace(second=0, microsecond=0)
     return {"leave": leave, "depart": first, "arrive": arrive, "legs": " → ".join(parts),
             "walk": round(walk / 60)}
 
@@ -233,25 +233,40 @@ def google_routes(origin: str, dest: str, arrive_by: datetime, key: str, opener=
     return [s for s in (summarise(rt) for rt in data.get("routes", [])) if s]
 
 
+def pick(pool: list[dict], begin: datetime) -> tuple[dict | None, dict | None]:
+    """(plan, backup) from all the routes found: the plan is the bus before the last one that still arrives
+    SLACK_EARLY early, and that last one is the backup (owner: "allowing plenty of time"). With only one such,
+    the backup is any later one arriving at least BACKUP_EARLY early. Equal departures: fewer changes first."""
+    uniq = {r["legs"]: r for r in pool}.values()
+    order = lambda r: (r["depart"], -r["legs"].count("→"))                     # noqa: E731
+    viable = sorted((r for r in uniq if r["arrive"] <= begin - timedelta(minutes=SLACK_EARLY)), key=order)
+    if not viable:
+        return None, None
+    last = viable[-1]
+    earlier = [r for r in viable if r["depart"] < last["depart"]]
+    if earlier:
+        return earlier[-1], last
+    later = sorted((r for r in uniq if r["depart"] > last["depart"]
+                    and r["arrive"] <= begin - timedelta(minutes=BACKUP_EARLY)), key=order)
+    return last, (later[0] if later else None)
+
+
 def plan(ev: dict, verdict: dict, cfg: dict, routes=None) -> dict:
-    """{leave, how, backup}: with Google, the bus that arrives SLACK_EARLY early (the backup arrives at least
-    BACKUP_EARLY early); else the padded estimate. Never later than the FLOOR."""
+    """{leave, how, backup}: with Google, pick() from the routes arriving by SLACK_EARLY and BACKUP_EARLY
+    before the start; else the padded estimate, never under FLOOR minutes."""
     begin, home = ev["begin"], cfg.get("home", HOME)
     key = cfg.get("google_key", "")
     if key and home and verdict.get("where"):
         routes = routes or google_routes
         try:
-            main = sorted(routes(home, verdict["where"], begin - timedelta(minutes=SLACK_EARLY), key),
-                          key=lambda r: r["arrive"])
-            spare = sorted(routes(home, verdict["where"], begin - timedelta(minutes=BACKUP_EARLY), key),
-                           key=lambda r: r["arrive"])
+            pool = [r for early in (SLACK_EARLY, BACKUP_EARLY)
+                    for r in routes(home, verdict["where"], begin - timedelta(minutes=early), key)]
         except Exception as e:                   # noqa: BLE001 - no route: the estimate
             log.warning("travel: no Google route for %r (%s)", ev["title"], e)
-            main = spare = []
+            pool = []
+        main, backup = pick(pool, begin)
         if main:
-            m = main[-1]
-            backup = next((r for r in reversed(spare) if r["depart"] > m["depart"]), None)
-            return {"leave": m["leave"], "how": m["legs"],
+            return {"leave": main["leave"], "how": main["legs"],
                     "backup": f"if you miss it: {backup['legs'].split(' → ')[0]}" if backup else ""}
     minutes = verdict.get("minutes") or 0
     lead = lead_minutes(minutes, FLOOR if verdict.get("sure", True) else FLOOR + 15)
