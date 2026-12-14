@@ -36,6 +36,7 @@ from . import forward
 from . import weather as wx
 from . import quiet
 from . import sessions as sess
+from . import edits
 from . import shabbat
 from . import summaries
 from . import newsletters as newsl
@@ -1876,12 +1877,14 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
         number = ("+" + jid.split("@")[0]) if jid and jid.endswith("@s.whatsapp.net") else book.get(title)  # WhatsApp's own id first
 
     def typed(text: str) -> str:
-        """Open the chat with `text` typed in (a group's: copied, to paste)."""
+        """Open the chat with `text` typed in (a group's: copied, to paste); then what the owner really
+        sends there is kept next to it, to learn from (edits.py, owner, 2026-12-14)."""
+        learn = edits.offer(title, r.get("summary", ""), text)
         if group:
             return (f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "
-                    f"{android.BIN}/termux-toast 'Reply copied: paste and send'") if jid \
-                else android.cmd_whatsapp_reply(text, None)        # chat unknown: WhatsApp asks which chat
-        return android.cmd_whatsapp_reply(text, number)
+                    f"{android.BIN}/termux-toast 'Reply copied: paste and send'{learn}") if jid \
+                else android.cmd_whatsapp_reply(text, None) + learn       # chat unknown: WhatsApp asks which chat
+        return android.cmd_whatsapp_reply(text, number) + learn
 
     options = [] if r.get("reply") else (r.get("replies") or [])[:2]
     if options:                                 # only the owner knows which: one button each, either opens the chat
@@ -2646,6 +2649,25 @@ def session_watch(event=None, calendars: dict | None = None, sessions_cfg: dict 
             _session_card(s, found["what"], "From an email, read just before it starts.", found["thread"])
 
 
+def reply_habits(event=None, **_) -> None:
+    """Weekly: once enough of the owner's sent replies are kept next to what was suggested (edits.py), a card
+    per clear pattern asks whether future suggestions should follow it (owner, 2026-12-14). Never in a quiet time."""
+    if quiet.active():
+        return
+    try:
+        new = edits.review()
+    except claude.ClaudeError as e:
+        log.warning("edits: no review (%s)", e)
+        return FAILED
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    for h in new:
+        _own_card("habit-" + h["id"], f"✍️ {h['habit']}"[:60],
+                  f"From your own replies ({h['evidence']}): {h['habit']}\n"
+                  "✓ Use it: suggested replies follow it from now on. ✋ No: never asked again.",
+                  [("✓ Use it", f"{run} habit yes {h['id']}"), ("✋ No", f"{run} habit no {h['id']}")],
+                  priority="low")
+
+
 def style_reminder(event=None, _state: dict | None = None, **_) -> None:
     """Once the writing style is 3 months old, a card (at most once a month) to rebuild it,
     and once on [owner] style_check_on (Duet's free month ending), a card asking whether to
@@ -2680,6 +2702,7 @@ ACTIONS = {
     "notify": notify,
     "style_reminder": style_reminder,
     "session_watch": session_watch,
+    "reply_habits": reply_habits,
     "reply_card": reply_card,
     "calendar_card": calendar_card,
     "alert_card": alert_card,

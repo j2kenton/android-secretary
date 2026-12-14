@@ -39,9 +39,13 @@ def style() -> str:
     style"; owner, 2026-12-13), for prompts that write what the owner will send as themselves:
     suggested replies and ▶ Start drafts. "" if not set."""
     text = str(setting("owner", "style", "") or "").strip()
+    from . import edits
+    learned = edits.habits()             # confirmed by the owner from their own edits (owner, 2026-12-14)
+    habits = ("\nHabits the owner confirmed, from how they changed suggested replies:\n"
+              + "\n".join(f"- {h}" for h in learned) + "\n") if learned else ""
     if not text:
-        return ""
-    return ("\n\nWrite anything the owner will send as themselves (a reply, a draft) in their own voice, described "
+        return habits
+    return habits + ("\n\nWrite anything the owner will send as themselves (a reply, a draft) in their own voice, described "
             "below. Never use it for what you write TO the owner (titles, summaries, suggestions). Follow the part "
             "for the language you write in (a Hebrew section, when there is one, for Hebrew); in a language it "
             "doesn't cover keep only its shape (short, to the point, as warm or as loose as the audience calls "

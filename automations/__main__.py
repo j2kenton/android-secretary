@@ -84,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     cc = sub.add_parser("calcopy", help="a 📅 Copy to Family? card's button: yes (copy it) or no (never)")
     cc.add_argument("answer", choices=("yes", "no"))
     cc.add_argument("event_id", help="one event id, or several separated by commas")
+    ew = sub.add_parser("edit-watch", help="after ✏️ Open with reply: keep what the owner sends next to the suggestion")
+    ew.add_argument("token")
+    hb = sub.add_parser("habit", help="a ✍️ habit card's button: use it in suggested replies, or never ask again")
+    hb.add_argument("answer", choices=("yes", "no"))
+    hb.add_argument("id")
     pr = sub.add_parser("propose", help="a ✨ proposal card's button: do it, no (never again), undo it, or start it (a draft)")
     pr.add_argument("answer", choices=("do", "no", "undo", "start"))
     pr.add_argument("id")
@@ -152,6 +157,15 @@ def main(argv: list[str] | None = None) -> int:
             android.remove("calcopy-" + hashlib.sha1(i.encode()).hexdigest()[:10])
         if len(ids) > 1:
             android.remove("calcopy-batch")
+        return 0
+    if a.cmd == "edit-watch":                  # from a tap, in the background: no config needed
+        from . import edits
+        edits.watch(a.token)
+        return 0
+    if a.cmd == "habit":                       # from a tap: no config needed
+        from . import android, edits
+        edits.answer(a.id, a.answer == "yes")
+        android.remove("habit-" + a.id)
         return 0
     if a.cmd == "propose":                     # from a tap
         from . import actions, android, proposals
