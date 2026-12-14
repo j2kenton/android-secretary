@@ -2656,6 +2656,20 @@ def session_watch(event=None, calendars: dict | None = None, sessions_cfg: dict 
             _session_card(s, found["what"], "From an email, read just before it starts.", found["thread"])
 
 
+def travel_watch(event=None, calendars: dict | None = None, **_) -> None:
+    """Every minute: when to leave for an appointment by bus, allowing plenty of time (travel.py; owner,
+    2026-12-14). A 🚌 card before the leave time, a 🚶 one at it, each with 🗺 Routes and ✓ Leaving."""
+    from . import travel
+    cfg = travel.config()
+    names = cfg.get("calendars") or ["Personal"]
+    ids = {int((calendars or {})[n]) for n in names if n in (calendars or {})}
+
+    def post(which, t):
+        title, text = travel.card(which, t, datetime.now())
+        _own_card(travel.nid(t["key"]), title, text, travel.buttons(t), priority="high")
+    travel.watch(post, ids=ids, cfg=cfg)
+
+
 def reply_habits(event=None, **_) -> None:
     """Weekly: once enough of the owner's sent replies are kept next to what was suggested (edits.py), a card
     per clear pattern asks whether future suggestions should follow it (owner, 2026-12-14). Never in a quiet time."""
@@ -2736,6 +2750,7 @@ ACTIONS = {
     "style_reminder": style_reminder,
     "ai_usage": ai_usage,
     "session_watch": session_watch,
+    "travel_watch": travel_watch,
     "reply_habits": reply_habits,
     "reply_card": reply_card,
     "calendar_card": calendar_card,

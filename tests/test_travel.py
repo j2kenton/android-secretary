@@ -1,0 +1,125 @@
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+from automations import travel
+
+
+NOW = datetime(2026, 12, 14, 9, 0)
+DENTIST_EV = {"key": "61@1797256800", "title": "D: DENTIST: CENTRE", "begin": datetime(2026, 12, 14, 12, 0),
+          "location": ""}
+
+
+def ask_trip(minutes=55, sure=True):
+    calls = []
+
+    def ask(prompt):
+        calls.append(prompt)
+        return f'{{"trip": true, "where": "City Centre, Haifa", "label": "Dentist, centre", "minutes": {minutes}, ' \
+               f'"sure": {"true" if sure else "false"}}}'
+    ask.calls = calls
+    return ask
+
+
+class TravelTests(unittest.TestCase):
+    """Owner, 2026-12-14: when to leave for an appointment by bus, cautiously."""
+
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        self.enterContext(mock.patch.object(travel, "STORE", d / "t.json"))
+
+    def test_calendar_rows_with_their_location(self):
+        out = ("Row: 0 event_id=61, title=D: DENTIST: CENTRE, begin=1797256800000, end=1797260400000, allDay=0, "
+               "calendar_id=6, eventLocation=NULL, selfAttendeeStatus=1, eventStatus=1\n"
+               "Row: 1 event_id=62, title=Practice, Interview, begin=1797264000000, end=1797267600000, allDay=0, "
+               "calendar_id=6, eventLocation=https://start.interviewing.io, selfAttendeeStatus=1, eventStatus=1\n"
+               "Row: 2 event_id=63, title=Family thing, begin=1797264000000, end=1797267600000, allDay=0, "
+               "calendar_id=4, eventLocation=Somewhere, selfAttendeeStatus=1, eventStatus=1\n")
+        rows = travel.parse_rows(out, {6}, datetime.fromtimestamp(1797250000))
+        self.assertEqual([(r["title"], r["location"]) for r in rows],
+                         [("D: DENTIST: CENTRE", ""), ("Practice, Interview", "https://start.interviewing.io")])
+
+    def test_online_events_are_never_asked_about_and_known_places_need_no_asking(self):
+        ask = ask_trip()
+        self.assertEqual(travel.judge({**DENTIST_EV, "location": "https://meet.google.com/x"}, {}, ask), {"trip": False})
+        v = travel.judge(DENTIST_EV, {"places": {"dentist": {"address": "Clinic St 1, Haifa", "minutes": 40}}}, ask)
+        self.assertEqual((v["where"], v["minutes"]), ("Clinic St 1, Haifa", 40))
+        self.assertEqual(ask.calls, [])
+        v = travel.judge(DENTIST_EV, {}, ask)
+        self.assertEqual((v["trip"], v["where"], v["label"]), (True, "City Centre, Haifa", "Dentist, centre"))
+        self.assertIsNone(travel.judge(DENTIST_EV, {}, lambda p: "no idea"))
+
+    def test_without_google_the_estimate_is_padded_and_never_under_an_hour(self):
+        self.assertEqual(travel.lead_minutes(55), 65)            # 55 + 10
+        self.assertEqual(travel.lead_minutes(20), 60)            # the floor
+        p = travel.plan(DENTIST_EV, {"where": "City Centre, Haifa", "minutes": 55, "sure": True}, {})
+        self.assertEqual(p["leave"], datetime(2026, 12, 14, 10, 55))
+        p = travel.plan(DENTIST_EV, {"where": "Centre", "minutes": 20, "sure": False}, {})
+        self.assertEqual(p["leave"], datetime(2026, 12, 14, 10, 45))   # unsure: 15 more
+
+    def test_google_routes_are_read_and_the_earlier_bus_is_the_plan(self):
+        def step(walk=None, line=None, dep=None, arr=None, stop=""):
+            if walk is not None:
+                return {"staticDuration": f"{walk * 60}s"}
+            z = lambda t: t.astimezone().isoformat()                       # noqa: E731
+            return {"staticDuration": "1200s", "transitDetails": {
+                "stopDetails": {"departureStop": {"name": stop}, "departureTime": z(dep), "arrivalTime": z(arr)},
+                "transitLine": {"nameShort": line, "vehicle": {"type": "BUS"}}}}
+        d = lambda h, m: datetime(2026, 12, 14, h, m)                       # noqa: E731
+        route = {"legs": [{"steps": [step(walk=6), step(line="34", dep=d(11, 10), arr=d(11, 32), stop="Main Street"),
+                                     step(walk=4)]}]}
+        s = travel.summarise(route)
+        self.assertEqual((s["leave"], s["legs"]), (d(10, 59), "🚌 34 11:10 from Main Street"))
+        later = travel.summarise({"legs": [{"steps": [step(walk=6), step(line="34", dep=d(11, 25), arr=d(11, 48),
+                                                                           stop="Main Street")]}]})
+
+        def routes(origin, dest, arrive_by, key):
+            return [s] if arrive_by <= d(11, 40) else [s, later]
+        p = travel.plan(DENTIST_EV, {"where": "City Centre, Haifa"}, {"google_key": "k", "home": "Somewhere"}, routes)
+        self.assertEqual(p["leave"], d(10, 59))
+        self.assertEqual(p["backup"], "if you miss it: 🚌 34 11:25 from Main Street")
+
+    def test_a_card_ahead_then_one_at_the_leave_time_then_none_after_leaving(self):
+        posted = []
+        post = lambda which, t: posted.append((which, t["key"]))           # noqa: E731
+        ask = ask_trip()
+        travel.watch(post, NOW, {6}, {}, rows=[DENTIST_EV], ask=ask)
+        self.assertEqual(posted, [])
+        trip = travel._load()["trips"][DENTIST_EV["key"]]
+        self.assertEqual(trip["leave"], "2026-12-14T10:55")
+        travel.watch(post, datetime(2026, 12, 14, 10, 36), {6}, {}, rows=[DENTIST_EV], ask=ask)
+        self.assertEqual(posted, [("ahead", DENTIST_EV["key"])])
+        self.assertEqual(len(ask.calls), 1)                                  # judged once
+        title, text = travel.card("ahead", {**trip, "key": DENTIST_EV["key"]}, datetime(2026, 12, 14, 10, 36))
+        self.assertEqual(title, "🚌 Leave at 10:55 (in 19 min): Dentist, centre at 12:00")
+        travel.watch(post, datetime(2026, 12, 14, 10, 55), {6}, {}, rows=[DENTIST_EV], ask=ask)
+        self.assertEqual(posted[-1], ("now", DENTIST_EV["key"]))
+        self.assertTrue(travel.left(DENTIST_EV["key"], datetime(2026, 12, 14, 10, 57)))
+        travel.watch(post, datetime(2026, 12, 14, 11, 0), {6}, {}, rows=[DENTIST_EV], ask=ask)
+        self.assertEqual(len(posted), 2)
+
+    def test_a_moved_event_is_planned_again_and_not_a_trip_gets_no_card(self):
+        posted = []
+        travel.watch(lambda w, t: posted.append(w), NOW, {6}, {}, rows=[DENTIST_EV], ask=ask_trip())
+        moved = {**DENTIST_EV, "key": "61@1797260400", "begin": datetime(2026, 12, 14, 13, 0)}
+        travel.watch(lambda w, t: posted.append(w), NOW + timedelta(minutes=5), {6}, {}, rows=[moved],
+                     ask=ask_trip())
+        self.assertEqual(list(travel._load()["trips"]), [moved["key"]])
+        no = {"key": "70@1797260400", "title": "Tenants' meeting", "begin": datetime(2026, 12, 14, 20, 30),
+              "location": "The building's shelter"}
+        travel.watch(lambda w, t: posted.append(w), NOW + timedelta(minutes=10), {6}, {}, rows=[no],
+                     ask=lambda p: '{"trip": false}')
+        self.assertNotIn(no["key"], travel._load()["trips"])
+
+    def test_routes_button_opens_maps_by_public_transport(self):
+        url = travel.maps_url("City Centre, Haifa")
+        self.assertIn("travelmode=transit", url)
+        self.assertIn("destination=City+Centre%2C+Haifa", url)
+        labels = [b[0] for b in travel.buttons({"key": "61@1", "where": "City Centre, Haifa", "label": "x"})]
+        self.assertEqual(labels, ["🗺 Routes", "✓ Leaving"])
+
+
+if __name__ == "__main__":
+    unittest.main()

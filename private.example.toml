@@ -46,6 +46,16 @@ about = "Lives in the city; has kids; works in tech."
 lat = 32.08
 lon = 34.78
 
+# When to leave for appointments, by bus (travel.py): where trips start, which calendars, and optionally a
+# Google Maps Platform key with the Routes API on (real buses and times; without one, a padded estimate).
+[travel]
+home = "Neighbourhood, City"
+calendars = ["Personal"]
+# google_key = "..."
+# [travel.places]
+# "physio" = "Street 1, City"
+# "dentist" = { address = "Street 2, City", minutes = 40 }
+
 # Quiet times: no alerts, reminders wait, and a summary when it ends. Optional.
 # [quiet]
 # shabbat = true          # a weekly quiet time, worked out from [location]

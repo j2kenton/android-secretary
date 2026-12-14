@@ -86,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     cc.add_argument("event_id", help="one event id, or several separated by commas")
     ew = sub.add_parser("edit-watch", help="after ✏️ Open with reply: keep what the owner sends next to the suggestion")
     ew.add_argument("token")
+    tl = sub.add_parser("travel-left", help="from a 🚌 card's ✓ Leaving: no more cards for that trip")
+    tl.add_argument("key")
     sub.add_parser("usage", help="how much of each AI allowance is used (Claude Code, Codex, Antigravity)")
     sub.add_parser("usage-card", help="from the 🔋 card's 🔄: refresh the figures and post the card again")
     sn = sub.add_parser("usage-snooze", help="from the 🔋 card's 💤: no 🔋 card for N hours")
@@ -169,6 +171,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "edit-watch":                  # from a tap, in the background: no config needed
         from . import edits
         edits.watch(a.token)
+        return 0
+    if a.cmd == "travel-left":                 # from a tap: no config needed
+        from . import travel
+        travel.left(a.key)
         return 0
     if a.cmd == "usage-card":                  # from a tap
         from . import actions

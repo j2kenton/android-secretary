@@ -532,3 +532,13 @@ at = "03:00"
 
 [[rule.actions]]
 type = "backup"
+
+# When to leave for an appointment away from home: a 🚌 card before a cautious leave time and a 🚶 one at
+# it, with 🗺 Routes and ✓ Leaving (travel.py; private.toml [travel]).
+[[rule]]
+name = "travel-watch"
+source = "clock"
+
+[[rule.actions]]
+type = "travel_watch"
+calendars = "@calendars"

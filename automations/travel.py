@@ -1,0 +1,371 @@
+"""When to leave for an appointment, by bus, allowing plenty of time (owner, 2026-12-14: "not the way they
+normally do it, if you're super optimistic... a realistic, allowing plenty of time"; "best effort, and if in
+doubt, let's be cautious, allow extra time... we can learn from that and improve as we go").
+
+Every few minutes the next day of the calendars in private.toml [travel] calendars (default: Personal) is read
+from the phone, with each event's location. A new event is looked at once by the assistant: in person, away
+from home? Where, and roughly how long by public transport, cautiously? Online events (a link for a place) never
+get that far. For each one that's a trip:
+
+- the leave time: with a Google Maps key ([travel] google_key, the Routes API), the bus Google would pick to
+  arrive SLACK_EARLY minutes early, then the one before it (the plan), with the later one named as the backup;
+  without one, the estimate padded (x PAD + EARLY), and never less than FLOOR minutes ("if it seems to be
+  somewhere in Jerusalem, just remind me an hour in advance");
+- a 🚌 card AHEAD minutes before it, and a 🚶 "leave now" card at it, each with 🗺 Routes (Google Maps, by public
+  transport) and ✓ Leaving (kept, with the time: what the next estimates learn from).
+
+Places the owner goes often: [travel.places] {"words in the title" = "address", or a table {address, minutes}}.
+Nothing here writes to a calendar or sends anything. var/travel.json keeps each event's verdict and each trip.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import re
+import shlex
+import tomllib
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta
+
+from . import android, paths
+from .paths import VAR
+
+log = logging.getLogger("automations")
+
+STORE = VAR / "travel.json"
+LOOK_EVERY = timedelta(minutes=5)
+SPAN = timedelta(hours=26)
+AHEAD = timedelta(minutes=20)       # the 🚌 card, this long before the leave time
+FLOOR = 60                          # minutes: never less (owner: "just remind me an hour in advance")
+PAD = 1.0                           # the estimate (already a cautious one: 1.3 on top was 40 minutes earlier than
+                                    # the owner really left, 2026-12-14), times this...
+EARLY = 10                          # ...plus this: arrive about 10 minutes early
+SLACK_EARLY = 20                    # with Google: the plan arrives this early; the backup at least BACKUP_EARLY
+BACKUP_EARLY = 5
+WALK_PAD = 5                        # with Google: extra minutes before the first walk
+HOME = ""                           # private.toml [travel] home
+ONLINE = re.compile(r"^\s*(https?://|www\.)|meet\.google|zoom\.us|teams\.microsoft", re.I)
+
+FIELDS = "event_id:title:begin:end:allDay:calendar_id:eventLocation:selfAttendeeStatus:eventStatus"
+ROW = re.compile(r"event_id=(?P<event>\d+), title=(?P<title>.*), begin=(?P<begin>\d+), end=(?P<end>\d+), "
+                 r"allDay=(?P<allDay>\d), calendar_id=(?P<cal>\d+), eventLocation=(?P<loc>.*), "
+                 r"selfAttendeeStatus=(?P<self>\d+), eventStatus=(?P<status>\w+)\s*$")
+
+JUDGE = """You help the owner get to appointments on time by public transport. They live in {home} and \
+don't drive. An event from their calendar:
+
+Title: {title}
+When: {when}
+Location field: {location}
+Places they go to (words in a title -> address): {places}
+
+Do they have to travel somewhere in person for it, away from home? Online calls, interviews, coaching \
+sessions with a video link, reminders, deadlines, work blocks and anything in their own building are not trips.
+If it is a trip, say where, as you'd type it into a map (an address if the title or location gives one, else \
+the neighbourhood or place and the city: "City Centre, Haifa"), a short label for a card ("Dentist, centre"), and \
+a cautious door-to-door estimate in minutes by bus or light rail from home, at that time of day: walking, \
+waiting and changes included, not the optimistic app figure. If unsure where it is, say so (sure: false).
+
+Answer with one line of JSON and nothing else:
+{{"trip": true or false, "where": "...", "label": "...", "minutes": 45, "sure": true or false}}"""
+
+
+# --- settings, store --------------------------------------------------------------------------------------
+
+def config() -> dict:
+    try:
+        return tomllib.loads(paths.PRIVATE.read_text(encoding="utf-8")).get("travel", {}) or {}
+    except (AttributeError, OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def _load() -> dict:
+    try:
+        return json.loads(STORE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(d: dict) -> None:
+    tmp = STORE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1))
+    tmp.replace(STORE)
+
+
+# --- the calendar -----------------------------------------------------------------------------------------
+
+def events(now: datetime, ids: set[int]) -> list[dict] | None:
+    """Timed events starting in the next SPAN in calendars `ids`: [{key, title, begin, location}]; None if
+    the phone can't be read."""
+    b, e = int(now.timestamp() * 1000), int((now + SPAN).timestamp() * 1000)
+    out = android.adb_output(f"content query --uri content://com.android.calendar/instances/when/{b}/{e} "
+                             f"--projection {FIELDS}", timeout=20)
+    if out is None:
+        return None
+    return parse_rows(out, ids, now)
+
+
+def parse_rows(out: str, ids: set[int], now: datetime) -> list[dict]:
+    rows = []
+    for line in out.splitlines():
+        m = ROW.search(line)
+        if not m or int(m["cal"]) not in ids or m["allDay"] == "1" or m["self"] == "2" or m["status"] == "2":
+            continue
+        begin = datetime.fromtimestamp(int(m["begin"]) / 1000)
+        if begin <= now:
+            continue
+        loc = "" if m["loc"] == "NULL" else m["loc"].strip()
+        rows.append({"key": f"{m['event']}@{int(m['begin']) // 1000}", "title": m["title"].strip(),
+                     "begin": begin, "location": loc})
+    return sorted(rows, key=lambda r: r["begin"])
+
+
+# --- is it a trip, and where ------------------------------------------------------------------------------
+
+def places(cfg: dict) -> dict[str, dict]:
+    """[travel.places]: {"words": "address"} or {"words": {address, minutes}} -> {"words": {address, minutes}}."""
+    out = {}
+    for k, v in (cfg.get("places") or {}).items():
+        out[k.lower()] = {"address": v, "minutes": 0} if isinstance(v, str) else \
+            {"address": str(v.get("address", "")), "minutes": int(v.get("minutes", 0) or 0)}
+    return out
+
+
+def known_place(title: str, cfg: dict) -> dict | None:
+    t = title.lower()
+    for words, p in places(cfg).items():
+        if all(w in t for w in words.split()):
+            return {"trip": True, "where": p["address"], "label": title[:40], "minutes": p["minutes"],
+                    "sure": True, "known": True}
+    return None
+
+
+def judge(ev: dict, cfg: dict, ask=None) -> dict | None:
+    """The verdict on one event: {trip, where, label, minutes, sure}; None if the assistant couldn't say
+    (asked again next time)."""
+    if ONLINE.search(ev["location"]):
+        return {"trip": False}
+    if found := known_place(ev["title"], cfg):
+        return found
+    if ask is None:
+        from . import assistant
+
+        def ask(p):
+            return assistant.ask(assistant.settings(), p, timeout=120)
+    places_ = "; ".join(f"{k} -> {v['address']}" for k, v in places(cfg).items()) or "none yet"
+    try:
+        text = ask(JUDGE.format(home=cfg.get("home") or "(not given: assume the city the place is in)", title=ev["title"], location=ev["location"] or "(empty)",
+                                when=ev["begin"].strftime("%A %d %b %H:%M"), places=places_))
+    except Exception as e:                       # noqa: BLE001 - any failure: try again on the next look
+        log.warning("travel: couldn't judge %r (%s)", ev["title"], e)
+        return None
+    for line in reversed(str(text).strip().splitlines()):
+        try:
+            d = json.loads(line.strip().strip("`"))
+        except ValueError:
+            continue
+        if isinstance(d, dict) and "trip" in d:
+            if not d.get("trip"):
+                return {"trip": False}
+            return {"trip": True, "where": str(d.get("where") or "").strip()[:120],
+                    "label": str(d.get("label") or ev["title"]).strip()[:40],
+                    "minutes": max(0, int(d.get("minutes") or 0)), "sure": bool(d.get("sure"))}
+    log.warning("travel: no verdict on %r", ev["title"])
+    return None
+
+
+# --- when to leave ----------------------------------------------------------------------------------------
+
+def lead_minutes(minutes: int, floor: int = FLOOR) -> int:
+    """Minutes before the start to leave: the estimate padded (x PAD + EARLY), rounded up to 5, at least `floor`."""
+    return max(floor, 5 * math.ceil((minutes * PAD + EARLY) / 5))
+
+
+def _secs(s) -> int:
+    return int(str(s or "0s").rstrip("s") or 0)
+
+
+def _t(s: str) -> datetime:
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
+
+
+def summarise(route: dict) -> dict | None:
+    """A Routes API route -> {leave (first departure less the walk before it), depart, arrive, legs: text}."""
+    steps = [s for leg in route.get("legs", []) for s in leg.get("steps", [])]
+    walk, parts, first, arrive = 0, [], None, None
+    for s in steps:
+        td = s.get("transitDetails")
+        if not td:
+            if first is None:
+                walk += _secs(s.get("staticDuration"))
+            continue
+        sd = td.get("stopDetails", {})
+        dep, arr = _t(sd["departureTime"]), _t(sd["arrivalTime"])
+        line = td.get("transitLine", {})
+        kind = (line.get("vehicle", {}).get("type") or "BUS").upper()
+        name = line.get("nameShort") or line.get("name") or "?"
+        what = {"BUS": "🚌", "LIGHT_RAIL": "🚊", "TRAM": "🚊", "RAIL": "🚆", "HEAVY_RAIL": "🚆"}.get(kind, "🚌")
+        stop = sd.get("departureStop", {}).get("name", "")
+        parts.append(f"{what} {name} {dep:%H:%M} from {stop}".strip())
+        first = first or dep
+        arrive = arr
+    if first is None:
+        return None
+    leave = first - timedelta(seconds=walk) - timedelta(minutes=WALK_PAD)
+    return {"leave": leave, "depart": first, "arrive": arrive, "legs": " → ".join(parts),
+            "walk": round(walk / 60)}
+
+
+def google_routes(origin: str, dest: str, arrive_by: datetime, key: str, opener=urllib.request.urlopen) -> list[dict]:
+    """Routes API, by public transport, arriving by `arrive_by`: each route summarised (summarise)."""
+    body = {"origin": {"address": origin}, "destination": {"address": dest}, "travelMode": "TRANSIT",
+            "arrivalTime": arrive_by.astimezone().isoformat(), "computeAlternativeRoutes": True,
+            "languageCode": "en", "regionCode": "IL"}
+    req = urllib.request.Request(
+        "https://routes.googleapis.com/directions/v2:computeRoutes", data=json.dumps(body).encode(), method="POST",
+        headers={"Content-Type": "application/json", "X-Goog-Api-Key": key,
+                 "X-Goog-FieldMask": "routes.legs.steps.staticDuration,routes.legs.steps.transitDetails"})
+    with opener(req, timeout=20) as r:
+        data = json.loads(r.read())
+    return [s for s in (summarise(rt) for rt in data.get("routes", [])) if s]
+
+
+def plan(ev: dict, verdict: dict, cfg: dict, routes=None) -> dict:
+    """{leave, how, backup}: with Google, the bus that arrives SLACK_EARLY early (the backup arrives at least
+    BACKUP_EARLY early); else the padded estimate. Never later than the FLOOR."""
+    begin, home = ev["begin"], cfg.get("home", HOME)
+    key = cfg.get("google_key", "")
+    if key and home and verdict.get("where"):
+        routes = routes or google_routes
+        try:
+            main = sorted(routes(home, verdict["where"], begin - timedelta(minutes=SLACK_EARLY), key),
+                          key=lambda r: r["arrive"])
+            spare = sorted(routes(home, verdict["where"], begin - timedelta(minutes=BACKUP_EARLY), key),
+                           key=lambda r: r["arrive"])
+        except Exception as e:                   # noqa: BLE001 - no route: the estimate
+            log.warning("travel: no Google route for %r (%s)", ev["title"], e)
+            main = spare = []
+        if main:
+            m = main[-1]
+            backup = next((r for r in reversed(spare) if r["depart"] > m["depart"]), None)
+            return {"leave": m["leave"], "how": m["legs"],
+                    "backup": f"if you miss it: {backup['legs'].split(' → ')[0]}" if backup else ""}
+    minutes = verdict.get("minutes") or 0
+    lead = lead_minutes(minutes, FLOOR if verdict.get("sure", True) else FLOOR + 15)
+    how = f"about {minutes} min by bus, plus slack" if minutes else "plenty of time, to be safe"
+    return {"leave": begin - timedelta(minutes=lead), "how": how, "backup": ""}
+
+
+# --- cards ------------------------------------------------------------------------------------------------
+
+def maps_url(dest: str, origin: str = "") -> str:
+    q = {"api": "1", "destination": dest, "travelmode": "transit"}
+    if origin:
+        q["origin"] = origin
+    return "https://www.google.com/maps/dir/?" + urllib.parse.urlencode(q)
+
+
+def nid(key: str) -> str:
+    return "travel-" + re.sub(r"[^0-9A-Za-z]", "-", key)
+
+
+def cards_due(d: dict, now: datetime) -> list[tuple[str, dict]]:
+    """("ahead" | "now", trip) for each card whose time has come, each once."""
+    out = []
+    for key, t in d.get("trips", {}).items():
+        if t.get("left") or not t.get("leave"):
+            continue
+        leave, begin = datetime.fromisoformat(t["leave"]), datetime.fromisoformat(t["begin"])
+        if now >= begin - timedelta(minutes=5):
+            continue
+        if now >= leave and not t.get("told_now"):
+            out.append(("now", {**t, "key": key}))
+        elif now >= leave - AHEAD and not t.get("told_ahead") and not t.get("told_now"):
+            out.append(("ahead", {**t, "key": key}))
+    return out
+
+
+def card(which: str, t: dict, now: datetime) -> tuple[str, str]:
+    leave, begin = datetime.fromisoformat(t["leave"]), datetime.fromisoformat(t["begin"])
+    if which == "now":
+        title = f"🚶 Time to leave: {t['label']} at {begin:%H:%M}"
+    else:
+        mins = max(1, round((leave - now).total_seconds() / 60))
+        title = f"🚌 Leave at {leave:%H:%M} (in {mins} min): {t['label']} at {begin:%H:%M}"
+    lines = [t.get("how") or ""] + ([t["backup"]] if t.get("backup") else [])
+    if not t.get("sure", True):
+        lines.append(f"Not sure exactly where: I took {t['where']}.")
+    return title, "\n".join(x for x in lines if x)
+
+
+def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: dict | None = None,
+          rows=None, ask=None, routes=None) -> list[str]:
+    """One tick (every minute): every LOOK_EVERY the calendar is read and new events judged and planned; then
+    any card whose time has come is posted, `post(which, trip)`. The keys of the cards posted."""
+    now = now or datetime.now()
+    cfg = config() if cfg is None else cfg
+    d = _load()
+    trips, seen = d.setdefault("trips", {}), d.setdefault("seen", {})
+    if ids and (rows is not None or now.isoformat() >= d.get("next_look", "")):
+        rows = rows if rows is not None else events(now, ids)
+        if rows is not None:
+            d["next_look"] = (now + LOOK_EVERY).isoformat(timespec="seconds")
+            keys = {ev["key"] for ev in rows}
+            for k in [k for k, t in trips.items() if k not in keys and t["begin"] > now.isoformat()
+                      and not t.get("told_ahead") and not t.get("told_now")]:
+                del trips[k]                     # moved (a new key) or gone: its plan goes too
+            for ev in rows:
+                if ev["key"] not in seen:
+                    v = judge(ev, cfg, ask)
+                    if v is None:
+                        continue
+                    seen[ev["key"]] = {**v, "title": ev["title"]}
+                v = seen[ev["key"]]
+                if not v.get("trip") or ev["key"] in trips and trips[ev["key"]].get("planned_at", "") > \
+                        (now - timedelta(hours=1)).isoformat():
+                    continue
+                if (ev["key"] in trips and (trips[ev["key"]].get("told_ahead") or trips[ev["key"]].get("told_now"))):
+                    continue                     # its card is out: keep its times
+                p = plan(ev, v, cfg, routes)
+                trips[ev["key"]] = {"title": ev["title"], "label": v.get("label") or ev["title"][:40],
+                                    "where": v.get("where", ""), "sure": v.get("sure", True),
+                                    "minutes": v.get("minutes", 0), "begin": ev["begin"].isoformat(),
+                                    "leave": p["leave"].isoformat(timespec="minutes"), "how": p["how"],
+                                    "backup": p["backup"], "planned_at": now.isoformat(timespec="minutes")}
+                log.info("travel: %s at %s: leave %s (%s)", trips[ev["key"]]["label"], ev["begin"].strftime("%H:%M"),
+                         p["leave"].strftime("%H:%M"), p["how"])
+    posted = []
+    for which, t in cards_due(d, now):
+        post(which, t)
+        trips[t["key"]]["told_ahead" if which == "ahead" else "told_now"] = now.isoformat(timespec="minutes")
+        posted.append(t["key"])
+    month_ago = (now - timedelta(days=30)).isoformat()
+    for k in [k for k, t in trips.items() if t["begin"] < month_ago]:
+        del trips[k]
+    for k in [k for k in seen if k not in trips and int(k.split("@")[1]) < (now - timedelta(days=2)).timestamp()]:
+        del seen[k]
+    _save(d)
+    return posted
+
+
+def left(key: str, now: datetime | None = None) -> bool:
+    """✓ Leaving: no more cards for it, and when kept (what the next estimates learn from)."""
+    now = now or datetime.now()
+    d = _load()
+    t = d.get("trips", {}).get(key)
+    if not t:
+        return False
+    t["left"] = now.isoformat(timespec="minutes")
+    _save(d)
+    log.info("travel: left for %s at %s (planned %s, starts %s)", t["label"], now.strftime("%H:%M"),
+             t["leave"][11:16], t["begin"][11:16])
+    return True
+
+
+def buttons(t: dict) -> list[tuple[str, str]]:
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    return [("🗺 Routes", android.cmd_open_url(maps_url(t["where"] or t["label"]))),   # from where the phone is
+            ("✓ Leaving", f"{run} travel-left {shlex.quote(t['key'])}")]
