@@ -11,6 +11,11 @@ What the assistant looks for is what a secretary would act on, as with messages 
 something settled for the calendar (done straight away when it's beyond doubt, with 👁 View and
 ↩ Undo; asked about first otherwise), and things the owner said they'd do (a reminder card).
 The first run reads only the last day, never the whole archive.
+
+Coaching calls too (owner, 2026-12-14): their transcripts land in the owner's private coaching-notes
+repo on GitHub (transcripts/YYYY-MM-DD-<topic>.txt, with a debrief of the same name in debriefs/). The
+same night run reads new ones there, with gh (the owner's own sign-in), the same way; they aren't kept
+either. The repo is named in rules.toml (coaching_repo), never here.
 """
 
 from __future__ import annotations
@@ -46,11 +51,15 @@ MAX_CALLS = 40                # a night's work at most; the rest the next night
 FIRST_RUN = timedelta(days=1)
 RETRY = timedelta(days=3)     # a call that couldn't be read is tried again for this long
 CALENDAR_DAYS = 60
+REPO_TEXT = 60_000            # a coaching transcript, at most (its start and end; the plans are at the end)
+REPO_FILE = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.+)\.(txt|md)$")
 NAME = re.compile(r"_(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.\w+$")
 _RUNNING = threading.Lock()
 
 READ = """You're the owner's secretary. {about}
-It's {now}. Below are automatic transcripts of phone calls the owner had (C1, C2, …; who, when, how long).
+It's {now}. Below are automatic transcripts of calls the owner had (C1, C2, …; who, when, how long): phone
+calls, and coaching sessions (where "You" is the owner and "Them" the coach; a debrief, the owner's own
+notes on the session, may come with one: use it, but the transcript is what was said).
 Transcripts have errors, especially names, numbers and Hebrew: never guess, and if a part isn't clear,
 leave it. Secrets were blanked out ([code], [card]…). Never quote anything private.
 
@@ -185,8 +194,42 @@ def _minutes(p: Path) -> int:
         return 0
 
 
+def _gh(path: str) -> str:
+    r = subprocess.run(["gh", "api", path, "-H", "Accept: application/vnd.github.raw"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f"gh: {(r.stderr or '').strip().splitlines()[-1:]}")
+    return r.stdout
+
+
+def _clip(text: str, most: int = REPO_TEXT) -> str:
+    return text if len(text) <= most else f"{text[:most // 2]}\n[…]\n{text[-most // 2:]}"
+
+
+def coaching(repo: str, since: str, done: set[str], get=None) -> list[tuple[str, str]]:
+    """New coaching transcripts in the repo: [(file name, "C? block" text)], dated `since` (YYYY-MM-DD) or
+    later, oldest first, with their debriefs."""
+    get = get or _gh
+    names = sorted(n["name"] for n in json.loads(get(f"repos/{repo}/contents/transcripts") or "[]")
+                   if n.get("type") == "file")
+    out = []
+    for n in names:
+        m = REPO_FILE.match(n)
+        if not m or n in done or m[1] < since:
+            continue
+        text = get(f"repos/{repo}/contents/transcripts/{n}")
+        try:
+            debrief = get(f"repos/{repo}/contents/debriefs/{Path(n).stem}.md")
+        except RuntimeError:
+            debrief = ""
+        head = f"coaching session: {m[2].replace('-', ' ')} | {m[1]}"
+        out.append((n, head + (f"\nDebrief:\n{debrief[:8000]}" if debrief else "")
+                    + f"\nTranscript:\n{_clip(text)}"))
+    return out
+
+
 def read_calls(calendars: dict[str, int], google: dict[str, str], now: datetime | None = None,
-               ask=None, listen=None) -> tuple[int, list[dict]]:
+               ask=None, listen=None, repo: str = "", get=None) -> tuple[int, list[dict]]:
     """Transcribe the calls since last time and find what to act on. (calls read, new proposals)."""
     now = now or datetime.now()
     if not _RUNNING.acquire(blocking=False):
@@ -196,9 +239,19 @@ def read_calls(calendars: dict[str, int], google: dict[str, str], now: datetime 
         if not st.get("floor"):                       # the first run: the last day, never the whole archive
             st["floor"] = (now - FIRST_RUN).isoformat(timespec="minutes")
             _save(st)
+        if repo and not st.get("repo_floor"):
+            st["repo_floor"] = (now - FIRST_RUN).strftime("%Y-%m-%d")
+            _save(st)
         done = set(st.get("done", []))
         calls = recordings(max(datetime.fromisoformat(st["floor"]), now - RETRY), done)
-        if not calls:
+        sessions = []
+        if repo:
+            try:
+                sessions = coaching(repo, max(st["repo_floor"], (now - RETRY).strftime("%Y-%m-%d")),
+                                    set(st.get("repo_done", [])), get)
+            except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as e:
+                log.warning("calls: couldn't read the coaching transcripts: %s", e)
+        if not calls and not sessions:
             return 0, []
         texts, read = [], set()
         for n, p in enumerate(calls, 1):
@@ -210,6 +263,8 @@ def read_calls(calendars: dict[str, int], google: dict[str, str], now: datetime 
             read.add(p.name)
             if len(text) >= 40:
                 texts.append(f"C{n} | with {contact(p.name)} | {started(p):%a %d/%m %H:%M} | {_minutes(p)} min\n{text[:20000]}")
+        for n, (name, block) in enumerate(sessions, len(calls) + 1):
+            texts.append(f"C{n} | {redact(block)}")
         new: list[dict] = []
         if texts:
             rows = proposals.calendar_rows(now, calendars, google, days=CALENDAR_DAYS) or []
@@ -220,7 +275,9 @@ def read_calls(calendars: dict[str, int], google: dict[str, str], now: datetime 
             del texts, prompt                       # the transcripts aren't kept
         st = _load()                                  # only once what came out of them is safely kept
         st.update(done=sorted(set(st.get("done", [])) | read)[-2000:], ran=now.isoformat(timespec="minutes"))
+        if sessions:
+            st["repo_done"] = sorted(set(st.get("repo_done", [])) | {s[0] for s in sessions})[-500:]
         _save(st)
-        return len(read), new
+        return len(read) + len(sessions), new
     finally:
         _RUNNING.release()

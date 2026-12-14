@@ -102,6 +102,35 @@ class CallTests(unittest.TestCase):
         self.assertEqual(n, 0)
         listen.assert_not_called()
 
+    def test_coaching_transcripts_from_the_repo_once_each_and_only_new(self):
+        files = {"transcripts": [{"type": "file", "name": "2026-12-09-old-session.txt"},
+                                 {"type": "file", "name": "2026-12-12-coding-coaching.txt"}],
+                 "transcripts/2026-12-12-coding-coaching.txt": "[00:21] Them: send me your times, card 4580123412341234\n"
+                                                              + "[01:00] You: I'll send availability tonight",
+                 "debriefs/2026-12-12-coding-coaching.md": "# Coding coaching\n- Send the coach availability"}
+        def get(path):
+            key = path.split("/contents/")[1]
+            if key not in files:
+                raise RuntimeError("gh: 404")
+            v = files[key]
+            return json.dumps(v) if isinstance(v, list) else v
+        ask = mock.Mock(return_value=Answer(json.dumps(
+            {"kind": "follow_up", "title": "Send the coach your availability", "when": "2026-12-12T10:00",
+             "why": "In your coaching session you said you'd send times."}), [], ""))
+        with mock.patch.object(calls, "datetime", wraps=datetime) as dt, \
+             mock.patch.object(proposals, "calendar_rows", return_value=[]):
+            dt.now.return_value = NOW
+            n, new = calls.read_calls({"Personal": 6}, {}, now=NOW, ask=ask, repo="me/notes", get=get)
+            again = calls.read_calls({"Personal": 6}, {}, now=NOW, ask=ask, repo="me/notes", get=get)
+        self.assertEqual(n, 1)                                            # the old one is before the first run
+        prompt = ask.call_args.args[0]
+        self.assertIn("coaching session: coding coaching", prompt)
+        self.assertIn("Send the coach availability", prompt)              # its debrief came with it
+        self.assertNotIn("4580123412341234", prompt)                      # secrets blanked
+        self.assertEqual([p["title"] for p in new], ["Send the coach your availability"])
+        self.assertEqual(again, (0, []))                                  # read once
+        self.assertNotIn("availability tonight", calls.STATE.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

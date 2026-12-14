@@ -791,7 +791,7 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
     threading.Thread(target=run, name="proposals", daemon=True).start()
 
 
-def calls_overnight(event, calendars: dict | None = None, copy_cfg: dict | None = None, **_):
+def calls_overnight(event, calendars: dict | None = None, copy_cfg: dict | None = None, coaching_repo: str = "", **_):
     """📞 The day's recorded calls, transcribed on the phone and read for what was settled (calls.py):
     a settled calendar item is done and reported (👁 View, ↩ Undo), the rest asked about. Not in a quiet
     time (the next night catches up)."""
@@ -801,7 +801,7 @@ def calls_overnight(event, calendars: dict | None = None, copy_cfg: dict | None 
 
     def run():
         try:
-            n, new = calls.read_calls(cals, _google_calendars(copy_cfg))
+            n, new = calls.read_calls(cals, _google_calendars(copy_cfg), repo=coaching_repo)
         except claude.ClaudeError as e:
             log.warning("calls: no answer (%s); read again next night", e)
             return FAILED

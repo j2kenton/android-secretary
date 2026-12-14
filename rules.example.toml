@@ -187,6 +187,7 @@ at = ["00:30"]
 type = "calls_overnight"
 calendars = "@calendars"
 copy_cfg = "@calendar_copy"
+# coaching_repo = "you/your-coaching-notes"   # optional: coaching transcripts in transcripts/ of a private GitHub repo (gh)
 
 # Friday midday (the weekend starts on Friday): up to three 💡 cards, ideas for
 # new automations from the week's notifications, each with "✅ Build it" (types
