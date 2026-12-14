@@ -51,7 +51,7 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(usage.check(notify), [])                      # told already
         title, text, buttons = cards[0]
         self.assertEqual(title, "🔋 AI allowance running low")
-        self.assertEqual(text.splitlines(), ["❌ Codex: 82% (wk), resets tomorrow",
+        self.assertEqual(text.splitlines(), ["🔺 Codex: 82% (wk), resets tomorrow",
                                              "% used:", "✅ Claude: 11% (5h) · 30% (wk)", "✅ Codex: 10% (5h)",
                                              "Secretary: Antigravity (AGY Gemini)"])
         self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
@@ -64,14 +64,14 @@ class UsageTests(unittest.TestCase):
         from datetime import datetime
         now = datetime(2026, 12, 14, 16, 0).timestamp()
         at = lambda d, h, m=0: datetime(2026, 12, d, h, m).timestamp()
-        self.assertEqual(usage._soon(at(16, 14, 12), now), "in 2 days")
+        self.assertEqual(usage._soon(at(16, 14, 12), now), "in 2D")
         self.assertEqual(usage._soon(at(15, 1), now), "tomorrow")
         self.assertEqual(usage._soon(at(14, 19), now), "in 3h")
         self.assertEqual(usage._soon(at(14, 16, 40), now), "in 40 min")
 
     def test_colours_by_how_much_is_used(self):
         self.assertEqual([usage.mark(u) for u in (0, 0.5, 0.51, 0.79, 0.8, 0.99, 1.0)],
-                         ["✅", "✅", "🟡", "🟡", "❌", "❌", "⛔"])
+                         ["✅", "✅", "🟡", "🟡", "🔺", "🔺", "⛔"])
         usage._put("Claude Code", [{"window": "5 hours", "used": 0.11, "resets": 1},
                                    {"window": "week", "used": 0.58, "resets": 1}])
         self.assertIn("🟡 Claude: 11% (5h) · 58% (wk)", usage.card_body(usage._load())[1])

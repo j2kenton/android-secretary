@@ -32,8 +32,9 @@ HALF = 0.5              # used: past this the line turns 🟡 (exactly half used
 
 
 def mark(used: float) -> str:
-    """Colour by how much is used (owner, 2026-12-14): ✅ up to half, 🟡 past half, ❌ from WARN, ⛔ used up."""
-    return "⛔" if used >= 0.995 else "❌" if used >= WARN else "🟡" if used > HALF else "✅"
+    """Colour by how much is used (owner, 2026-12-14): ✅ up to half, 🟡 past half, 🔺 from WARN (red, and a
+    warning shape, not just a colour: an ❌ "makes it feel like there's really nothing left"), ⛔ used up."""
+    return "⛔" if used >= 0.995 else "🔺" if used >= WARN else "🟡" if used > HALF else "✅"
 PROBE_HOURS = 3
 MARKER = "android-secretary usage check"
 from .android import PROOT_DISTRO
@@ -222,14 +223,14 @@ def _when(ts) -> str:
 
 
 def _soon(ts, now: float | None = None) -> str:
-    """When, for the card (owner, 2026-12-14): "tomorrow" or "in N days" by the calendar; later today "in 3h"
+    """When, for the card (owner, 2026-12-14): "tomorrow" or "in ND" (days) by the calendar; later today "in 3h"
     (or "in 40 min")."""
     if not ts:
         return ""
     now = time.time() if now is None else now
     days = (datetime.fromtimestamp(float(ts)).date() - datetime.fromtimestamp(now).date()).days
     if days >= 2:
-        return f"in {days} days"
+        return f"in {days}D"                     # owner, 2026-12-14: "D", not "days"
     if days == 1:
         return "tomorrow"
     mins = max(1, round((float(ts) - now) / 60))
@@ -252,7 +253,7 @@ def lines(d: dict, only_alerts: bool = False) -> list[tuple[str, str]]:
             resets = f", resets {_when(r.get('resets'))}" if r.get("resets") else ""
             key = f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}" if level else ""
             out.append((key, f"{mark(used)} {tool}, {r['window']}: {what}{resets}"))
-    out.sort(key=lambda x: (not x[1].startswith("⛔"), not x[1].startswith("❌")))
+    out.sort(key=lambda x: (not x[1].startswith("⛔"), not x[1].startswith("🔺")))
     return out
 
 
@@ -305,9 +306,9 @@ def card_body(d: dict) -> tuple[list[str], str]:
             keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
             resets = f"resets {_soon(r.get('resets'))}" if r.get("resets") else ""
             # used up: the title says so ("used up:"), so just when it resets
-            if level == "out":                     # "⛔ AGY 3rd-pty (wk): resets in 2 days"
+            if level == "out":                     # "⛔ AGY 3rd-pty (wk): resets in 2D"
                 top.append(f"{mark(used)} {name} ({win})" + (f": {resets}" if resets else ""))
-            else:                                  # "❌ Codex: 82% (wk), resets tomorrow"
+            else:                                  # "🔺 Codex: 82% (wk), resets tomorrow"
                 top.append(f"{mark(used)} {name}: " + ", ".join(filter(None, [f"{round(used * 100)}% ({win})", resets])))
     top.sort(key=lambda t: not t.startswith("⛔"))
     lines_ = top + (["% used:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
