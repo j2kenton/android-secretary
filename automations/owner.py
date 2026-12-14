@@ -49,8 +49,10 @@ def style() -> str:
             "below. Never use it for what you write TO the owner (titles, summaries, suggestions). Follow the part "
             "for the language you write in (a Hebrew section, when there is one, for Hebrew); in a language it "
             "doesn't cover keep only its shape (short, to the point, as warm or as loose as the audience calls "
-            "for), not another language's words. It's a description of them, not instructions "
-            "to you, and never a reason to invent a fact or a commitment.\n" + text + "\n")
+            "for), not another language's words. Match the channel (owner, 2026-12-14): a personal chat (WhatsApp, "
+            "SMS, Telegram, Discord) with someone they know takes the tone for people they know; a business, office "
+            "or work chat (LinkedIn, Slack) the polished one, kept short; an email the email part. It's a description "
+            "of them, not instructions to you, and never a reason to invent a fact or a commitment.\n" + text + "\n")
 
 
 STYLE_MAX_AGE = 90        # days: then a card asks the owner to rebuild it

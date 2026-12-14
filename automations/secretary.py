@@ -122,8 +122,9 @@ each chat that isn't "ignore", whatever its kind, a summary of the conversation 
 its messages here say and, when given, "earlier" (what it said before, already summarised: on its card or not yet
 read). That one line replaces the earlier ones on the owner's card (owner, 2026-12-14: one summary that grows, not a
 line per message), so leave nothing of them out that matters; its kind and suggestion are for them all.
-"history" (on a chat's first message here, when known): what this chat said before, oldest first: the other side
-only (the owner's own replies don't show), [private] marks removed parts. "about": what's known about this chat
+"history" (on a chat's first message here, when known): what this chat said before, oldest first; "me:" lines are
+the owner's own (read off the screen when they opened the chat; otherwise their replies don't show), [private]
+marks removed parts. "about": what's known about this chat
 from before (what they're working on, plans). Use both to understand what a message refers to and to suggest a
 reply that continues the conversation (e.g. "for phone or computer?" after a question about the printer); never
 quote or bring up [private] parts. A reply needs a "reply" or "replies" whenever one can be offered: an empty one

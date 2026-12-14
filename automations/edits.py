@@ -4,7 +4,10 @@ When the owner taps "✏️ Open with reply", WhatsApp opens with the suggestion
 is, change it, or write something else. Right after that tap only, watch() reads that chat on the screen (adb,
 uiautomator) for at most a minute, until a new message of theirs appears (or, if
 they haven't sent yet, what they've typed by then: the direction they took), and keeps the pair (suggested, sent) in
-var/secretary/edits.jsonl (secrets blanked; private, never in git). No other screen is ever read.
+var/secretary/edits.jsonl (secrets blanked; private, never in git). That first look, and one after "💬 Open
+chat" from a card, also puts what's on screen of that chat into the chat memory (memory.py): the owner's own
+side, which notifications never show. Only a chat the owner opened from a card, checked by its header; one look,
+no scrolling. No other screen is ever read.
 
 Once enough pairs are in, review() asks Claude for a clear pattern (seen several times) in how what they send
 differs from what was suggested (they ask a question first, they're shorter, warmer…), and a card asks the owner
@@ -53,14 +56,25 @@ def _save(path, data) -> None:
     tmp.replace(path)
 
 
-def offer(chat: str, said: str, suggested: str) -> str:
-    """Remember a suggestion on a card; the shell to add to its button, which starts the watch."""
-    token = hashlib.sha1(f"{chat}|{suggested}".encode()).hexdigest()[:12]
+def _pend(entry: dict, command: str) -> str:
+    token = hashlib.sha1(json.dumps(entry, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
     pending = {k: v for k, v in _load(PENDING, {}).items() if v.get("at", 0) > time.time() - 2 * 86400}
-    pending[token] = {"chat": chat, "said": said[:200], "suggested": suggested[:500], "at": time.time()}
+    pending[token] = {**entry, "at": time.time()}
     _save(PENDING, pending)
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
-    return f"; (nohup {run} edit-watch {token} >/dev/null 2>&1 &)"
+    return f"; (nohup {run} {command} {token} >/dev/null 2>&1 &)"
+
+
+def offer(chat: str, said: str, suggested: str, key: str = "", group: bool = False, app: str = "WhatsApp") -> str:
+    """Remember a suggestion on a card; the shell to add to its button, which starts the watch. `chat`: its
+    name as on screen; `key`: its key in the chat memory (memory.py), to fill in from the screen."""
+    return _pend({"chat": chat, "said": said[:200], "suggested": suggested[:500], "key": key, "group": group,
+                  "app": app}, "edit-watch")
+
+
+def look(chat: str, key: str, group: bool = False) -> str:
+    """For a "💬 Open chat" button: the shell that, once the chat is open, reads it once for the chat memory."""
+    return _pend({"chat": chat, "key": key, "group": group}, "chat-read")
 
 
 def _dump() -> str:
@@ -68,8 +82,9 @@ def _dump() -> str:
                               "cat /data/local/tmp/sec-ui.xml; rm -f /data/local/tmp/sec-ui.xml", timeout=30) or ""
 
 
-def screen(xml: str) -> tuple[list[str], str] | None:
-    """A WhatsApp chat on screen: (the owner's own messages, oldest first; what's in the box); else None."""
+def chat_on_screen(xml: str) -> dict | None:
+    """A WhatsApp chat on screen: {"name" (its header), "box" (what's typed), "rows": [{"mine", "text", "time",
+    "sender"}] oldest first}; else None."""
     if 'package="com.whatsapp"' not in xml or f'{WA}entry' not in xml:
         return None
     try:
@@ -77,17 +92,77 @@ def screen(xml: str) -> tuple[list[str], str] | None:
     except ET.ParseError:
         return None
     parent = {c: p for p in root.iter() for c in p}
-    box = next((n.get("text", "") for n in root.iter() if n.get("resource-id") == WA + "entry"), "")
-    mine = []
+
+    def first(node, *ids):
+        return next((x.get("text", "") for x in node.iter() if x.get("resource-id") in [WA + i for i in ids]), "")
+    rows = []
     for n in root.iter():
         if n.get("resource-id") != WA + "message_text":
             continue
         row = n                     # the biggest part of the screen holding this message and no other
         while row in parent and sum(1 for x in parent[row].iter() if x.get("resource-id") == WA + "message_text") == 1:
             row = parent[row]
-        if any(x.get("resource-id") == WA + "status" for x in row.iter()):    # ✓✓ ticks: one of theirs
-            mine.append(n.get("text", ""))
-    return mine, box
+        rows.append({"mine": any(x.get("resource-id") == WA + "status" for x in row.iter()),   # ✓✓ ticks: theirs
+                     "text": n.get("text", ""), "time": first(row, "date"),
+                     "sender": first(row, "name_in_group_tv", "name_in_group")})
+    return {"name": first(root, "conversation_contact_name"), "box": first(root, "entry"), "rows": rows}
+
+
+def screen(xml: str) -> tuple[list[str], str] | None:
+    """A WhatsApp chat on screen: (the owner's own messages, oldest first; what's in the box); else None."""
+    c = chat_on_screen(xml)
+    return None if c is None else ([r["text"] for r in c["rows"] if r["mine"]], c["box"])
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", name or "").strip().lower()
+
+
+def remember(p: dict, xml: str, now: datetime | None = None) -> int:
+    """What's on screen of the chat the owner opened from a card, into the chat memory (owner, 2026-12-14:
+    their own side never shows in notifications). Only when the header is that chat; one look, no scrolling.
+    The owner's own messages as "me"; in a group, only theirs (others' names aren't reliable on screen)."""
+    from . import memory
+    c = chat_on_screen(xml)
+    if not c or not p.get("key") or not c["name"] or _plain(c["name"]) != _plain(p["chat"]):
+        return 0
+    now = now or datetime.now()
+    since = (now - timedelta(days=memory.HISTORY_DAYS)).strftime(memory.FMT)
+    known = {(r.get("sender") == "me", " ".join(r.get("text", "").split())) for r in memory._read(memory.KEPT)
+             + memory._read(memory.PENDING) if r.get("chat") == p["key"] and r.get("at", "") >= since}
+    added = 0
+    for r in c["rows"]:
+        text = " ".join(r["text"].split())
+        if not text or (r["mine"], text) in known or (p.get("group") and not r["mine"]):
+            continue
+        at = now
+        m = re.match(r"(\d{1,2}):(\d{2})\s*([AaPp][Mm])?", r["time"] or "")
+        if m:
+            h = int(m[1]) % 12 + (12 if (m[3] or "").lower() == "pm" else 0) if m[3] else int(m[1])
+            at = now.replace(hour=h, minute=int(m[2]))
+            if at > now:
+                at -= timedelta(days=1)            # shown with a time only: today, or yesterday if later
+        if memory.add(p["key"], p["chat"], "me" if r["mine"] else p["chat"], text, at.strftime(memory.FMT)):
+            known.add((r["mine"], text))
+            added += 1
+    if added:
+        log.info("chat memory: %d messages read from the screen", added)
+    return added
+
+
+def read_chat(token: str, dump=_dump, sleep=time.sleep) -> int:
+    """After "💬 Open chat": one look once the chat is open (a few tries while it opens)."""
+    pending = _load(PENDING, {})
+    p = pending.pop(token, None)
+    if not p:
+        return 0
+    _save(PENDING, pending)
+    for _ in range(5):
+        sleep(3)
+        xml = dump()
+        if chat_on_screen(xml):
+            return remember(p, xml)
+    return 0
 
 
 def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time) -> dict | None:
@@ -99,7 +174,8 @@ def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time) -> dict | N
     _save(PENDING, pending)
     start, before, away, typed = clock(), None, None, ""
     while clock() - start < WATCH:
-        seen = screen(dump())
+        last = dump()
+        seen = screen(last)
         if seen is None:
             away = away or clock()
             if before is not None and clock() - away > AWAY:
@@ -110,6 +186,7 @@ def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time) -> dict | N
             typed = box
             if before is None:
                 before = set(mine)          # what was there already
+                remember(p, last)           # and the conversation so far, into the chat memory
             else:
                 new = [t for t in mine if t and t not in before]
                 if new and not box.strip():
@@ -126,7 +203,8 @@ def _norm(s: str) -> str:
 
 
 def record(p: dict, sent: str, sent_yet: bool = True) -> dict:
-    row = {"at": datetime.now().isoformat(timespec="minutes"), "chat": p["chat"], "said": redact(p["said"]),
+    row = {"at": datetime.now().isoformat(timespec="minutes"), "chat": p["chat"], "app": p.get("app", ""),
+           "said": redact(p["said"]),
            "suggested": redact(p["suggested"]), "sent": redact(sent[:600]),
            "same": _norm(sent) == _norm(p["suggested"]), **({} if sent_yet else {"unsent": True})}
     DIR.mkdir(parents=True, exist_ok=True)
@@ -154,7 +232,9 @@ REVIEW = """You help a personal secretary suggest better replies. Below are repl
 messages, each with what the owner actually sent instead (oldest first; "same" means sent as suggested).
 Find at most 2 clear patterns, each seen in at least 3 of them, in how what the owner sends differs from the
 suggestion: e.g. they ask a clarifying question before agreeing, are shorter, warmer, add a greeting, drop emoji,
-answer in another language, or the suggestion's idea was wrong for a kind of message. Only what the pairs show.
+answer in another language, or the suggestion's idea was wrong for a kind of message. "app" is the channel: a
+pattern that holds in one kind of channel only (a personal chat, work, email) says so ("In WhatsApp chats: …").
+"unsent" means not sent within a minute: what they had typed, the direction they took. Only what the pairs show.
 Skip anything under "Known" or "Declined".
 For each, one JSON line and nothing else (or NONE):
 {{"habit": "<an instruction for future suggested replies, under 120 chars>", "evidence": "<e.g. 4 of 9 replies>",
@@ -175,8 +255,9 @@ def review(ask=None) -> list[dict]:
     if len(rows) - st.get("reviewed", 0) < MIN_NEW:
         return []
     items = st.setdefault("items", {})
-    listing = "\n".join(json.dumps({"they said": r["said"], "suggested": r["suggested"], "sent": r["sent"],
-                                    "same": r["same"]}, ensure_ascii=False) for r in rows[-40:])
+    listing = "\n".join(json.dumps({"app": r.get("app", ""), "they said": r["said"], "suggested": r["suggested"],
+                                    "sent": r["sent"], "same": r["same"], **({"unsent": True} if r.get("unsent") else {})},
+                                   ensure_ascii=False) for r in rows[-40:])
     prompt = REVIEW.format(known="; ".join(h["habit"] for h in items.values() if h["state"] in ("yes", "open")) or "none",
                            declined="; ".join(h["habit"] for h in items.values() if h["state"] == "no") or "none",
                            pairs=listing)

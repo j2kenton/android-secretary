@@ -1840,12 +1840,14 @@ def _open_chat_button(r: dict, book: dict) -> tuple[str, str]:
     is known (the label says so)."""
     if r.get("package") == "com.whatsapp":
         jid = _chat_jid(r["title"])
+        group = grp.parse(r["title"], "", lambda t: False)[0]
+        look = edits.look(group or sch.clean(r["title"]), _chat_nid(r) or "", bool(group))   # read once, once open
         if jid:
-            return ("💬 Open chat", android.cmd_open_whatsapp_chat(jid))
-        if not grp.parse(r["title"], "", lambda t: False)[0]:
+            return ("💬 Open chat", android.cmd_open_whatsapp_chat(jid) + look)
+        if not group:
             cmd = android.cmd_open_whatsapp_number(_contacts(book).get(sch.clean(r["title"]), ""))
             if cmd:
-                return ("💬 Open chat", cmd)
+                return ("💬 Open chat", cmd + look)
     if r.get("package") in ("com.samsung.android.messaging", "com.google.android.apps.messaging"):
         number = _contacts(book).get(sch.clean(r["title"]), "") or (sch.clean(r["title"]) if re.fullmatch(r"\+?[\d -]{7,}", sch.clean(r["title"])) else "")
         if number:
@@ -1879,7 +1881,7 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
     def typed(text: str) -> str:
         """Open the chat with `text` typed in (a group's: copied, to paste); then what the owner really
         sends there is kept next to it, to learn from (edits.py, owner, 2026-12-14)."""
-        learn = edits.offer(title, r.get("summary", ""), text)
+        learn = edits.offer(title, r.get("summary", ""), text, key=_chat_nid(r) or "", group=bool(group))
         if group:
             return (f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "
                     f"{android.BIN}/termux-toast 'Reply copied: paste and send'{learn}") if jid \
@@ -1892,9 +1894,11 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
         buttons = [(f"✏️ {_label(o)}", typed(o)) for o in options]
     else:
         suggested = r["reply"]
-        second = ("💬 Open chat", android.cmd_open_whatsapp_chat(jid)) if jid else ("📋 Copy reply", android.cmd_copy(r["reply"]))
+        look = edits.look(title, _chat_nid(r) or "", bool(group))   # once open, read once for the chat memory
+        second = ("💬 Open chat", android.cmd_open_whatsapp_chat(jid) + look) if jid \
+            else ("📋 Copy reply", android.cmd_copy(r["reply"]))
         if not jid and not group and android.cmd_open_whatsapp_number(number or ""):
-            second = ("💬 Open chat", android.cmd_open_whatsapp_number(number))
+            second = ("💬 Open chat", android.cmd_open_whatsapp_number(number) + look)
         buttons = [("✏️ Open with reply", typed(r["reply"])), second]
     _card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {suggested}",
                          buttons, "default", which=SNOOZE,

@@ -19,8 +19,9 @@ def row(text, mine):
             f'<node resource-id="com.whatsapp:id/date" {WA} text="09:06" />{status}</node>')
 
 
-def chat(rows, box=""):
+def chat(rows, box="", name="James"):
     return ('<?xml version="1.0"?><hierarchy rotation="0"><node ' + WA + ' text="">'
+            + f'<node resource-id="com.whatsapp:id/conversation_contact_name" {WA} text="{name}" />'
             + "".join(rows) + f'<node resource-id="com.whatsapp:id/entry" {WA} text="{box}" /></node></hierarchy>')
 
 
@@ -97,7 +98,43 @@ class WatchTests(unittest.TestCase):
         self.assertIn("edit-watch", cmd)
         self.assertIn("nohup", cmd)
         pending = json.loads(edits.PENDING.read_text())
-        self.assertEqual(next(iter(pending.values()))["suggested"], "will do!")
+        watch = [v for v in pending.values() if "suggested" in v]
+        self.assertEqual(watch[0]["suggested"], "will do!")
+        self.assertTrue(watch[0]["key"].startswith("person-"))
+        self.assertIn("chat-read", dict(card.call_args.args[3])["💬 Open chat"])     # opening it reads it once too
+
+
+class ChatMemoryTests(unittest.TestCase):
+    """Owner, 2026-12-14: a chat opened from a card is read once, so the memory has the owner's side too."""
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        for k, v in (("DIR", d), ("PENDING", d / "p.json"), ("LOG", d / "e.jsonl"), ("HABITS", d / "h.json")):
+            self.enterContext(mock.patch.object(edits, k, v))
+        from automations import memory
+        self.memory = memory
+        self.enterContext(mock.patch.object(memory, "DIR", d / "memory"))
+
+    def test_both_sides_once_and_only_the_right_chat(self):
+        from datetime import datetime
+        now = datetime(2026, 12, 14, 10, 0)
+        xml = chat([row("Pray for me", False), row("will do! good luck", True)])
+        p = {"chat": "James", "key": "person-abc", "group": False}
+        self.assertEqual(edits.remember(p, xml, now), 2)
+        self.assertEqual(edits.remember(p, xml, now), 0)                       # already there
+        lines = self.memory.history("person-abc", now)
+        self.assertTrue(any("me: will do! good luck" in l for l in lines))
+        self.assertTrue(any("James: Pray for me" in l for l in lines))
+        self.assertEqual(edits.remember({**p, "key": "person-x"}, chat([row("hi", True)], name="Dana"), now), 0)
+
+    def test_in_a_group_only_their_own(self):
+        from datetime import datetime
+        xml = chat([row("who's bringing chairs?", False), row("I can", True)], name="Shul")
+        self.assertEqual(edits.remember({"chat": "Shul", "key": "chat-1", "group": True}, xml, datetime(2026, 12, 14, 10)), 1)
+
+    def test_read_chat_waits_for_the_chat_to_open(self):
+        token = edits.look("James", "person-abc").split("chat-read ")[1].split()[0]
+        shots = iter(["<hierarchy/>", chat([row("ok", True)])])
+        self.assertEqual(edits.read_chat(token, dump=lambda: next(shots), sleep=lambda s: None), 1)
 
 
 if __name__ == "__main__":
