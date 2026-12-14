@@ -213,7 +213,7 @@ def heal_adb() -> bool:
             if serial:
                 log.info("adb had dropped; reconnected (%s)", serial)
             else:
-                log.info("adb is down and didn't reconnect: is Wireless debugging on? (next try in %d min)",
+                log.info("adb is down and didn't reconnect: is the phone on Wi-Fi with Wireless debugging on? (next try in %d min)",
                          HEAL_EVERY // 60)
         finally:
             _healing["busy"] = False

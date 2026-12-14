@@ -1,7 +1,7 @@
 """After a reboot, get adb back: bin/automations adb [--wait MINUTES].
 
 A reboot turns Wireless debugging off, and only the owner can turn it back on
-(this never changes a phone setting). With --wait, a card says what to turn on
+(this never changes a phone setting); it needs a Wi-Fi connection. With --wait, a card says what to do
 and opens Developer options when tapped; once it's on, adb reconnects by itself
 and the card goes away.
 """
@@ -15,14 +15,16 @@ import time
 from . import android
 
 NOTIF_ID = "adb-reconnect"
-TITLE = "🔌 Turn on Wireless debugging"
-TEXT = ("The phone restarted, so I can't clear other apps' notifications or mark chats "
-        "read yet. Turn on Wireless debugging (in Developer options, or its Quick "
-        "Settings tile) and I'll reconnect by myself. If it's already on, or shows no "
-        "IP address and port, turn it off and on again: after a restart that's often needed.")
-OFF = ("adb isn't connected: turn on Wireless debugging (Settings > Developer options; if "
-       "it's already on, turn it off and on again), then run this again. Never set up? "
-       "SETUP.md step 5.")
+# Owner, 2026-12-14: say "restart" (on after a reboot, it often shows no address until turned off and on), and
+# that it needs Wi-Fi: Wireless debugging only runs while the phone is connected to a Wi-Fi network.
+TITLE = "🔌 Restart Wireless debugging (needs Wi-Fi)"
+TEXT = ("The phone restarted, so I can't clear other apps' notifications or mark chats read "
+        "yet. 1. Connect to a Wi-Fi network: Wireless debugging doesn't work on mobile data. "
+        "2. Turn Wireless debugging off and on again (in Developer options, or its Quick "
+        "Settings tile) until it shows an IP address and port. I'll reconnect by myself.")
+OFF = ("adb isn't connected. Connect to Wi-Fi (Wireless debugging doesn't work on mobile data), "
+       "then turn Wireless debugging off and on again (Settings > Developer options) and run "
+       "this again. Never set up? SETUP.md step 5.")
 POLL_SECONDS = 20
 SCAN_EVERY = 6          # the slower scan of local ports, every SCAN_EVERY polls (two minutes)
 
