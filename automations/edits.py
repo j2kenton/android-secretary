@@ -9,7 +9,7 @@ most a minute: the box's latest text, until they tap Send (the box empties), lea
 var/secretary/edits.jsonl (secrets blanked; private, never in git). If the events can't be followed, it falls
 back to looking at the screen every few seconds.
 
-When the watch ends and they're still in that chat, once after "💬 Open chat" from a card, and once after they
+As the watch starts (or when it ends, if the chat wasn't open yet), once after "💬 Open chat" from a card, and once after they
 tap a WhatsApp notification (it leaves the shade and that chat is on screen: opened()), what's on screen
 of that chat goes into the chat memory (memory.py): the owner's own side, which notifications never show, and
 anything they missed. Only a chat the owner opened from a card, checked by its header; one look, no scrolling.
@@ -215,19 +215,35 @@ def remember(p: dict, xml: str, now: datetime | None = None) -> int:
     return added
 
 
+LOOKS = 8            # looks after a tap, a second apart, until that chat is on screen (a read takes about 1.3s)
+
+
+def _first_match(chats: list[dict], dump, sleep, looks: int = LOOKS) -> tuple[dict, str] | tuple[None, str]:
+    """Look right away and then every second (owner, 2026-12-14: a few seconds in a chat before moving on is
+    normal, so the first look can't wait): the first of `chats` whose header shows, and the screen."""
+    why = "no WhatsApp chat on screen"
+    for i in range(looks):
+        sleep(0.7 if i == 0 else 1)          # the chat opening
+        xml = dump()
+        c = chat_on_screen(xml)
+        if c:
+            hit = next((p for p in chats if c["name"] and _plain(p["chat"]) == _plain(c["name"])), None)
+            if hit:
+                return hit, xml
+            why = "a different chat on screen"
+    log.info("chat memory: screen read skipped (%s)", why)
+    return None, ""
+
+
 def read_chat(token: str, dump=_dump, sleep=time.sleep) -> int:
-    """After "💬 Open chat": one look once the chat is open (a few tries while it opens)."""
+    """After "💬 Open chat" or a tap on a chat's card: one read once that chat is open."""
     pending = _load(PENDING, {})
     p = pending.pop(token, None)
     if not p:
         return 0
     _save(PENDING, pending)
-    for _ in range(5):
-        sleep(3)
-        xml = dump()
-        if chat_on_screen(xml):
-            return remember(p, xml)
-    return 0
+    hit, xml = _first_match([p], dump, sleep)
+    return remember(hit, xml) if hit else 0
 
 
 _OPENED = threading.Lock()
@@ -249,17 +265,8 @@ def opened(titles: list[str], dump=_dump, sleep=time.sleep) -> int:
     if not chats or not _OPENED.acquire(blocking=False):
         return 0
     try:
-        for _ in range(3):
-            sleep(2)
-            xml = dump()
-            c = chat_on_screen(xml)
-            if c:
-                hit = next((p for p in chats if _plain(p["chat"]) == _plain(c["name"])), None)
-                if not hit:
-                    log.info("chat memory: a notification went, but a different chat is on screen")
-                return remember(hit, xml) if hit else 0
-        log.info("chat memory: a notification went, but no WhatsApp chat came on screen")
-        return 0
+        hit, xml = _first_match(chats, dump, sleep)
+        return remember(hit, xml) if hit else 0
     finally:
         _OPENED.release()
 
@@ -284,13 +291,16 @@ def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time, events=_eve
     if not p:
         return None
     _save(PENDING, pending)
+    hit, xml = _first_match([p], dump, sleep, looks=2)   # the conversation so far, while they're surely there
+    if hit:                                             # (about a second; it can't run alongside the events)
+        remember(hit, xml)
     out = events()
     kind, text = parse_events(out) if out is not None else ("err", "")
     if kind == "err":
         log.info("edits: screen events not available; looking every %ds instead", EVERY)
         return _poll(p, dump, sleep, clock)
-    if kind != "left":
-        remember(p, dump())             # still there: the conversation so far, into the chat memory
+    if not hit and kind != "left":
+        remember(p, dump())             # not open yet at the start, still there now
     if kind == "sent" and text.strip():
         return record(p, text)
     if text.strip() and _norm(text) != _norm(p["suggested"]):   # not sent: the direction they took

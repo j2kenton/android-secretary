@@ -162,12 +162,20 @@ class EventTests(unittest.TestCase):
         looks = []
         out = "\n".join(["T " + ev("TYPE_VIEW_TEXT_CHANGED", text="", before="will do!", removed=8), "SENT"])
         with mock.patch.object(edits, "remember") as rem:
-            got = edits.watch(token, dump=lambda: looks.append(1) or "<x/>", events=lambda: out)
-        self.assertEqual((got["sent"], got["same"], len(looks), rem.call_count), ("will do!", False, 1, 1))
+            got = edits.watch(token, dump=lambda: looks.append(1) or "<x/>", sleep=lambda s: None, events=lambda: out)
+        self.assertEqual((got["sent"], got["same"], len(looks), rem.call_count), ("will do!", False, 3, 1))
+
+    def test_the_chat_is_read_first_while_they_are_there(self):
+        token = edits.offer("James", "x", "will do!", key="person-abc").split("edit-watch ")[1].split()[0]
+        order = []
+        with mock.patch.object(edits, "remember", side_effect=lambda *a: order.append("read")):
+            edits.watch(token, dump=lambda: chat([row("hi", False)]), sleep=lambda s: None,
+                        events=lambda: order.append("events") or "LEFT")
+        self.assertEqual(order, ["read", "events"])
 
     def test_left_quickly_no_screen_read(self):
         token = edits.offer("James", "x", "will do!").split("edit-watch ")[1].split()[0]
-        got = edits.watch(token, dump=lambda: self.fail("read the screen"), events=lambda: "LEFT")
+        got = edits.watch(token, dump=lambda: "<hierarchy/>", sleep=lambda s: None, events=lambda: "LEFT")
         self.assertIsNone(got)
 
 
