@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import shlex
 import threading
@@ -77,8 +78,19 @@ END { if (!done) flush() }
 """
 
 
+PAUSED = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "var", "screen-read-off")
+
+
+def paused() -> bool:
+    """Screen reading is off while var/screen-read-off exists. Android's uiautomator (dump and events) suspends the
+    phone's other accessibility services while it runs, which can break apps that rely on one (Wispr Flow's bubble)."""
+    return os.path.exists(PAUSED)
+
+
 def _events() -> str | None:
     """A minute of the screen's events, filtered on the phone (EVENTS_AWK); None if adb isn't reachable."""
+    if paused():
+        return None
     return android.adb_output(f"timeout {WATCH} uiautomator events 2>&1 | awk {shlex.quote(EVENTS_AWK)}",
                               timeout=WATCH + 20)
 
@@ -141,6 +153,8 @@ def look(chat: str, key: str, group: bool = False, looks: int = 0) -> str:
 def _dump() -> str:
     """The screen as XML; "" if adb isn't reachable; "ERR: <why>" if Android wouldn't read it (often: the screen
     wasn't still, "could not get idle state")."""
+    if paused():
+        return "ERR: screen reading is paused (var/screen-read-off)"
     out = android.adb_output("rm -f /data/local/tmp/sec-ui.xml; uiautomator dump /data/local/tmp/sec-ui.xml 2>&1 "
                              "| tail -1 | sed 's/^/STATUS: /'; cat /data/local/tmp/sec-ui.xml 2>/dev/null; "
                              "rm -f /data/local/tmp/sec-ui.xml", timeout=30)
