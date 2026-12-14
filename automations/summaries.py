@@ -69,10 +69,14 @@ def post(name: str, title: str, items, nid: str | None = None, priority: str = "
         who = meta.get("to") or to
         via = targets.setdefault(who, forward.target(who))
         old = before.get(i) or {}
-        if (old.get("line"), old.get("to"), old.get("via")) == (line, who, via) and old.get("fwd"):
+        full = meta.pop("full", None) or line     # a forward sends the whole original where there is one
+        if (old.get("line"), old.get("to"), old.get("via"), old.get("sent", line)) == (line, who, via, full) \
+                and old.get("fwd"):
             meta["fwd"] = old["fwd"]            # worked out already: no contacts lookup again
         else:
-            meta["fwd"] = list(forward.button(who, line))
+            meta["fwd"] = list(forward.button(who, full))
+        if full != line:
+            meta["sent"] = full
         meta.update(to=who, line=line, via=via)
         pending.append([i, line, meta])
     st.update(pending=pending, title=title, nid=nid or name, priority=priority, on_tap=on_tap)

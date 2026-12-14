@@ -18,12 +18,15 @@ nothing to open, "↪ Forward" opens WhatsApp's chat picker with the text filled
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
+import shlex
 import time
 
 from . import android
 from . import owner
+from .paths import VAR
 
 log = logging.getLogger("automations")
 
@@ -35,6 +38,23 @@ PARTNER_PROFILES = {"building", "community", "neighbourhood", "shuttle", "news",
 PARTNER_ROUTES = {"school", "neighborhood"}
 
 _BOOK = {"at": 0.0, "numbers": {}}
+
+# A long text (a news round-up) goes by the clipboard: it's kept in a file the button copies, the chat opens,
+# and the owner pastes it (owner, 2026-12-14: "the whole full text, not just what was in my notification").
+LONG = 1200
+STASH = VAR / "forward"
+KEEP_DAYS = 14
+
+
+def _stash(text: str) -> str:
+    STASH.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - KEEP_DAYS * 86400
+    for old in STASH.glob("*.txt"):
+        if old.stat().st_mtime < cutoff:
+            old.unlink(missing_ok=True)
+    path = STASH / (hashlib.sha1(text.encode()).hexdigest()[:12] + ".txt")
+    path.write_text(text, encoding="utf-8")
+    return str(path)
 
 
 def for_profiles(profile: str | None) -> str:
@@ -94,6 +114,14 @@ def button(who: str, text: str) -> tuple[str, str]:
     """("↪ To …", command): WhatsApp opens with `text` typed in, ready to send.
     Nothing is sent from here."""
     t, text = target(who), text.strip()
+    if len(text) > LONG:
+        jid = _group_jid(t[6:]) if t.startswith("group:") else None
+        number = t if t.startswith("+") else (_number(t) if t and not t.startswith("group:") else None)
+        chat = android.cmd_open_whatsapp_chat(jid) if jid else \
+            android.cmd_whatsapp_reply("", number) if number else android.cmd_open_app("com.whatsapp")
+        cmd = (f"{android.BIN}/termux-clipboard-set < {shlex.quote(_stash(text))}; {chat}; "
+               f"{android.BIN}/termux-toast 'Copied the full text: paste and send'")
+        return (label(who, t), cmd)
     if t.startswith("group:"):
         jid = _group_jid(t[6:])
         cmd = (f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "

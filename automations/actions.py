@@ -232,7 +232,7 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
     done = android.cmd_remove_notification(nid)
     if on_tap is None:
         opener = next((b for b in buttons if b[0] == OPEN_CHAT), None) \
-            or next((b for b in buttons if b[0].startswith(("Open ", "💬 Open in ", "🔗 Open"))), None) or opens
+            or next((b for b in buttons if _opens(*b)), None) or opens
         if opener:
             on_tap = f"{opener[1]}; {done}"
             if opener[0] == OPEN_CHAT:
@@ -242,6 +242,18 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
         buttons = [(_short(label), cmd) for label, cmd in buttons]
     buttons = [(label, f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}") for label, cmd in buttons]
     android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap)
+
+
+_OPENS = re.compile(r"(^|\s)Open\b|^(🗺|👁|📧|🔗)|\bView\b|\bRoutes\b", re.I)
+
+
+def _opens(label: str, cmd: str) -> bool:
+    """A button that only opens something (a chat, an email, the calendar, a map, a link), so tapping the card
+    can do the same (owner, 2026-12-14: every card clickable, to the most useful place). Not one that does
+    something: the secretary's own commands, a copy, a reply or forward typed in."""
+    if "bin/automations" in cmd or "termux-clipboard-set" in cmd or ("wa.me" in cmd and "text=" in cmd):
+        return False
+    return bool(_OPENS.search(label)) or "termux-open-url" in cmd or "android.intent.action.VIEW" in cmd
 
 
 def _short(label: str) -> str:
@@ -2410,8 +2422,8 @@ def _family_group_summary(group: str, rows: list[dict], today: str) -> None:
     jid = android.jid_for(group, exact=True)
     on_tap = android.cmd_open_whatsapp_chat(jid if jid and jid.endswith("@g.us") else None) \
         + edits.look(group, memory.group_key(group), True)
-    lines = [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}")
-             for s in rows]
+    lines = [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}",
+              {"full": s.get("text")}) for s in rows]
     summaries.post(nid, f"👨‍👩‍👧 {group} · Updates", lines, nid=nid, on_tap=on_tap)
 
 
@@ -2429,7 +2441,8 @@ def _groups_summary() -> None:
     summaries.post("groups", "📰 Worth knowing",
                    [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}"
                                f"{grp.source(s.get('group', ''))}",
-                     {"to": forward.for_profiles(grp.profile_of(s.get("group", ""))), "open": _group_opener(s)})
+                     {"to": forward.for_profiles(grp.profile_of(s.get("group", ""))), "open": _group_opener(s),
+                      "full": s.get("text")})
                     for s in other_groups], nid="groups-summary")
 
 

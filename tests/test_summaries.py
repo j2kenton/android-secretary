@@ -57,6 +57,13 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(fwd, "↪ Forward")
             self.assertIn("android.intent.action.SEND", cmd)                  # its chat id unknown: the picker
 
+    def test_a_forward_sends_the_whole_original_when_there_is_one(self):
+        with mock.patch.object(summaries.forward, "button", side_effect=lambda who, text: ("↪ To Me", text)):
+            summaries.post("news", "📰 News", [("a", "Short line", {"full": "The whole message, every word."}),
+                                              ("b", "Only a line")])
+            summaries.render("news")
+        self.assertEqual(self.notify.call_args.kwargs["buttons"][0][1], "The whole message, every word.")
+
     def test_tapping_opens_the_updates_own_source_else_the_cards(self):
         summaries.post("t", "Family chat", [("a", "one", {"open": "open email"}), ("b", "two")], on_tap="open group")
         self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open email")

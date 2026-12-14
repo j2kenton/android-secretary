@@ -115,7 +115,8 @@ def notify(title: str, content: str, *, notif_id: str | None = None,
            on_tap: str | None = None, buttons: list[tuple[str, str]] = (),
            priority: str = "high", vibrate: str | None = None) -> None:
     """Post a notification. `on_tap` and each button's command are shell
-    commands Termux runs only when the owner taps them (max 3 buttons)."""
+    commands Termux runs only when the owner taps them (max 3 buttons). Every card can be tapped (owner,
+    2026-12-14): one with nothing better to open shows its whole text."""
     # Android trims single-line content to two lines even when expanded; with a
     # line break it shows the whole text when the card is opened.
     if "\n" not in content:
@@ -124,8 +125,10 @@ def notify(title: str, content: str, *, notif_id: str | None = None,
             "--priority", priority]
     if notif_id:
         args += ["--id", notif_id]
-    if on_tap:
-        args += ["--action", on_tap]
+    if not on_tap:
+        log.info("card without a place to open, its text on a tap: %s %s", notif_id or "-", title[:50])
+        on_tap = cmd_show_text(title, content)
+    args += ["--action", on_tap]
     if vibrate:
         args += ["--vibrate", vibrate]
     for i, (label, command) in enumerate(buttons[:3], start=1):
@@ -765,6 +768,11 @@ def cmd_open_in(url: str, package: str = "") -> str:
     if not package:
         return cmd_open_url(url)
     return f"{BIN}/am start --user 0 -a android.intent.action.VIEW -d {shlex.quote(url)} -p {shlex.quote(package)}"
+
+
+def cmd_show_text(title: str, text: str) -> str:
+    """The whole of a card's text in a dialog (a card shows only so much)."""
+    return f"{BIN}/termux-dialog confirm -t {shlex.quote(title[:80])} -i {shlex.quote(text.strip()[:3000])} >/dev/null"
 
 
 def cmd_copy(text: str) -> str:

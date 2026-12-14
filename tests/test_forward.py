@@ -16,6 +16,21 @@ class ForwardTests(unittest.TestCase):
         self.assertEqual(forward.for_route("shul"), forward.ME)
         self.assertEqual(forward.for_route("ai"), forward.ME)
 
+    def test_a_long_text_goes_whole_by_the_clipboard_into_the_chat(self):
+        import tempfile
+        from pathlib import Path
+        text = "Round-up:\n" + "news line. " * 200
+        with mock.patch.object(forward, "STASH", Path(tempfile.mkdtemp())), \
+             mock.patch.object(forward, "target", return_value="+972500000000"):
+            label, cmd = forward.button(forward.ME, text)
+            files = list(forward.STASH.glob("*.txt"))
+            self.assertEqual(files[0].read_text(encoding="utf-8"), text.strip())
+        self.assertIn(f"termux-clipboard-set < {files[0]}", cmd)
+        self.assertIn("wa.me/972500000000", cmd)
+        self.assertNotIn("news line", cmd)                              # the text isn't in the command
+        with mock.patch.object(forward, "target", return_value="+972500000000"):
+            self.assertIn("text=short", forward.button(forward.ME, "short")[1])
+
     def test_a_group_of_one_is_found_however_many_repeated_letters(self):
         with mock.patch.object(forward.android, "jid_for", return_value=None), \
              mock.patch.object(forward.android, "whatsapp_jids", return_value={"Meeee!": "1@g.us", "Men": "2@g.us"}), \

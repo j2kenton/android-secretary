@@ -786,6 +786,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
             with open(SURFACED, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"at": datetime.now().strftime("%Y-%m-%d %H:%M"), "line": rec["line"],
                                     "do": do, "group": m["group"], "url": rec["url"], "nid": rec["nid"],
+                                    "text": m["text"],         # the whole message: what a forward sends
                                     **({"replaces": rec["replaces"]} if rec.get("replaces") else {})},
                                    ensure_ascii=False) + "\n")
         elif do == "ask":

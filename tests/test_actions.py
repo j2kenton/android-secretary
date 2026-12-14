@@ -234,9 +234,26 @@ class TapOpensChatTests(unittest.TestCase):
         self.assertEqual(labels, ["💬 Open in Telegram"])
         self.assertTrue(tap.startswith("opentg; "))
 
-    def test_other_cards_are_unchanged(self):
-        self.assertEqual(self.post([("📲 Open Mashov", "m")]), (["📲 Open Mashov"], None))
+    def test_any_button_that_only_opens_something_is_the_tap(self):
+        # owner, 2026-12-14: every card clickable, to the most useful place
+        labels, tap = self.post([("📲 Open Mashov", "m")])
+        self.assertEqual((labels, tap.split(";")[0]), (["📲 Open Mashov"], "m"))
+        self.assertTrue(self.post([("✓ Do it", "x/bin/automations propose do 1"),
+                                   ("📧 Open email", "termux-open-url u")])[1].startswith("termux-open-url u;"))
         self.assertEqual(self.post([("🌤 Weather", "w")], on_tap="w")[1], "w")
+        for label, cmd in (("✓ Do it", "/x/bin/automations propose do 1"), ("📋 Copy", "termux-clipboard-set a"),
+                           ("✏️ Open with reply", "am start -d 'https://wa.me/1?text=hi'"),
+                           ("↪ To Me", "am start -a android.intent.action.VIEW -d 'https://wa.me/1?text=hi'")):
+            self.assertFalse(actions._opens(label, cmd), label)
+        self.assertTrue(actions._opens("🗺 Routes", "termux-open-url https://maps"))
+
+    def test_a_card_with_nowhere_to_open_shows_its_whole_text_when_tapped(self):
+        with mock.patch.object(actions.android, "_run") as run:
+            actions.android.notify("Title", "Some text", notif_id="n")
+        args = run.call_args.args[0]
+        tap = args[args.index("--action") + 1]
+        self.assertIn("termux-dialog confirm", tap)
+        self.assertIn("Some text", tap)
 
     def test_group_button_says_whatsapp_when_the_chat_is_not_known(self):
         with mock.patch.object(actions.android, "jid_for", return_value=None):
