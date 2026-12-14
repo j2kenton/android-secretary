@@ -51,7 +51,7 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(usage.check(notify), [])                      # told already
         title, text, buttons = cards[0]
         self.assertEqual(title, "🔋 AI allowance running low")
-        self.assertEqual(text.splitlines(), ["❌ Codex wk: 82%, resets " + usage._when(time.time() + 86400),
+        self.assertEqual(text.splitlines(), ["❌ Codex wk: 82%, resets tomorrow",
                                              "% used:", "✅ Claude: 5h 11% · wk 30%", "✅ Codex: 5h 10%",
                                              "Secretary: Antigravity (AGY Gemini)"])
         self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
@@ -59,6 +59,15 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(len(usage.check(notify)), 1)                  # used up: a new card
         self.assertEqual(cards[-1][0], "🔋 AI allowance used up")
         self.assertTrue(cards[-1][1].startswith("⛔ Codex wk: used up, resets"))
+
+    def test_resets_say_tomorrow_or_in_days(self):
+        from datetime import datetime
+        now = datetime(2026, 12, 14, 16, 0).timestamp()
+        at = lambda d, h, m=0: datetime(2026, 12, d, h, m).timestamp()
+        self.assertEqual(usage._soon(at(16, 14, 12), now), "in 2 days")
+        self.assertEqual(usage._soon(at(15, 1), now), "tomorrow")
+        self.assertEqual(usage._soon(at(14, 19), now), "in 3h")
+        self.assertEqual(usage._soon(at(14, 16, 40), now), "in 40 min")
 
     def test_colours_by_how_much_is_used(self):
         self.assertEqual([usage.mark(u) for u in (0, 0.5, 0.51, 0.79, 0.8, 0.99, 1.0)],

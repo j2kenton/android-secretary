@@ -221,6 +221,21 @@ def _when(ts) -> str:
     return t.strftime("%H:%M") if t.date() == datetime.now().date() else t.strftime("%a %d %b %H:%M")
 
 
+def _soon(ts, now: float | None = None) -> str:
+    """When, for the card (owner, 2026-12-14): "tomorrow" or "in N days" by the calendar; later today "in 3h"
+    (or "in 40 min")."""
+    if not ts:
+        return ""
+    now = time.time() if now is None else now
+    days = (datetime.fromtimestamp(float(ts)).date() - datetime.fromtimestamp(now).date()).days
+    if days >= 2:
+        return f"in {days} days"
+    if days == 1:
+        return "tomorrow"
+    mins = max(1, round((float(ts) - now) / 60))
+    return f"in {round(mins / 60)}h" if mins >= 90 else f"in {mins} min"
+
+
 def lines(d: dict, only_alerts: bool = False) -> list[tuple[str, str]]:
     """(alert key or "", text) per window, worst first."""
     out = []
@@ -277,7 +292,7 @@ def card_body(d: dict) -> tuple[list[str], str]:
     keys, top, rest, worst = [], [], {}, {}
     if until := _codex_refusing():
         keys.append(f"Codex|limit|{int(until)}|out")
-        top.append(f"⛔ Codex: refusing, till {_when(until)}")
+        top.append(f"⛔ Codex: refusing, back {_soon(until)}")
     for tool, t in sorted(d.get("tools", {}).items()):
         name = SHORT.get(tool, tool)
         for r in sorted(t.get("rows", []), key=lambda r: r["window"] != "5 hours"):    # always 5h, then wk
@@ -289,7 +304,7 @@ def card_body(d: dict) -> tuple[list[str], str]:
                 continue
             keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
             what = "used up" if level == "out" else f"{round(used * 100)}%"
-            resets = f", resets {_when(r.get('resets'))}" if r.get("resets") else ""
+            resets = f", resets {_soon(r.get('resets'))}" if r.get("resets") else ""
             top.append(f"{mark(used)} {name} {win}: {what}{resets}")
     top.sort(key=lambda t: not t.startswith("⛔"))
     lines_ = top + (["% used:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
