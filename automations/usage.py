@@ -274,7 +274,7 @@ def card_body(d: dict) -> tuple[list[str], str]:
         top.append(f"⛔ Codex: refusing, till {_when(until)}")
     for tool, t in sorted(d.get("tools", {}).items()):
         name = SHORT.get(tool, tool)
-        for r in t.get("rows", []):
+        for r in sorted(t.get("rows", []), key=lambda r: r["window"] != "5 hours"):    # always 5h, then wk
             used, win = r.get("used", 0), WIN.get(r["window"], r["window"])
             level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
             if not level:
