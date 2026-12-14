@@ -547,3 +547,45 @@ class StyleReminderTests(unittest.TestCase):
             private.write_text("[owner]\n")
             with mock.patch.object(owner.paths, "PRIVATE", private):
                 self.assertFalse(owner.style_stale())                     # never built: no card
+
+
+class UpdatesTests(unittest.TestCase):
+    """Owner, 2026-12-14 (after Duet's "Decisions and updates"): news on an open suggestion is added to it."""
+    def test_news_on_an_open_one_is_added_and_shown_again(self):
+        now = datetime(2026, 12, 14, 9, 0)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(proposals, "STATE", Path(d) / "p.json"):
+            (Path(d) / "p.json").write_text(json.dumps({"items": {
+                "a": {"id": "a", "at": "2026-12-14T04:38", "state": "open", "title": "Answer the coach", "kind": "follow_up",
+                      "why": "He asked how to go on.", "when": "2026-12-15T10:00"},
+                "b": {"id": "b", "at": "2026-12-14T04:38", "state": "no", "title": "Other"}}}))
+            refs = {}
+            raised = proposals._raised(proposals._load(), refs)
+            self.assertIn("- R1 [open] Answer the coach", raised)
+            self.assertIn("- [no] Other", raised)
+            text = '{"kind": "update", "of": "R1", "note": "He wrote again: Thursday is out."}\n{"kind": "update", "of": "R9", "note": "x"}'
+            found = proposals.updates(text, refs)
+            self.assertEqual(found, [("a", "He wrote again: Thursday is out.")])
+            [p] = proposals.add_updates(found, now)
+            self.assertTrue(p["updated"])
+            self.assertEqual(proposals.add_updates(found, now), [])               # the same news isn't added twice
+            with mock.patch.object(actions, "_own_card") as card:
+                actions.settle([p])
+            self.assertIn("🆕 Mon 09:00: He wrote again: Thursday is out.", card.call_args.args[2])
+
+
+class SessionsInTheBriefTests(unittest.TestCase):
+    def test_todays_sessions_are_checked_against_their_email(self):
+        now = datetime(2026, 12, 14, 8, 15)
+        rows = [{"key": "1", "event_id": 1, "title": "Practice Interview", "begin": now.replace(hour=18, minute=0), "end": now.replace(hour=19, minute=0),
+                 "cancelled": False},
+                {"key": "2", "event_id": 2, "title": "Coach session", "begin": now.replace(hour=20, minute=0), "end": now.replace(hour=21, minute=0),
+                 "cancelled": False}]
+        with mock.patch.object(actions.sess, "events", return_value=rows), \
+             mock.patch.object(actions.sess, "people", return_value=[]), \
+             mock.patch.object(actions.sess, "mail_check",
+                               side_effect=[None, {"what": "moved to 21:00", "new_start": "", "thread": ""}]), \
+             mock.patch.object(actions, "_own_card") as card:
+            lines = actions._sessions_checked({"Personal": 6}, {"calendars": ["Personal"]}, now)
+        self.assertIn("✓ 18:00 Practice Interview: still on (calendar and email checked)", lines[0])
+        self.assertIn("⚠ 20:00 Coach session: moved to 21:00", lines[1])
+        self.assertEqual(card.call_args.kwargs["priority"], "high")

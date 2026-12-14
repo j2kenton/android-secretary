@@ -117,11 +117,11 @@ Be concrete: name the sender, the deadline, the reply to send, the event to crea
 same from a stranger, a business or a page. A tag or mention on social media (Facebook, Instagram, LinkedIn:
 "mentioned you", "tagged you") usually goes to all of someone's followers: ignore it, unless the sender is a
 contact or family.
-"chat": n marks a message in a conversation (the same n, the same chat; oldest first). Unless it needs a card of
-its own (act_now, reply, schedule), give the LAST message of each chat a summary of the conversation so far, up to
-80 chars: what all its messages here say and, when given, "earlier" (what it said before, already summarised and not
-yet read). That one line replaces the earlier ones, so leave nothing of them out that matters; its kind and
-suggestion are for them all.
+"chat": n marks a message in a conversation (the same n, the same chat; oldest first). Give the LAST message of
+each chat that isn't "ignore", whatever its kind, a summary of the conversation so far, up to 110 chars: what all
+its messages here say and, when given, "earlier" (what it said before, already summarised: on its card or not yet
+read). That one line replaces the earlier ones on the owner's card (owner, 2026-12-14: one summary that grows, not a
+line per message), so leave nothing of them out that matters; its kind and suggestion are for them all.
 "history" (on a chat's first message here, when known): what this chat said before, oldest first: the other side
 only (the owner's own replies don't show), [private] marks removed parts. "about": what's known about this chat
 from before (what they're working on, plans). Use both to understand what a message refers to and to suggest a
@@ -335,7 +335,7 @@ def parse(answer: str, count: int) -> dict[int, dict]:
             named = str(d.get("app") or "").strip()[:40]
             if named:
                 out[i]["app_named"] = named       # "app" is the app it came from
-            for k, n in (("matter", 60), ("url", 500)):
+            for k, n in (("matter", 60), ("url", 500), ("session", 4), ("session_change", 80)):
                 v = str(d.get(k) or "").strip()
                 if v:
                     out[i][k] = v[:n]
@@ -407,7 +407,7 @@ def in_contacts(title: str, names: set[str]) -> bool:
 
 def triage(rule_names: list[str], model: str = "sonnet", decided: list[str] = (),
            judge: dict[str, str] | None = None, chat_of=None,
-           earlier: dict[str, list[str]] | None = None, jobs: dict | None = None) -> list[dict]:
+           earlier: dict[str, list[str]] | None = None, jobs: dict | None = None, extra: str = "") -> list[dict]:
     """Triage whatever is queued. Returns the triaged records (empty if nothing was queued).
     On failure the queue is kept for the next run. judge: {package: the owner's
     taste}; those items also get "judged": True and a "keep" (default "card":
@@ -448,7 +448,7 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
                            now=datetime.now().strftime("%A %Y-%m-%d %H:%M"),
                            decided="\n".join(f"- {d}" for d in decided) or "(none yet)",
                            judge=JUDGE.format(taste=taste) if judged else "") \
-        + owner.style() + jobs_prompt(jobs, batch) + "\n\n" + listing
+        + owner.style() + jobs_prompt(jobs, batch) + extra + "\n\n" + listing
     ans = claude.ask(prompt, [], model=model, connect_wait=0)
     found = parse(ans.text, len(batch))
     records = [{**it, **found[i]} for i, it in enumerate(batch) if i in found]

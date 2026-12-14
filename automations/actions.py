@@ -35,6 +35,7 @@ from . import memory
 from . import forward
 from . import weather as wx
 from . import quiet
+from . import sessions as sess
 from . import shabbat
 from . import summaries
 from . import newsletters as newsl
@@ -751,7 +752,8 @@ def _google_calendars(copy_cfg: dict | None = None) -> dict[str, str]:
     return {k: v for k, v in (("Personal", cfg.get("personal", "")), ("Family", cfg.get("family", ""))) if v}
 
 
-def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None = None, brief: bool = False, **_):
+def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None = None, brief: bool = False,
+                     sessions_cfg: dict | None = None, **_):
     """✨ The assistant looks over the coming week and what came in lately, and raises what a good
     secretary would (proposals.py), each on a card: "✓ Do it" / "✋ No". Never in a quiet time."""
     cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
@@ -765,10 +767,11 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
         except claude.ClaudeError as e:
             log.warning("proposals: no answer (%s)", e)
             return FAILED
-        log.info("proposals: %d new", len(new))
+        log.info("proposals: %d new, %d updated", sum(1 for p in new if not p.get("updated")),
+                 sum(1 for p in new if p.get("updated")))
         settle(new)
         if brief:
-            morning_brief(cals, _google_calendars(copy_cfg))
+            morning_brief(cals, _google_calendars(copy_cfg), sessions_cfg)
 
     if event.get("test"):
         return run()
@@ -824,6 +827,8 @@ def proposal_card(p: dict) -> None:
     Tapping the card opens where it came from (📎), and the card stays."""
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     text = p["why"]
+    for u in p.get("updates", []):          # news since it was raised (owner, 2026-12-14, after Duet)
+        text += f"\n{dg.LTR}🆕 {datetime.fromisoformat(u['at']):%a %H:%M}: {u['note']}"
     opener = _proposal_opener(p)
     tap = opener[1] if opener else None
     if p["kind"] == "calendar_change":
@@ -879,13 +884,35 @@ def _expire_proposals() -> None:
         log.info("proposals: %s expired", pid)
 
 
-def morning_brief(cals: dict, google: dict) -> None:
-    """☀️ Like Duet's morning note: a line on the day, then the two things most worth doing, soonest
-    first; each still has its own card with its buttons."""
+def _sessions_checked(cals: dict, sessions_cfg: dict | None, now: datetime | None = None, most: int = 3) -> list[str]:
+    """Today's sessions, each checked against its email (like Duet's "I checked it, and the time hasn't
+    changed", owner, 2026-12-14): "✓ still on", or "⚠ <the change>" with its own high-priority card."""
+    ids = _session_ids(cals, sessions_cfg)
+    now = now or datetime.now()
+    if not ids:
+        return []
+    rows = sess.events(now, ids, timedelta(hours=24)) or []
+    today = [e for e in rows if not e["cancelled"] and now < e["begin"] and e["begin"].date() == now.date()]
+    lines = []
+    for e in today[:most]:
+        s = {**e, "words": sorted(sess.calendars.words(e["title"])), "people": sess.people(e["event_id"])}
+        found = sess.mail_check(s, now, hours=48)
+        if found:
+            _session_card(s, found["what"], "From an email, read for the morning brief.", found["thread"])
+            lines.append(f"{dg.LTR}⚠ {e['begin']:%H:%M} {e['title'][:40]}: {found['what']}")
+        else:
+            lines.append(f"{dg.LTR}✓ {e['begin']:%H:%M} {e['title'][:40]}: still on (calendar and email checked)")
+    return lines
+
+
+def morning_brief(cals: dict, google: dict, sessions_cfg: dict | None = None) -> None:
+    """☀️ Like Duet's morning note: a line on the day, today's sessions checked, then the two things most
+    worth doing, soonest first; each still has its own card with its buttons."""
     day, items = proposals.brief(cals, google)
-    if not day and not items:
+    checked = _sessions_checked(cals, sessions_cfg)
+    if not day and not items and not checked:
         return
-    lines = [day] if day else []
+    lines = ([day] if day else []) + checked
     for p in items[:2]:
         lines.append(f"{dg.LTR}• {p['title']}: {p['why'][:110]}")
     if len(items) > 2:
@@ -897,6 +924,9 @@ def settle(new: list[dict]) -> None:
     """New proposals: a settled calendar item is done straight away and the owner told, with 👁 View and
     ↩ Undo (owner, 2026-12-11: "do it, then tell me"); the rest are asked about first."""
     for p in new:
+        if p.get("updated"):                # news on one already up: shown again, with it
+            proposal_card(p)
+            continue
         if p.get("sure") and p["kind"] in ("calendar_change", "calendar_add"):
             if proposal_do(p["id"], auto=True) == 0:
                 continue
@@ -1131,7 +1161,8 @@ FAILED = "failed"
 def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
                      secretary_cfg: dict | None = None, school: dict | None = None,
                      calendars: dict | None = None, email_lists: dict | None = None,
-                     groups: dict | None = None, _state: dict | None = None, **_):
+                     groups: dict | None = None, sessions_cfg: dict | None = None,
+                     _state: dict | None = None, **_):
     """If notifications are queued, have Claude suggest how to help with each.
     act_now / reply / schedule items get a card each with buttons (open the app,
     open the chat with a reply typed in, add to calendar); the rest are listed
@@ -1143,15 +1174,25 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     seen = summaries.seen("secretary")
     now = datetime.now().timestamp()
     earlier: dict[str, list[str]] = {}          # a chat's 🗂 lines not hidden yet: its next summary takes them in
+    queued = bool(secretary._read(secretary.QUEUE))
+    try:                                        # and a chat card still up: its summary so far (owner, 2026-12-14)
+        up = {n.get("tag") for n in android.notifications() if n.get("packageName") == "com.termux.api"} \
+            if queued and state.get("chats") else set()
+    except android.AndroidError:
+        up = set()
+    for chat, entry in state.get("chats", {}).items():
+        if chat in up and entry.get("gist"):
+            earlier[chat] = [entry["gist"]]
     for x in reversed(state.get("card", [])):   # oldest first
         chat = _chat_nid(x)
         if chat and _on_summary(x) and x.get("ts", 0) >= now - hold_hours * 3600 \
                 and secretary.item_id(x) not in seen:
             earlier.setdefault(chat, []).append(x.get("summary", ""))
+    soon = _sessions_soon(calendars or {}, sessions_cfg) if queued else []
     try:
         records = secretary.triage(names, model, (secretary_cfg or {}).get("decided", []),
                                    (secretary_cfg or {}).get("judge", {}), chat_of=_chat_nid, earlier=earlier,
-                                   jobs=(secretary_cfg or {}).get("jobs"))
+                                   jobs=(secretary_cfg or {}).get("jobs"), extra=sess.soon_text(soon))
     except claude.ClaudeError as e:
         log.warning("secretary triage failed (queue kept): %s", e)
         return FAILED
@@ -1175,6 +1216,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
             if not done and r.get("key"):
                 retry_later(r["key"])
     _apps_to_open(records, (secretary_cfg or {}).get("apps"))
+    _session_news(records, soon)
     records = _jobs(records, state)
     _mark_jobs_read(state)
     _cap_to_summary(records, (secretary_cfg or {}).get("summary_max", []))
@@ -1727,7 +1769,18 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
     else:
         if entry.pop("empty", False):          # words at last: the stand-ins go
             entry["lines"] = []
-        entry["lines"] = (entry["lines"] + [line])[-6:]
+        if call:
+            entry["lines"] = (entry["lines"] + [line])[-6:]
+        else:                                  # one summary of the conversation, replaced as it grows (owner, 2026-12-14)
+            at = r.get("at", "")[11:16]
+            first = entry.setdefault("first", at)
+            entry["gist"] = r["summary"]
+            span = f"{first}–{at}" if first and first != at else at
+            calls = [l for l in entry["lines"] if l in entry.get("call_lines", [])]
+            entry["lines"] = calls[-5:] + [f"{span} {r['summary']}".strip()]
+        if call:
+            entry.setdefault("call_lines", []).append(line)
+            entry["call_lines"] = entry["call_lines"][-6:]
     entry["urgent"] = entry["urgent"] or r["kind"] == "act_now"
     if call:
         entry["called"] = True
@@ -2517,6 +2570,82 @@ def log_event(event, **_):
     log.info("event %s", event)
 
 
+def _session_ids(calendars: dict, cfg: dict | None) -> set[int]:
+    """The calendars whose sessions are watched ([sessions] calendars, labels from [calendars])."""
+    names = (cfg or {}).get("calendars") or []
+    return {int(calendars[n]) for n in names if n in calendars}
+
+
+def _sessions_soon(calendars: dict, cfg: dict | None) -> list[dict]:
+    ids = _session_ids(calendars, cfg)
+    if not ids:
+        return []
+    try:
+        return sess.soon(datetime.now(), ids)
+    except (android.AndroidError, OSError, ValueError) as e:
+        log.warning("sessions: couldn't read the calendar (%s)", e)
+        return []
+
+
+def _session_card(s: dict, what: str, source: str, thread: str = "") -> None:
+    """A high-priority card: a booked session changes (owner, 2026-12-14). It only tells."""
+    title = f"📅 {s['title'][:34]}: {what}"[:60]
+    text = (f"Booked for {s['begin']:%a %H:%M}. {source}\n"
+            "Nothing was changed: check it and update the calendar if it's right.")
+    buttons = [("📅 Open calendar", android.cmd_calendar_at(int(s["begin"].timestamp() * 1000)))]
+    if thread:
+        buttons.insert(0, ("📧 Open email", android.cmd_open_url(f"https://mail.google.com/mail/u/0/#all/{thread}")))
+    _own_card("session-" + hashlib.sha1(f"{s['key']}|{what}".encode()).hexdigest()[:10], title, text, buttons,
+              priority="high")
+
+
+def _session_news(records: list[dict], soon: list[dict]) -> None:
+    """A message the triage says is about a session soon: one that changes it is act_now (its own card, high);
+    an email whose notification doesn't show enough is read in full first."""
+    by_ref = {s["ref"]: s for s in soon}
+    for r in records:
+        s = by_ref.get(r.get("session", ""))
+        if not s:
+            continue
+        if r.get("package") != GMAIL:          # Discord, WhatsApp, SMS…: the message is all there is
+            if r.get("session_change"):
+                r["kind"] = "act_now"
+            continue
+        found = sess.mail_check(s, hours=6)
+        if found:
+            _session_card(s, found["what"], "From the email.", found["thread"])
+            r["kind"] = "act_now"
+
+
+def session_watch(event=None, calendars: dict | None = None, sessions_cfg: dict | None = None,
+                  _state: dict | None = None, **_) -> None:
+    """Every few minutes (owner, 2026-12-14): a session in the next day that moved or went gets a high-priority
+    card at once, and CHECK_BEFORE before each one starts, its email is read once for a last-minute change."""
+    state = _state if _state is not None else {}
+    ids = _session_ids(calendars or {}, sessions_cfg)
+    if not ids or quiet.active():
+        return
+    now = datetime.now()
+    for c in sess.watch(state, ids, now):
+        s = {"key": c["key"], "title": c["title"], "begin": c["was"]}
+        if c["now"] is None:
+            _session_card(s, "cancelled?", "It's gone from your calendar (cancelled or removed). "
+                          "If you did that yourself, swipe this away.")
+        else:
+            _session_card({**s, "begin": c["now"]}, f"moved to {c['now']:%a %H:%M}",
+                          f"It was {c['was']:%a %H:%M}. If you moved it yourself, swipe this away.")
+    checked = state.setdefault("checked", {})
+    for k in [k for k, at in checked.items() if at < (now - timedelta(days=1)).isoformat()]:
+        del checked[k]
+    for s in _sessions_soon(calendars or {}, sessions_cfg):
+        if s["key"] in checked or not (now < s["begin"] <= now + sess.CHECK_BEFORE + timedelta(minutes=3)):
+            continue
+        checked[s["key"]] = now.isoformat()
+        found = sess.mail_check(s, now)
+        if found:
+            _session_card(s, found["what"], "From an email, read just before it starts.", found["thread"])
+
+
 def style_reminder(event=None, _state: dict | None = None, **_) -> None:
     """Once the writing style is 3 months old, a card (at most once a month) to rebuild it,
     and once on [owner] style_check_on (Duet's free month ending), a card asking whether to
@@ -2550,6 +2679,7 @@ ACTIONS = {
     "open_app": open_app,
     "notify": notify,
     "style_reminder": style_reminder,
+    "session_watch": session_watch,
     "reply_card": reply_card,
     "calendar_card": calendar_card,
     "alert_card": alert_card,

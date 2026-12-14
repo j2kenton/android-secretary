@@ -274,7 +274,7 @@ class SecretaryTests(unittest.TestCase):
         self.assertFalse(any("loads" in x[1] for x in post.call_args.args[2]) if post.called else False)
         card, _ = triage([(f"m{i}", "later") for i in range(4)], [nid], state)  # 8 in all, 6 listed
         self.assertEqual(card.call_args.args[1], "💬 James · 8 messages")
-        self.assertEqual(card.call_args.args[2].count("James: "), 6)
+        self.assertEqual(card.call_args.args[2].count("James: "), 1)          # one running summary, not a line each
         card, _ = triage([("what do u mean", "reply")], [], state)              # swiped: a fresh card
         self.assertEqual(card.call_args.args[1], "💬 James")
         label, cmd = card.call_args.args[3][0]                                  # straight into his chat, by number

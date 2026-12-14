@@ -81,7 +81,9 @@ Never a code or card number. Not adverts, offers or rewards that need a new purc
 An unsent Gmail draft that was clearly meant to go (a reply someone is waiting for, something due) is a follow_up:
 "Finish and send …", saying what it still lacks.
 Never: sending a message, buying, paying, deleting, or changing an event's guests, title or place.
-Never again anything under "Already raised", in any wording.
+Never again anything under "Already raised", in any wording. But when something new came in about one still open
+there (its ref R1, R2…: a reply, a changed time, a new detail that matters), add instead
+{{"kind": "update", "of": "R2", "note": "<what's new, one short sentence>"}} (none if nothing is really new).
 
 Output one JSON object per line and nothing else (or NONE):
 {{"kind": "calendar_change", "event": "E3", "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM",
@@ -304,10 +306,48 @@ def _chats(now: datetime) -> str:
     return "\n".join(out)[:8000] or "(nothing)"
 
 
-def _raised(st: dict) -> str:
+def _raised(st: dict, refs: dict | None = None) -> str:
+    """What was raised before; an open one gets a ref (R1…) for news about it (`refs`: ref -> its id)."""
     cut = (datetime.now() - timedelta(days=KEEP_DAYS)).isoformat()
     rows = [i for i in st.get("items", {}).values() if i.get("at", "") >= cut]
-    return "\n".join(f"- [{i['state']}] {i['title']}" for i in rows[-40:]) or "(nothing)"
+    out = []
+    for i in rows[-40:]:
+        ref = ""
+        if i.get("state") == "open" and refs is not None:
+            ref = f"R{len(refs) + 1} "
+            refs[ref.strip()] = i["id"]
+        out.append(f"- {ref}[{i['state']}] {i['title']}")
+    return "\n".join(out) or "(nothing)"
+
+
+def updates(text: str, refs: dict) -> list[tuple[str, str]]:
+    """News on an open proposal (like Duet's "Decisions and updates", owner, 2026-12-14): [(its id, the note)]."""
+    out = []
+    for line in text.splitlines():
+        try:
+            d = json.loads(line.strip().strip(","))
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("kind") == "update" and refs.get(str(d.get("of") or "").strip()):
+            note = " ".join(str(d.get("note") or "").split())[:160]
+            if note:
+                out.append((refs[str(d["of"]).strip()], note))
+    return out
+
+
+def add_updates(found: list[tuple[str, str]], now: datetime) -> list[dict]:
+    """Each note added to its proposal (the last 3 kept); the proposals changed, to show again."""
+    st = _load()
+    changed = {}
+    for pid, note in found:
+        p = st.get("items", {}).get(pid)
+        if not p or p.get("state") != "open" or any(u["note"] == note for u in p.get("updates", [])):
+            continue
+        p["updates"] = (p.get("updates", []) + [{"at": now.isoformat(timespec="minutes"), "note": note}])[-3:]
+        changed[pid] = p
+    if changed:
+        _save(st)
+    return [{**p, "updated": True, "sure": False} for p in changed.values()]
 
 
 # --- noticing --------------------------------------------------------------------------------------
@@ -437,11 +477,13 @@ def notice(calendars: dict[str, int], google: dict[str, str], now: datetime | No
             return []
         st = _load()
         lately: dict = {}
+        refs: dict = {}
         prompt = NOTICE.format(about=owner.about(), now=now.strftime("%A %Y-%m-%d %H:%M"), days=DAYS_AHEAD,
                                most=MAX_NEW, calendar=_calendar_text(rows), lately=_lately(now, lately),
-                               chats=_chats(now), drafts=(drafts or drafts_text)(now), raised=_raised(st))
+                               chats=_chats(now), drafts=(drafts or drafts_text)(now), raised=_raised(st, refs))
         ans = (ask or claude.ask)(prompt, [], model="opus", timeout=300, attempts=1)
-        return store(parse(ans.text, rows, now, lately), now)
+        new = store(parse(ans.text, rows, now, lately), now)
+        return new + add_updates(updates(ans.text, refs), now)
     finally:
         _RUNNING.release()
 

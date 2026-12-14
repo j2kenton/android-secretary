@@ -34,8 +34,8 @@ class ChatOnceTests(unittest.TestCase):
         card, post, dismiss = self.triage([rec("Focusing on data roles", "later"),
                                            rec("Has it changed since August?", "reply", suggestion="Say if it has")], state)
         text = card.call_args.args[2]
-        self.assertIn("Focusing on data roles", text)
-        self.assertIn("since August", text)
+        self.assertIn("since August", text)           # the newest summary, which takes in the earlier (Claude's)
+        self.assertNotIn("Focusing on data roles", text)   # one summary, not a line per message (owner, 2026-12-14)
         post.assert_not_called()                       # no 🗂 line for it
         dismiss.assert_not_called()                    # nor is the chat's notification swiped
         self.assertEqual(state["card"], [])
@@ -51,7 +51,7 @@ class ChatOnceTests(unittest.TestCase):
         self.assertEqual(len(post.call_args.args[2]), 1)                  # on 🗂 for now
         card, post, _d = self.triage([rec("Has it changed since August?", "reply")], state)
         text = card.call_args.args[2]
-        self.assertLess(text.index("13:00 Sam: Focusing"), text.index("13:31 Sam: Has it"))
+        self.assertIn("13:00–13:31 Sam: Has it", text)                     # one summary since 13:00
         self.assertEqual(post.call_args.args[2], [])                       # and off 🗂
         self.assertEqual(state["card"], [])
 
@@ -95,3 +95,29 @@ class TapTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunningSummaryTests(unittest.TestCase):
+    """Owner, 2026-12-14: a chat card shows one summary of the conversation, replaced as messages come,
+    and the next triage gets the card's summary so far to build on."""
+    def test_the_card_summary_is_replaced_and_fed_back(self):
+        state = {}
+        t = ChatOnceTests()
+        card, _p, _d = t.triage([rec("Loving the editor", "reply", at="2026-11-25 09:05")], state)
+        nid = card.call_args.args[0]
+        self.assertEqual(state["chats"][nid]["gist"], "Sam: Loving the editor")
+        seen = {}
+        with mock.patch.object(actions.secretary, "triage",
+                               side_effect=lambda *a, **k: seen.update(k) or [rec("Pray for me", "reply", at="2026-11-25 09:06")]), \
+             mock.patch.object(actions.android, "notifications", return_value=[{"packageName": "com.termux.api", "tag": nid}]), \
+             mock.patch.object(actions.android, "dismiss"), mock.patch.object(actions.android, "contacts", return_value={}), \
+             mock.patch.object(actions.summaries, "seen", return_value=set()), \
+             mock.patch.object(actions.summaries, "post"), \
+             mock.patch.object(actions.secretary, "_read", return_value=[{"text": "Pray for me"}]), \
+             mock.patch.object(actions, "_card_with_reminders") as card:
+            actions.secretary_triage({}, _state=state)
+        self.assertEqual(seen["earlier"], {nid: ["Sam: Loving the editor"]})
+        text = card.call_args.args[2]
+        self.assertIn("09:05–09:06 Sam: Pray for me", text)
+        self.assertNotIn("Loving", text)
+        self.assertIn("· 2 messages", card.call_args.args[1])
