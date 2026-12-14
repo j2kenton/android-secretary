@@ -3,6 +3,8 @@ that chat is kept next to the suggestion; a clear pattern becomes a habit only o
 
 import json
 import tempfile
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -46,7 +48,8 @@ class WatchTests(unittest.TestCase):
         def clock():
             t[0] += 8
             return t[0]
-        return edits.watch(token, dump=lambda: next(shots, ""), sleep=lambda s: None, clock=clock)
+        return edits.watch(token, dump=lambda: next(shots, ""), sleep=lambda s: None, clock=clock,
+                           events=lambda: None)          # events unavailable: the polling fallback
 
     def test_what_they_sent_is_kept_with_the_suggestion(self):
         before = chat([row("old one", True)], box="will do! hope it all goes well")
@@ -74,7 +77,7 @@ class WatchTests(unittest.TestCase):
         def clock():
             t[0] += 1
             return t[0]
-        edits.watch(cmd.split("edit-watch ")[1].split()[0], dump=lambda: looks.append(1) or before,
+        edits.watch(cmd.split("edit-watch ")[1].split()[0], dump=lambda: looks.append(1) or before, events=lambda: "ERR",
                     sleep=lambda s: t.__setitem__(0, t[0] + s), clock=clock)
         self.assertLessEqual(t[0], 70)
 
@@ -102,6 +105,61 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(watch[0]["suggested"], "will do!")
         self.assertTrue(watch[0]["key"].startswith("person-"))
         self.assertIn("chat-read", dict(card.call_args.args[3])["💬 Open chat"])     # opening it reads it once too
+
+
+def ev(kind, pkg="com.whatsapp", cls="android.widget.EditText", text="", before="", removed=0, desc="null"):
+    return (f"12-14 11:24:36.918 EventType: {kind}; EventTime: 1; PackageName: {pkg}; MovementGranularity: 0; "
+            f"Action: 0; ContentChangeTypes: []; WindowChangeTypes: []; TextChangeTypes: [] [ ClassName: {cls}; "
+            f"Text: [{text}]; ContentDescription: {desc}; ItemCount: -1; CurrentItemIndex: -1; Enabled: true; "
+            f"Password: false; BeforeText: {before}; FromIndex: 0; ToIndex: -1; AddedCount: 1; "
+            f"RemovedCount: {removed}; ParcelableData: null ]; recordCount: 0")
+
+
+@unittest.skipUnless(shutil.which("awk"), "needs awk")
+class EventTests(unittest.TestCase):
+    """Owner, 2026-12-14: follow changes as they happen (a quick edit and send can take under 6 seconds)."""
+    def run_awk(self, lines):
+        return subprocess.run(["awk", edits.EVENTS_AWK], input="\n".join(lines) + "\n", capture_output=True,
+                              text=True, check=True).stdout
+
+    def test_only_the_box_gets_through_and_a_send_is_seen(self):
+        out = self.run_awk([
+            ev("TYPE_WINDOW_STATE_CHANGED", cls="com.whatsapp.Conversation"),
+            ev("TYPE_VIEW_TEXT_CHANGED", cls="android.widget.TextView", text="a private message"),
+            ev("TYPE_VIEW_TEXT_CHANGED", text="will do!", before="will do! hope it all goes well", removed=22),
+            ev("TYPE_VIEW_TEXT_CHANGED", text="will do! good luck", before="will do!"),
+            ev("TYPE_VIEW_CLICKED", cls="android.widget.ImageButton", desc="Send"),
+            ev("TYPE_VIEW_TEXT_CHANGED", text="", before="will do! good luck", removed=18),
+            ev("TYPE_VIEW_TEXT_CHANGED", text="never seen"),
+        ])
+        self.assertNotIn("private", out)
+        self.assertNotIn("never seen", out)
+        self.assertEqual(edits.parse_events(out), ("sent", "will do! good luck"))
+
+    def test_clearing_the_box_to_retype_is_not_a_send(self):
+        out = self.run_awk([
+            ev("TYPE_VIEW_TEXT_CHANGED", text="", before="will do! hope it all goes well", removed=30),
+            ev("TYPE_VIEW_TEXT_CHANGED", text="what time?", before=""),
+            ev("TYPE_WINDOW_STATE_CHANGED", pkg="com.google.android.apps.nexuslauncher", cls="x"),
+        ])
+        self.assertEqual(edits.parse_events(out), ("left", "what time?"))
+
+    def test_a_multi_line_message(self):
+        out = self.run_awk(ev("TYPE_VIEW_TEXT_CHANGED", text="ok\nand see you there", before="ok\n").split("\n"))
+        self.assertEqual(edits.parse_events(out), ("time", "ok\nand see you there"))
+
+    def test_sent_kept_and_the_chat_read_once_after(self):
+        token = edits.offer("James", "x", "will do! hope it all goes well", key="person-abc").split("edit-watch ")[1].split()[0]
+        looks = []
+        out = "\n".join(["T " + ev("TYPE_VIEW_TEXT_CHANGED", text="", before="will do!", removed=8), "SENT"])
+        with mock.patch.object(edits, "remember") as rem:
+            got = edits.watch(token, dump=lambda: looks.append(1) or "<x/>", events=lambda: out)
+        self.assertEqual((got["sent"], got["same"], len(looks), rem.call_count), ("will do!", False, 1, 1))
+
+    def test_left_quickly_no_screen_read(self):
+        token = edits.offer("James", "x", "will do!").split("edit-watch ")[1].split()[0]
+        got = edits.watch(token, dump=lambda: self.fail("read the screen"), events=lambda: "LEFT")
+        self.assertIsNone(got)
 
 
 class ChatMemoryTests(unittest.TestCase):

@@ -1,13 +1,18 @@
 """Learning from the owner's edits to suggested replies (owner, 2026-12-14).
 
 When the owner taps "✏️ Open with reply", WhatsApp opens with the suggestion typed in; they may send it as it
-is, change it, or write something else. Right after that tap only, watch() reads that chat on the screen (adb,
-uiautomator) for at most a minute, until a new message of theirs appears (or, if
-they haven't sent yet, what they've typed by then: the direction they took), and keeps the pair (suggested, sent) in
-var/secretary/edits.jsonl (secrets blanked; private, never in git). That first look, and one after "💬 Open
-chat" from a card, also puts what's on screen of that chat into the chat memory (memory.py): the owner's own
-side, which notifications never show, and anything they missed. Only a chat the owner opened from a card, checked by its header; one look,
-no scrolling. No other screen is ever read.
+is, change it, or write something else. Right after that tap only, watch() follows the phone's screen events
+(uiautomator events, filtered on the phone: only WhatsApp's typing box and its Send button get through) for at
+most a minute: the box's latest text, until they tap Send (the box empties), leave WhatsApp, or the minute is up
+(what's typed then is the direction they took). It reacts to changes rather than looking every few seconds
+(owner, 2026-12-14: a quick edit and send can take under 6 seconds). Then it keeps the pair (suggested, sent) in
+var/secretary/edits.jsonl (secrets blanked; private, never in git). If the events can't be followed, it falls
+back to looking at the screen every few seconds.
+
+When the watch ends and they're still in that chat, and once after "💬 Open chat" from a card, what's on screen
+of that chat goes into the chat memory (memory.py): the owner's own side, which notifications never show, and
+anything they missed. Only a chat the owner opened from a card, checked by its header; one look, no scrolling.
+No other screen is ever read.
 
 Once enough pairs are in, review() asks Claude for a clear pattern (seen several times) in how what they send
 differs from what was suggested (they ask a question first, they're shorter, warmer…), and a card asks the owner
@@ -36,8 +41,61 @@ PENDING = DIR / "edits-pending.json"
 LOG = DIR / "edits.jsonl"
 HABITS = DIR / "habits.json"
 WATCH = 60             # seconds the chat is watched after the tap: at most a minute (owner, 2026-12-14)
-EVERY = 6              # seconds between looks
+EVERY = 6              # seconds between looks, when events can't be followed
 AWAY = 20              # seconds out of WhatsApp: they've moved on
+
+# Run on the phone over the event stream: only WhatsApp's typing box and the Send tap are passed on (the rest of
+# the screen never leaves the phone). Prints "T <event>" per change of the box (newlines inside as \001), "SENT"
+# when the box empties next to a tap on Send, "LEFT" once they're in another app, "ERR" if events can't be read.
+EVENTS_AWK = r"""
+function flush(   pk) {
+  if (r == "") return
+  n++
+  if (r ~ /EventType: TYPE_WINDOW_STATE_CHANGED/) {
+    pk = r; sub(/.*PackageName: /, "", pk); sub(/;.*/, "", pk)
+    if (pk == "com.whatsapp") seen = 1
+    else if (seen && pk !~ /systemui|inputmethod|keyboard|honeyboard|termux|^null$/) { print "LEFT"; done = 1; exit }
+  } else if (r ~ /PackageName: com\.whatsapp;/ && r ~ /EventType: TYPE_VIEW_CLICKED/ && r ~ /ContentDescription: (Send|שליחה|שלח)[;\]]/) {
+    send = n
+    if (cleared && n - cleared <= 3) { print "SENT"; done = 1; exit }
+  } else if (r ~ /PackageName: com\.whatsapp;/ && r ~ /EventType: TYPE_VIEW_TEXT_CHANGED/ && r ~ /ClassName: [^;]*EditText;/) {
+    seen = 1; print "T " r
+    cleared = 0
+    if (r ~ /Text: \[\];/ && match(r, /RemovedCount: [0-9]+/) && substr(r, RSTART + 14, RLENGTH - 14) + 0 >= 2) {
+      cleared = n
+      if (send && n - send <= 3) { print "SENT"; done = 1; exit }
+    }
+  }
+  r = ""
+}
+/EventType: / { flush(); r = $0; next }
+/Exception|^Error|already registered/ { if (!n && r == "") { print "ERR"; done = 1; exit } }
+{ if (r != "") r = r "\001" $0 }
+END { if (!done) flush() }
+"""
+
+
+def _events() -> str | None:
+    """A minute of the screen's events, filtered on the phone (EVENTS_AWK); None if adb isn't reachable."""
+    return android.adb_output(f"timeout {WATCH} uiautomator events 2>&1 | awk {shlex.quote(EVENTS_AWK)}",
+                              timeout=WATCH + 20)
+
+
+def parse_events(out: str) -> tuple[str, str]:
+    """("sent" | "left" | "time" | "err", the box's last text, or the text sent)."""
+    last, before = "", ""
+    for line in out.splitlines():
+        if line in ("SENT", "LEFT", "ERR"):
+            if line == "SENT":
+                return "sent", before
+            return line.lower(), last
+        if line.startswith("T "):
+            ev = line[2:].replace("\001", "\n")
+            t = re.search(r"; Text: \[(.*)\]; ContentDescription:", ev, re.S)
+            b = re.search(r"; BeforeText: (.*?); FromIndex:", ev, re.S)
+            before = (b[1] if b and b[1] != "null" else "") or last
+            last = t[1] if t else last
+    return "time", last
 MIN_NEW = 8            # pairs before a review
 WA = "com.whatsapp:id/"
 
@@ -167,13 +225,31 @@ def read_chat(token: str, dump=_dump, sleep=time.sleep) -> int:
     return 0
 
 
-def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time) -> dict | None:
-    """After the tap: the message the owner sent in that chat, kept with the suggestion; None if none."""
+def watch(token: str, dump=_dump, sleep=time.sleep, clock=time.time, events=_events) -> dict | None:
+    """After the tap: the message the owner sent in that chat (or, unsent, what they typed), kept with the
+    suggestion; None if nothing."""
     pending = _load(PENDING, {})
     p = pending.pop(token, None)
     if not p:
         return None
     _save(PENDING, pending)
+    out = events()
+    kind, text = parse_events(out) if out is not None else ("err", "")
+    if kind == "err":
+        log.info("edits: screen events not available; looking every %ds instead", EVERY)
+        return _poll(p, dump, sleep, clock)
+    if kind != "left":
+        remember(p, dump())             # still there: the conversation so far, into the chat memory
+    if kind == "sent" and text.strip():
+        return record(p, text)
+    if text.strip() and _norm(text) != _norm(p["suggested"]):   # not sent: the direction they took
+        return record(p, text, sent_yet=False)
+    log.info("edits: nothing sent or changed in the watched chat")
+    return None
+
+
+def _poll(p: dict, dump, sleep, clock) -> dict | None:
+    """The fallback: look at the screen every EVERY seconds for at most WATCH."""
     start, before, away, typed = clock(), None, None, ""
     while clock() - start < WATCH:
         last = dump()
