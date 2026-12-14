@@ -2675,7 +2675,7 @@ def reply_habits(event=None, **_) -> None:
                   priority="low")
 
 
-def ai_usage(event=None, **_) -> None:
+def ai_usage(event=None, force: bool = False, **_) -> None:
     """🔋 A heads-up when an AI allowance (Claude Code, Codex, Antigravity's Gemini or Claude/GPT; the 5-hour and
     the weekly window) passes 80% used or runs out, once per window, with every other figure too; if it's the
     secretary's own, a button switches it: Antigravity <-> Codex, failing that Claude Code (usage.py; owner,
@@ -2692,10 +2692,12 @@ def ai_usage(event=None, **_) -> None:
         pass
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
 
+    def command(cmd):                             # 🔄 runs after the card is gone (each button removes it)
+        return f"(nohup sh -c 'sleep 2; {run} {cmd}' >/dev/null 2>&1 &)" if cmd == "usage-card" else f"{run} {cmd}"
+
     def post(title, text, buttons):
-        _own_card("ai-usage", title, text, [(label, f"{run} assistant-switch {to}") for label, to in buttons],
-                  priority="default")
-    new = usage.check(post, provider, models)
+        _own_card("ai-usage", title, text, [(label, command(cmd)) for label, cmd in buttons], priority="default")
+    new = usage.check(post, provider, models, force=force)
     log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
 
 

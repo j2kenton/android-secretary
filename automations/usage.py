@@ -260,30 +260,74 @@ def switch_target(provider: str, models: dict[str, str], d: dict) -> str:
     return next((p for p in SWITCH_ORDER.get(provider, ()) if not low(tool_of(p, models.get(p, "")), d)), "")
 
 
-def check(notify, provider: str = "", models: dict[str, str] | None = None) -> list[str]:
-    """Refresh, then a card for any window newly past WARN or used up: those first, then every other figure (to
-    know what to switch to). If the secretary's own allowance is the low one, a button switches it."""
+SHORT = {"Antigravity Gemini": "AGY Gemini", "Antigravity Claude and GPT": "AGY 3rd-pty", "Claude Code": "Claude"}
+WIN = {"5 hours": "5h", "week": "wk"}
+SNOOZE_HOURS = 3
+
+
+def card_body(d: dict) -> tuple[list[str], str]:
+    """The card, condensed to a line each (owner, 2026-12-14: it was cut off): (alert keys, text). The low or
+    used-up windows first, with when they reset; then "% used:" and one line per tool for the rest."""
+    keys, top, rest = [], [], {}
+    if until := _codex_refusing():
+        keys.append(f"Codex|limit|{int(until)}|out")
+        top.append(f"⛔ Codex: refusing, till {_when(until)}")
+    for tool, t in sorted(d.get("tools", {}).items()):
+        name = SHORT.get(tool, tool)
+        for r in t.get("rows", []):
+            used, win = r.get("used", 0), WIN.get(r["window"], r["window"])
+            level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
+            if not level:
+                rest.setdefault(name, []).append(f"{win} {round(used * 100)}%")
+                continue
+            keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
+            what = "used up" if level == "out" else f"{round(used * 100)}%"
+            resets = f", resets {_when(r.get('resets'))}" if r.get("resets") else ""
+            top.append(f"{'⛔' if level == 'out' else '⚠️'} {name} {win}: {what}{resets}")
+    top.sort(key=lambda t: not t.startswith("⛔"))
+    lines_ = top + (["% used:"] if top and rest else []) + [f"✓ {n}: {' · '.join(v)}" for n, v in rest.items()]
+    return keys, "\n".join(lines_)
+
+
+def check(notify, provider: str = "", models: dict[str, str] | None = None, force: bool = False) -> list[str]:
+    """Refresh, then a card for any window newly past WARN or used up (or, `force`, the 🔄 Refresh button: the
+    card anyway; or a 💤 snooze that ran out with something still low). Buttons: 🔄 Refresh, and 💤 (snooze
+    SNOOZE_HOURS), which a 🔀 Switch replaces when the secretary's own allowance is the low one: Antigravity <->
+    Codex, failing that Claude Code. Each button is (label, the automations command to run)."""
     models = models or {}
     d = refresh()
-    every = lines(d)
-    alerts = [(k, t) for k, t in every if k]
+    keys, body = card_body(d)
     told = set(d.get("told", []))
-    new = [text for key, text in alerts if key not in told]
-    if new:
-        others = [t for k, t in every if not k]
-        body = "\n".join(t for _k, t in alerts) + ("\n\nThe rest:\n" + "\n".join(others) if others else "")
-        buttons = []
-        if provider:
-            mine = tool_of(provider, models.get(provider, ""))
-            body += f"\n\nThe secretary runs on {NAMES.get(provider, provider)} ({mine})."
-            if low(mine, d) and (to := switch_target(provider, models, d)):
-                body += f" Its allowance is the low one: switch to {NAMES[to]}?"
-                buttons.append((f"🔀 Switch to {NAMES[to]}", to))
-        used_up = any(t.startswith("⛔") for t in new)
-        notify("🔋 AI allowance used up" if used_up else "🔋 AI allowance running low", body, buttons)
-        d["told"] = sorted(told | {k for k, _t in alerts})[-200:]
-        _save(d)
+    new = [k for k in keys if k not in told]
+    now = time.time()
+    snoozed = d.get("snooze_until", 0)
+    if not force and now < snoozed:
+        return []
+    woke = bool(snoozed) and keys                 # a snooze ran out, something still low: back
+    if not (new or force or woke):
+        return []
+    buttons = [("🔄 Refresh", "usage-card")]
+    if provider:
+        mine = tool_of(provider, models.get(provider, ""))
+        body += f"\nSecretary: {NAMES.get(provider, provider)} ({SHORT.get(mine, mine)})"
+        if low(mine, d) and (to := switch_target(provider, models, d)):
+            body += f": low, switch to {NAMES[to]}?"
+            buttons.append((f"🔀 Switch to {NAMES[to]}", f"assistant-switch {to}"))
+    if len(buttons) == 1:
+        buttons.append((f"💤 {SNOOZE_HOURS}h", f"usage-snooze {SNOOZE_HOURS}"))
+    title = "🔋 AI allowance used up" if any(k.endswith("|out") for k in keys) else \
+        "🔋 AI allowance running low" if keys else "🔋 AI allowance"
+    notify(title, body, buttons)
+    d["told"] = sorted(told | set(keys))[-200:]
+    d.pop("snooze_until", None)
+    _save(d)
     return new
+
+
+def snooze(hours: float = SNOOZE_HOURS) -> None:
+    d = _load()
+    d["snooze_until"] = time.time() + hours * 3600
+    _save(d)
 
 
 def switch(provider: str) -> str:

@@ -40,32 +40,47 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(got["Antigravity Claude and GPT"][0]["used"], 1.0)
         self.assertEqual(len(got["Antigravity Claude and GPT"]), 1)
 
-    def test_a_card_once_per_window_and_reset_with_every_other_figure(self):
+    def test_a_card_once_per_window_and_reset_a_line_each(self):
         usage._put("Codex", [{"window": "week", "used": 0.82, "resets": time.time() + 86400},
                              {"window": "5 hours", "used": 0.1, "resets": time.time() + 3600}])
-        usage._put("Claude Code", [{"window": "week", "used": 0.3, "resets": time.time() + 86400}])
+        usage._put("Claude Code", [{"window": "5 hours", "used": 0.11, "resets": 1},
+                                   {"window": "week", "used": 0.3, "resets": time.time() + 86400}])
         cards = []
         notify = lambda title, text, buttons: cards.append((title, text, buttons))
         self.assertEqual(len(usage.check(notify, "agy", {"agy": "gemini-4-neon-high"})), 1)
         self.assertEqual(usage.check(notify), [])                      # told already
         title, text, buttons = cards[0]
-        self.assertTrue(text.startswith("⚠️ Codex, week: 82% used"))    # the low one first
-        self.assertIn("The rest:\n", text)
-        self.assertIn("✓ Codex, 5 hours: 10% used", text)               # and every other figure, by window
-        self.assertIn("✓ Claude Code, week: 30% used", text)
-        self.assertIn("runs on Antigravity (Antigravity Gemini)", text)
-        self.assertEqual(buttons, [])                                   # not the secretary's own: no switch
+        self.assertEqual(title, "🔋 AI allowance running low")
+        self.assertEqual(text.splitlines(), ["⚠️ Codex wk: 82%, resets " + usage._when(time.time() + 86400),
+                                             "% used:", "✓ Claude: 5h 11% · wk 30%", "✓ Codex: 5h 10%",
+                                             "Secretary: Antigravity (AGY Gemini)"])
+        self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
         usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
         self.assertEqual(len(usage.check(notify)), 1)                  # used up: a new card
         self.assertEqual(cards[-1][0], "🔋 AI allowance used up")
+        self.assertTrue(cards[-1][1].startswith("⛔ Codex wk: used up, resets"))
 
-    def test_the_secretarys_own_running_low_offers_a_switch(self):
+    def test_refresh_posts_anyway_and_a_snooze_holds_it_back_then_brings_it_back(self):
+        usage._put("Codex", [{"window": "week", "used": 0.9, "resets": 5}])
+        cards = []
+        notify = lambda title, text, buttons: cards.append(title)
+        usage.check(notify)
+        usage.snooze(3)
+        self.assertEqual(usage.check(notify), [])
+        self.assertEqual(len(cards), 1)                                 # snoozed
+        d = usage._load(); d["snooze_until"] = time.time() - 1; usage._save(d)
+        usage.check(notify)
+        self.assertEqual(len(cards), 2)                                 # back once the snooze ran out
+        usage.check(notify, force=True)
+        self.assertEqual(len(cards), 3)                                 # 🔄 Refresh
+
+    def test_the_secretarys_own_running_low_offers_a_switch_instead_of_snooze(self):
         usage._put("Antigravity Gemini", [{"window": "5 hours", "used": 0.9, "resets": time.time() + 3600}])
         usage._put("Codex", [{"window": "week", "used": 0.95, "resets": time.time() + 86400}])
         usage._put("Claude Code", [{"window": "week", "used": 0.4, "resets": time.time() + 86400}])
         cards = []
         usage.check(lambda t, x, b: cards.append(b), "agy", {"agy": "gemini-4-neon-high"})
-        self.assertEqual(cards[0], [("🔀 Switch to Claude Code", "claude")])   # Codex is low too
+        self.assertEqual(cards[0], [("🔄 Refresh", "usage-card"), ("🔀 Switch to Claude Code", "assistant-switch claude")])
         usage._put("Codex", [{"window": "week", "used": 0.2, "resets": time.time() + 86400}])
         self.assertEqual(usage.switch_target("agy", {}, usage._load()), "codex")
 
