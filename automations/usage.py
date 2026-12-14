@@ -236,21 +236,77 @@ def lines(d: dict, only_alerts: bool = False) -> list[tuple[str, str]]:
     return out
 
 
-def check(notify, provider: str = "") -> list[str]:
-    """Refresh, then a card for any window newly past WARN or used up. Returns the new alerts."""
+TOOL_OF = {"codex": "Codex", "claude": "Claude Code"}
+NAMES = {"agy": "Antigravity", "codex": "Codex", "claude": "Claude Code"}
+SWITCH_ORDER = {"agy": ("codex", "claude"), "codex": ("agy", "claude"), "claude": ("agy", "codex")}   # owner
+
+
+def tool_of(provider: str, model: str = "") -> str:
+    """The allowance a provider's runs come out of."""
+    if provider == "agy":
+        return "Antigravity Gemini" if "gemini" in model.lower() or not model else "Antigravity Claude and GPT"
+    return TOOL_OF.get(provider, provider)
+
+
+def low(tool: str, d: dict) -> bool:
+    if tool == "Codex" and _codex_refusing():
+        return True
+    return any(r.get("used", 0) >= WARN for r in d.get("tools", {}).get(tool, {}).get("rows", []))
+
+
+def switch_target(provider: str, models: dict[str, str], d: dict) -> str:
+    """Where to move the secretary: Antigravity <-> Codex, failing that Claude Code (owner, 2026-12-14); the
+    first whose allowance isn't low too. "" if none."""
+    return next((p for p in SWITCH_ORDER.get(provider, ()) if not low(tool_of(p, models.get(p, "")), d)), "")
+
+
+def check(notify, provider: str = "", models: dict[str, str] | None = None) -> list[str]:
+    """Refresh, then a card for any window newly past WARN or used up: those first, then every other figure (to
+    know what to switch to). If the secretary's own allowance is the low one, a button switches it."""
+    models = models or {}
     d = refresh()
-    alerts = lines(d, only_alerts=True)
+    every = lines(d)
+    alerts = [(k, t) for k, t in every if k]
     told = set(d.get("told", []))
-    new = [text for key, text in alerts if key and key not in told]
+    new = [text for key, text in alerts if key not in told]
     if new:
-        body = "\n".join(text for _k, text in alerts)
+        others = [t for k, t in every if not k]
+        body = "\n".join(t for _k, t in alerts) + ("\n\nThe rest:\n" + "\n".join(others) if others else "")
+        buttons = []
         if provider:
-            body += f"\nThe secretary runs on {provider} now."
-        notify("🔋 AI allowance running low" if not any(t.startswith("⛔") for t in new) else "🔋 AI allowance used up",
-               body)
-        d["told"] = sorted(told | {k for k, _t in alerts if k})[-200:]
+            mine = tool_of(provider, models.get(provider, ""))
+            body += f"\n\nThe secretary runs on {NAMES.get(provider, provider)} ({mine})."
+            if low(mine, d) and (to := switch_target(provider, models, d)):
+                body += f" Its allowance is the low one: switch to {NAMES[to]}?"
+                buttons.append((f"🔀 Switch to {NAMES[to]}", to))
+        used_up = any(t.startswith("⛔") for t in new)
+        notify("🔋 AI allowance used up" if used_up else "🔋 AI allowance running low", body, buttons)
+        d["told"] = sorted(told | {k for k, _t in alerts})[-200:]
         _save(d)
     return new
+
+
+def switch(provider: str) -> str:
+    """Point the secretary at another assistant: [assistant] provider in private.toml (read on every run, so no
+    restart). Only "agy", "codex" or "claude"; the connectors setting is left as it is."""
+    import re
+    if provider not in NAMES:
+        raise ValueError(f"unknown assistant {provider!r}")
+    path = paths.ROOT / "private.toml"
+    text = path.read_text(encoding="utf-8")
+    start = text.find("\n[assistant]\n") + 1 if not text.startswith("[assistant]\n") else 0
+    if start < 0 or "[assistant]" not in text:
+        raise ValueError("no [assistant] table in private.toml")
+    nxt = text.find("\n[", start + 1)
+    nxt = len(text) if nxt < 0 else nxt
+    section, n = re.subn(r'(?m)^provider = "[^"]*"', f'provider = "{provider}"', text[start:nxt], count=1)
+    if not n:
+        raise ValueError("no provider line under [assistant]")
+    tmp = path.with_suffix(".toml.tmp")
+    tmp.write_text(text[:start] + section + text[nxt:], encoding="utf-8")
+    tmp.replace(path)
+    log.info("assistant switched to %s (from a 🔋 card)", NAMES[provider])
+    return NAMES[provider]
 
 
 def report() -> str:

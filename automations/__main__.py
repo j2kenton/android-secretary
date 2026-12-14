@@ -87,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     ew = sub.add_parser("edit-watch", help="after ✏️ Open with reply: keep what the owner sends next to the suggestion")
     ew.add_argument("token")
     sub.add_parser("usage", help="how much of each AI allowance is used (Claude Code, Codex, Antigravity)")
+    sw = sub.add_parser("assistant-switch", help="from a 🔋 card: run the secretary on agy, codex or claude")
+    sw.add_argument("provider", choices=["agy", "codex", "claude"])
     cr = sub.add_parser("chat-read", help="after 💬 Open chat: read that chat once, for the chat memory")
     cr.add_argument("token")
     hb = sub.add_parser("habit", help="a ✍️ habit card's button: use it in suggested replies, or never ask again")
@@ -164,6 +166,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "edit-watch":                  # from a tap, in the background: no config needed
         from . import edits
         edits.watch(a.token)
+        return 0
+    if a.cmd == "assistant-switch":            # from a tap: no config needed
+        from . import usage
+        print(f"the secretary now runs on {usage.switch(a.provider)}")
         return 0
     if a.cmd == "usage":
         from . import usage

@@ -2676,15 +2676,26 @@ def reply_habits(event=None, **_) -> None:
 
 
 def ai_usage(event=None, **_) -> None:
-    """🔋 A heads-up when an AI allowance (Claude Code, Codex, Antigravity's Gemini or Claude/GPT) passes 80% used
-    or runs out, once per window (usage.py; owner, 2026-12-14). Says what the secretary runs on meanwhile."""
+    """🔋 A heads-up when an AI allowance (Claude Code, Codex, Antigravity's Gemini or Claude/GPT; the 5-hour and
+    the weekly window) passes 80% used or runs out, once per window, with every other figure too; if it's the
+    secretary's own, a button switches it: Antigravity <-> Codex, failing that Claude Code (usage.py; owner,
+    2026-12-14)."""
     from . import usage
+    import tomllib
+    provider, models = "", {}
     try:
-        cfg = assistant.settings()
-        provider = assistant.NAMES.get(cfg.provider, cfg.provider) + (f" ({cfg.model})" if cfg.model else "")
+        provider = assistant.settings().provider
+        with paths.PRIVATE.open("rb") as f:
+            table = tomllib.load(f).get("assistant", {})
+        models = {p: str((table.get(p) or {}).get("model", "")) for p in ("agy", "codex", "claude")}
     except Exception:                            # noqa: BLE001
-        provider = ""
-    new = usage.check(lambda title, text: _own_card("ai-usage", title, text, [], priority="default"), provider)
+        pass
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+
+    def post(title, text, buttons):
+        _own_card("ai-usage", title, text, [(label, f"{run} assistant-switch {to}") for label, to in buttons],
+                  priority="default")
+    new = usage.check(post, provider, models)
     log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
 
 

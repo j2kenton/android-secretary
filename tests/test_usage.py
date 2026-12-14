@@ -40,20 +40,45 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(got["Antigravity Claude and GPT"][0]["used"], 1.0)
         self.assertEqual(len(got["Antigravity Claude and GPT"]), 1)
 
-    def test_a_card_once_per_window_and_reset(self):
+    def test_a_card_once_per_window_and_reset_with_every_other_figure(self):
         usage._put("Codex", [{"window": "week", "used": 0.82, "resets": time.time() + 86400},
                              {"window": "5 hours", "used": 0.1, "resets": time.time() + 3600}])
+        usage._put("Claude Code", [{"window": "week", "used": 0.3, "resets": time.time() + 86400}])
         cards = []
-        notify = lambda title, text: cards.append((title, text))
-        self.assertEqual(len(usage.check(notify, "Antigravity")), 1)
+        notify = lambda title, text, buttons: cards.append((title, text, buttons))
+        self.assertEqual(len(usage.check(notify, "agy", {"agy": "gemini-4-neon-high"})), 1)
         self.assertEqual(usage.check(notify), [])                      # told already
-        self.assertIn("⚠️ Codex, week: 82% used", cards[0][1])
-        self.assertNotIn("5 hours", cards[0][1])
-        self.assertIn("runs on Antigravity", cards[0][1])
+        title, text, buttons = cards[0]
+        self.assertTrue(text.startswith("⚠️ Codex, week: 82% used"))    # the low one first
+        self.assertIn("The rest:\n", text)
+        self.assertIn("✓ Codex, 5 hours: 10% used", text)               # and every other figure, by window
+        self.assertIn("✓ Claude Code, week: 30% used", text)
+        self.assertIn("runs on Antigravity (Antigravity Gemini)", text)
+        self.assertEqual(buttons, [])                                   # not the secretary's own: no switch
         usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
         self.assertEqual(len(usage.check(notify)), 1)                  # used up: a new card
         self.assertEqual(cards[-1][0], "🔋 AI allowance used up")
 
+    def test_the_secretarys_own_running_low_offers_a_switch(self):
+        usage._put("Antigravity Gemini", [{"window": "5 hours", "used": 0.9, "resets": time.time() + 3600}])
+        usage._put("Codex", [{"window": "week", "used": 0.95, "resets": time.time() + 86400}])
+        usage._put("Claude Code", [{"window": "week", "used": 0.4, "resets": time.time() + 86400}])
+        cards = []
+        usage.check(lambda t, x, b: cards.append(b), "agy", {"agy": "gemini-4-neon-high"})
+        self.assertEqual(cards[0], [("🔀 Switch to Claude Code", "claude")])   # Codex is low too
+        usage._put("Codex", [{"window": "week", "used": 0.2, "resets": time.time() + 86400}])
+        self.assertEqual(usage.switch_target("agy", {}, usage._load()), "codex")
+
+    def test_switch_changes_only_the_provider_line(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "private.toml").write_text('[assistant]\nprovider = "agy"\nconnector_provider = "claude"\n\n'
+                                           '[assistant.codex]\nprovider = "x"\n')
+        with mock.patch.object(usage.paths, "ROOT", root):
+            self.assertEqual(usage.switch("codex"), "Codex")
+        self.assertEqual((root / "private.toml").read_text(), '[assistant]\nprovider = "codex"\nconnector_provider '
+                         '= "claude"\n\n[assistant.codex]\nprovider = "x"\n')
+        with self.assertRaises(ValueError):
+            usage.switch("rm -rf")
 
 if __name__ == "__main__":
     unittest.main()
