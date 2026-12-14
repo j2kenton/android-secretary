@@ -292,7 +292,7 @@ def card_body(d: dict) -> tuple[list[str], str]:
     keys, top, rest, worst = [], [], {}, {}
     if until := _codex_refusing():
         keys.append(f"Codex|limit|{int(until)}|out")
-        top.append(f"⛔ Codex: refusing, back {_soon(until)}")
+        top.append(f"⛔ Codex: back {_soon(until)}")
     for tool, t in sorted(d.get("tools", {}).items()):
         name = SHORT.get(tool, tool)
         for r in sorted(t.get("rows", []), key=lambda r: r["window"] != "5 hours"):    # always 5h, then wk
@@ -303,9 +303,10 @@ def card_body(d: dict) -> tuple[list[str], str]:
                 worst[name] = max(worst.get(name, 0), used)
                 continue
             keys.append(f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}")
-            what = "used up" if level == "out" else f"{round(used * 100)}%"
-            resets = f", resets {_soon(r.get('resets'))}" if r.get("resets") else ""
-            top.append(f"{mark(used)} {name} {win}: {what}{resets}")
+            resets = f"resets {_soon(r.get('resets'))}" if r.get("resets") else ""
+            # used up: the title says so ("used up:"), so just when it resets
+            what = resets if level == "out" else ", ".join(filter(None, [f"{round(used * 100)}%", resets]))
+            top.append(f"{mark(used)} {name} {win}" + (f": {what}" if what else ""))
     top.sort(key=lambda t: not t.startswith("⛔"))
     lines_ = top + (["% used:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
                                                                      for n, v in rest.items()]
@@ -338,7 +339,7 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
             buttons.append((f"🔀 Switch to {NAMES[to]}", f"assistant-switch {to}"))
     if len(buttons) == 1:
         buttons.append((f"💤 {SNOOZE_HOURS}h", f"usage-snooze {SNOOZE_HOURS}"))
-    title = "🔋 AI allowance used up" if any(k.endswith("|out") for k in keys) else \
+    title = "🔋 AI allowance used up:" if any(k.endswith("|out") for k in keys) else \
         "🔋 AI allowance running low" if keys else "🔋 AI allowance"
     notify(title, body, buttons)
     d["told"] = sorted(told | set(keys))[-200:]

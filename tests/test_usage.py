@@ -57,8 +57,8 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
         usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
         self.assertEqual(len(usage.check(notify)), 1)                  # used up: a new card
-        self.assertEqual(cards[-1][0], "🔋 AI allowance used up")
-        self.assertTrue(cards[-1][1].startswith("⛔ Codex wk: used up, resets"))
+        self.assertEqual(cards[-1][0], "🔋 AI allowance used up:")
+        self.assertTrue(cards[-1][1].startswith("⛔ Codex wk: resets tomorrow"))
 
     def test_resets_say_tomorrow_or_in_days(self):
         from datetime import datetime
