@@ -50,6 +50,15 @@ class SecretaryTests(unittest.TestCase):
     def ev(self, title, body="", package="com.whatsapp"):
         return {"source": "notification", "package": package, "title": title, "body": body}
 
+    def test_the_whole_text_is_kept_for_forwards_but_never_prompted(self):
+        long = "Morning round-up:\n" + "\n".join(f"{n}. news item number {n}" for n in range(60))
+        with mock.patch("automations.android.notification_extras", return_value={"bigText": long}):
+            self.assertTrue(secretary.collect(self.ev("News channel", "Morning round-up: 1. news…",
+                                                      package="org.telegram.messenger"), NOISE, {}))
+        [item] = secretary._read(secretary.QUEUE)
+        self.assertEqual(item["full"], long)
+        self.assertLessEqual(len(item["text"]), 400)
+
     def test_a_group_message_posted_twice_is_queued_once(self):
         """WhatsApp posts a group message as "Group: Sender" and as "Group" with
         "Sender: text": the second copy, within two minutes, is left out."""

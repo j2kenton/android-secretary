@@ -75,5 +75,5 @@ class WeatherTests(unittest.TestCase):
                 mock.patch.object(actions.android, "cmd_whatsapp_reply", return_value="WA") as wa:
             actions._weather_card(r, "Dana")
         labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
-        self.assertEqual(labels, ["🌤 Weather", "↪ Forward to Dana"])
+        self.assertEqual(labels, ["↪ Forward to Dana"])                    # 🌤 Weather: the tap
         self.assertIn("Rain likely from 15:00", wa.call_args.args[0])

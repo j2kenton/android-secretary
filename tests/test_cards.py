@@ -36,11 +36,12 @@ def tearDownModule():
 class CardTests(unittest.TestCase):
     def test_own_card_buttons_also_clear_the_card(self):
         with mock.patch.object(actions.android, "notify") as notify:
-            actions._own_card("x1", "T", "text", [("Open", "am start foo")])
+            actions._own_card("x1", "T", "text", [("Open", "am start foo"), ("✓ Done", "done")])
         _, kw = notify.call_args
         labels = [b[0] for b in kw["buttons"]]
-        self.assertEqual(labels, ["Open"])
-        self.assertIn("termux-notification-remove x1", kw["buttons"][0][1])   # tapping also clears
+        self.assertEqual(labels, ["✓ Done"])                                 # "Open" is the tap now
+        self.assertIn("termux-notification-remove x1", kw["buttons"][0][1])   # a button also clears
+        self.assertIn("termux-notification-remove x1", kw["on_tap"])         # and so does the tap
 
     def test_secretary_event_is_validated(self):
         self.assertIsNone(secretary._event({"title": "x", "start": "tomorrow"}))

@@ -229,15 +229,16 @@ class TapOpensChatTests(unittest.TestCase):
         self.assertEqual(labels, ["⏰ Remind me tonight"])
         self.assertTrue(tap.startswith("openjid; ") and "termux-notification-remove n1" in tap)
 
-    def test_an_app_only_button_stays_and_the_tap_does_the_same(self):
-        labels, tap = self.post([("💬 Open in Telegram", "opentg")])
-        self.assertEqual(labels, ["💬 Open in Telegram"])
+    def test_an_app_only_button_goes_and_the_tap_does_it(self):
+        labels, tap = self.post([("💬 Open in Telegram", "opentg"), ("⏰ Remind me tonight", "r")])
+        self.assertEqual(labels, ["⏰ Remind me tonight"])
         self.assertTrue(tap.startswith("opentg; "))
+        self.assertEqual(self.post([("🌤 Weather", "w"), ("✓ Done", "d")], on_tap="w")[0], ["✓ Done"])
 
     def test_any_button_that_only_opens_something_is_the_tap(self):
         # owner, 2026-12-14: every card clickable, to the most useful place
         labels, tap = self.post([("📲 Open Mashov", "m")])
-        self.assertEqual((labels, tap.split(";")[0]), (["📲 Open Mashov"], "m"))
+        self.assertEqual((labels, tap.split(";")[0]), ([], "m"))
         self.assertTrue(self.post([("✓ Do it", "x/bin/automations propose do 1"),
                                    ("📧 Open email", "termux-open-url u")])[1].startswith("termux-open-url u;"))
         self.assertEqual(self.post([("🌤 Weather", "w")], on_tap="w")[1], "w")

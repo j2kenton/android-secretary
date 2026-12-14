@@ -267,7 +267,7 @@ class SettledTests(unittest.TestCase):
         [call] = notify.call_args_list                         # no "working on it" card at night
         self.assertTrue(call.args[0].startswith("✅ Moved:"))
         self.assertIn("Sam agreed", call.args[1])               # says why it did it
-        self.assertEqual([b[0] for b in call.kwargs["buttons"]], ["↩ Undo", "👁 View"])
+        self.assertEqual([b[0] for b in call.kwargs["buttons"]], ["↩ Undo"])      # 👁 View: the tap
         self.assertIn("content://com.android.calendar/time/", call.kwargs["on_tap"])
 
     def test_settled_but_not_possible_is_asked_about_instead(self):
@@ -383,7 +383,8 @@ class StartTests(unittest.TestCase):
         title, text = notify.call_args.args[:2]
         self.assertTrue(title.startswith("📝 Ready to check:"))
         self.assertIn("Nothing was sent.", text)
-        self.assertEqual([b[0] for b in notify.call_args.kwargs["buttons"]], ["📝 Open draft", "✓ Remind me"])
+        self.assertEqual([b[0] for b in notify.call_args.kwargs["buttons"]], ["✓ Remind me"])  # the tap opens it
+        self.assertIn("#drafts/d1", notify.call_args.kwargs["on_tap"])
 
 
 class BriefTests(unittest.TestCase):

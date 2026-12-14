@@ -216,7 +216,10 @@ def collect(event: dict, noise: dict | None = None, _state: dict | None = None) 
     item = {"at": datetime.now().strftime("%Y-%m-%d %H:%M"), "app": dg.app_name(n["packageName"]),
             "package": n["packageName"], "title": n["title"], "text": n["content"][:400], "key": n["key"]}
     item.update(_extras(n, item["app"]))
-    for k in ("title", "text", "context"):      # secrets never leave the phone (redact.py)
+    whole = max((n["content"], item.pop("whole", "")), key=len).strip()
+    if len(whole) > len(item["text"]):          # the whole message, for a ↪ forward only (never in a prompt)
+        item["full"] = whole[:FULL_CHARS]
+    for k in ("title", "text", "context", "full"):      # secrets never leave the phone (redact.py)
         if item.get(k):
             item[k] = redact(item[k])
     with open(QUEUE, "a", encoding="utf-8") as f:
@@ -245,6 +248,7 @@ def _extras(n: dict, app: str) -> dict:
     big = " ".join(ex.get("bigText", "").split())
     if len(big) > len(n["content"]):
         out["text"] = big[:400]
+        out["whole"] = ex.get("bigText", "").strip()       # with its line breaks: what a forward sends
     return out
 
 
@@ -350,6 +354,7 @@ def parse(answer: str, count: int) -> dict[int, dict]:
 
 
 TEXT_DAYS = 30        # a chat message's own words stay in triaged.jsonl this long; its summary stays
+FULL_CHARS = 6000     # a notification's whole text, kept for ↪ forwards (owner, 2026-12-14)
 
 
 def strip_old_text(days: int = TEXT_DAYS, now: datetime | None = None, path: Path | None = None) -> int:
@@ -366,7 +371,7 @@ def strip_old_text(days: int = TEXT_DAYS, now: datetime | None = None, path: Pat
         if r.get("at", "") < since and r.get("package") in CHAT_APPS and (r.get("text") or r.get("reply")
                                                                           or r.get("replies")):
             r["text"] = ""
-            for k in ("reply", "replies", "context"):
+            for k in ("reply", "replies", "context", "full"):
                 r.pop(k, None)
             n += 1
     if n:

@@ -224,19 +224,19 @@ def _sides(buttons) -> list[tuple[str, str]]:
 def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = (),
               priority: str = "high", on_tap: str | None = None, opens: tuple[str, str] | None = None) -> None:
     """One item, one card. Each button also removes the card. No "hide" button:
-    a swipe does the same. A card from a chat opens it when
-    tapped, like the app's own notification, and the card goes; a "💬 Open chat" button (one that goes straight into the chat)
-    is then left out, since the tap does that. A button that only opens the app
-    stays, and the tap does the same. `opens`: what the tap opens when no
-    button does (a group card whose buttons forward or reply)."""
+    a swipe does the same. Tapping opens the most useful place: a chat card its chat, like the app's own
+    notification, else what a button that only opens something opens (_opens), and the card goes; that button
+    is then left out, since the tap does it. `opens`: what the tap opens when no button does (a group card
+    whose buttons forward or reply)."""
     done = android.cmd_remove_notification(nid)
     if on_tap is None:
         opener = next((b for b in buttons if b[0] == OPEN_CHAT), None) \
             or next((b for b in buttons if _opens(*b)), None) or opens
         if opener:
             on_tap = f"{opener[1]}; {done}"
-            if opener[0] == OPEN_CHAT:
-                buttons = [b for b in buttons if b[1] != opener[1]]
+            buttons = [b for b in buttons if b[1] != opener[1]]     # the tap does it: no button for it too
+    else:                                       # (owner, 2026-12-14: "remove any button that only does what
+        buttons = [b for b in buttons if b[1] != on_tap]           # clicking the notification does")
     buttons = _sides(buttons)
     if len(buttons) >= 3:                       # three share the width: about 9 characters each show
         buttons = [(_short(label), cmd) for label, cmd in buttons]
@@ -1304,7 +1304,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     shown = [r for r in reversed(kept) if _on_summary(r)]                        # oldest first
     summaries.post("secretary", "🗂 Secretary",
                    [(secretary.item_id(r), secretary.card_lines([r])[0],
-                     {"to": _forward_to(r), "open": _source_opener(r)}) for r in shown], nid="secretary")
+                     {"to": _forward_to(r), "open": _source_opener(r), "full": r.get("full") or r.get("text")})
+                    for r in shown], nid="secretary")
 
 
 def _forward_to(r: dict) -> str:
