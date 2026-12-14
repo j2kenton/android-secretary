@@ -91,6 +91,13 @@ def main(argv: list[str] | None = None) -> int:
     tc = sub.add_parser("travel-card", help="from a 🚌 / 🏠 card's 🔄 Live: post it again with the live arrivals")
     tc.add_argument("key")
     tc.add_argument("which", choices=("ahead", "now", "home"))
+    ot = sub.add_parser("offer-times", help="from a card's 📅 Offer times: the free times into the chat (nothing sent)")
+    ot.add_argument("--to", default="")
+    ot.add_argument("--jid", default="")
+    ot.add_argument("--he", action="store_true")
+    ot.add_argument("--copy", action="store_true")
+    ot.add_argument("--minutes", type=int)
+    ot.add_argument("--show", action="store_true", help="just print them")
     sub.add_parser("usage", help="how much of each AI allowance is used (Claude Code, Codex, Antigravity)")
     sub.add_parser("usage-card", help="from the 🔋 card's 🔄: refresh the figures and post the card again")
     sn = sub.add_parser("usage-snooze", help="from the 🔋 card's 💤: no 🔋 card for N hours")
@@ -178,6 +185,13 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "travel-card":                 # from a tap
         from . import actions
         return actions.travel_card(a.key, a.which)
+    if a.cmd == "offer-times":                 # from a tap
+        if a.show:
+            from . import freetime
+            print(freetime.offer(minutes=a.minutes, hebrew=a.he) or "the calendar can't be read")
+            return 0
+        from . import actions
+        return actions.offer_times(a.to, a.jid, a.he, a.copy, a.minutes)
     if a.cmd == "travel-left":                 # from a tap: no config needed
         from . import travel
         travel.left(a.key)

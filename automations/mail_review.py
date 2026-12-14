@@ -60,6 +60,7 @@ Output JSON lines, one decision per individual Gmail message ID. If none, output
  "safe_read":false, "source_url":"exact source URL or empty", "session":"booking number without # or empty",
  "jobs":[{{"company":"company","role":"exact job title","tier":"focus|maybe|unlikely"}}],
  "event":{{"title":"exact title","start":"YYYY-MM-DDTHH:MM","minutes":30}} or null,
+ "times":true only when it asks the owner when they're free or to suggest times (not when a time is already set),
  "schedule":{{"shul":"name","kind":"weekday|shabbat|holiday|general","parsha":"",
               "first_line":"exact","last_line":"exact","fixed":[{{"section":"","line":"exact"}}]}} or null}}
 """
@@ -233,7 +234,7 @@ def _match_mail(answer, routes, seen, excluded=()):
                "bulk": bool(headers.get("list-id") or headers.get("list-unsubscribe")),
                "line": line, "safe": safe, "source": _canonical_url(source_url), "session": session, "sender": sender,
                "event": None if key == "interviews" and re.search(r"\bcancell?ed\b", subject, re.I)
-                        else decision.get("event"), "received": received,
+                        else decision.get("event"), "received": received, "times": decision.get("times") is True,
                "at": datetime.now().isoformat(timespec="seconds")}
         jobs = decision.get("jobs")
         if key == "jobs" and isinstance(jobs, list):

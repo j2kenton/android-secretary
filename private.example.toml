@@ -187,3 +187,14 @@ owner = "Dana Cohen"
 # tracked file for these, and for the names, numbers and email addresses in the tables above.
 [public_check]
 terms = ["Cohen"]
+
+# 📅 Offer times (freetime.py): when you're really free. All optional; these are the defaults.
+# [availability]
+# calendars = ["Personal", "Family"]     # labels from [calendars]: anything timed in them is busy
+# holidays = "Jewish Holidays"           # the phone calendar's name: festivals off, eves until 13:00, fasts until 15:00
+# days = ["Sun", "Mon", "Tue", "Wed", "Thu"]
+# from = "08:00"
+# until = "22:00"
+# gap = 15                               # minutes around each event
+# travel = 60                            # minutes around one somewhere in person
+# minutes = 60                           # the shortest gap worth offering

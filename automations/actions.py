@@ -43,6 +43,9 @@ from . import newsletters as newsl
 from . import mail_review
 from . import proposals
 from . import calls
+from . import freetime
+from . import script
+import subprocess
 from . import reminders
 from . import extract as ext
 from . import urgent as urg
@@ -529,6 +532,8 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
                 add = _calendar_button({"event": event, "text": row["line"]})
                 if add:
                     buttons.insert(0, add)
+        if row.get("times"):                   # asked when the owner is free: the real free times, copied to paste
+            buttons.insert(0, ("📅 Copy free times", offer_times_cmd(copy=True)))
         _card_with_reminders(nid, title, row["line"], buttons[:3], "high", which=SNOOZE, about="",
                              opens=("Open email", android.cmd_open_url(url)))      # tapping opens the email
 
@@ -1913,9 +1918,39 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
         if not jid and not group and android.cmd_open_whatsapp_number(number or ""):
             second = ("💬 Open chat", android.cmd_open_whatsapp_number(number) + look)
         buttons = [("✏️ Open with reply", typed(r["reply"])), second]
+    if r.get("times"):                        # asked when the owner is free: the real free times, worked out at the tap
+        buttons.insert(1, ("📅 Offer times", offer_times_cmd(number=number, jid=jid if group else None,
+                                                            hebrew=script.dominant(r.get("text", "")) == "HEBREW")))
     _card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {suggested}",
                          buttons, "default", which=SNOOZE,
                          about="", deadline=deadline or _message_deadline(r))
+
+
+def offer_times_cmd(number: str | None = None, jid: str | None = None, hebrew: bool = False,
+                    copy: bool = False) -> str:
+    """📅 Offer times (freetime.py): the chat opened with the owner's free times typed in (a group's: copied,
+    to paste; `copy`: just copied, e.g. for an email). Nothing is sent."""
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    args = (["--to", number] if number else []) + (["--jid", jid] if jid else []) + (["--he"] if hebrew else []) \
+        + (["--copy"] if copy else [])
+    return f"{android.cmd_toast('Working out your free times…')}; {run} offer-times {' '.join(map(shlex.quote, args))}"
+
+
+def offer_times(to: str = "", jid: str = "", hebrew: bool = False, copy: bool = False, minutes: int | None = None) -> int:
+    """From a 📅 Offer times tap: the free times now, into the chat (or the clipboard)."""
+    msg = freetime.offer(minutes=minutes, hebrew=hebrew, zone=copy)
+    if msg is None:
+        android.toast("Couldn't read the calendar: no free times")
+        return 1
+    if jid:
+        cmd = f"{android.cmd_copy(msg)}; {android.cmd_open_whatsapp_chat(jid)}; {android.cmd_toast('Free times copied: paste and send')}"
+    elif copy:
+        cmd = f"{android.cmd_copy(msg)}; {android.cmd_toast('Free times copied: paste them in')}"
+    else:
+        cmd = android.cmd_whatsapp_reply(msg, to or None)
+    subprocess.run(["sh", "-c", cmd], timeout=60)
+    log.info("offer-times: offered %d line(s)", msg.count("\n") - 1)
+    return 0
 
 
 def _label(text: str, n: int = 22) -> str:

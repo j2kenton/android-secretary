@@ -84,6 +84,8 @@ For EACH notification, output one JSON object per line (no other text, no code f
              fact in them; otherwise []>],
  "event": <only for kind schedule, when a date and time are known:
            {{"title": "...", "start": "YYYY-MM-DDTHH:MM", "minutes": <duration>, "location": "..."}}; otherwise null>,
+ "times": <true when the message asks the owner when they're free or to suggest a time to meet, talk or come
+           over (not when a time is already proposed or fixed); else false>,
  "booked": <true when it confirms something the owner booked, bought or accepted themselves (a booking or
             reservation confirmation, the calendar invitation that comes with it): a receipt, not news; else false>,
  "matter": "<for act_now or reply: the matter it's about, a short English name, the same for every notification
@@ -337,6 +339,8 @@ def parse(answer: str, count: int) -> dict[int, dict]:
                 out[i]["booked"] = True
             if d.get("household") is True:
                 out[i]["household"] = True
+            if d.get("times") is True:
+                out[i]["times"] = True
             named = str(d.get("app") or "").strip()[:40]
             if named:
                 out[i]["app_named"] = named       # "app" is the app it came from
