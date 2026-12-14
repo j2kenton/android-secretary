@@ -106,6 +106,15 @@ class WatchTests(unittest.TestCase):
         self.assertTrue(watch[0]["key"].startswith("person-"))
         self.assertIn("chat-read", dict(card.call_args.args[3])["💬 Open chat"])     # opening it reads it once too
 
+    def test_tapping_the_card_itself_reads_the_chat_too(self):
+        """Owner, 2026-12-14: tapping the card (not a button) should let the secretary read the chat."""
+        r = {"title": "James", "text": "Pray for me", "summary": "James asks for prayers", "reply": "will do!", "package": "com.whatsapp"}
+        with mock.patch.object(actions, "_chat_jid", return_value="972500000000@s.whatsapp.net"), \
+             mock.patch.object(actions, "_learn_jid"), mock.patch.object(actions, "_contacts", return_value={}), \
+             mock.patch.object(actions.android, "notify") as notify:
+            actions.whatsapp_reply_card(r, {})
+        self.assertIn("chat-read", notify.call_args.kwargs["on_tap"])
+
 
 def ev(kind, pkg="com.whatsapp", cls="android.widget.EditText", text="", before="", removed=0, desc="null"):
     return (f"12-14 11:24:36.918 EventType: {kind}; EventTime: 1; PackageName: {pkg}; MovementGranularity: 0; "
