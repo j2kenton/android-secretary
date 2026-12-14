@@ -126,10 +126,17 @@ class ChatMemoryTests(unittest.TestCase):
         self.assertTrue(any("James: Pray for me" in l for l in lines))
         self.assertEqual(edits.remember({**p, "key": "person-x"}, chat([row("hi", True)], name="Dana"), now), 0)
 
-    def test_in_a_group_only_their_own(self):
+    def test_in_a_group_others_too_named_as_on_screen_or_someone(self):
         from datetime import datetime
-        xml = chat([row("who's bringing chairs?", False), row("I can", True)], name="Shul")
-        self.assertEqual(edits.remember({"chat": "Shul", "key": "chat-1", "group": True}, xml, datetime(2026, 12, 14, 10)), 1)
+        named = row("who's bringing chairs?", False).replace(
+            "</node>", f'<node resource-id="com.whatsapp:id/name_in_group_tv" {WA} text="Avi" /></node>')
+        xml = chat([named, row("any news?", False), row("I can", True)], name="Shul")
+        now = datetime(2026, 12, 14, 10)
+        self.assertEqual(edits.remember({"chat": "Shul", "key": "chat-1", "group": True}, xml, now), 3)
+        lines = self.memory.history("chat-1", now)
+        self.assertTrue(any("Avi: who's bringing chairs?" in l for l in lines))
+        self.assertTrue(any("someone: any news?" in l for l in lines))
+        self.assertTrue(any("me: I can" in l for l in lines))
 
     def test_read_chat_waits_for_the_chat_to_open(self):
         token = edits.look("James", "person-abc").split("chat-read ")[1].split()[0]

@@ -6,7 +6,7 @@ uiautomator) for at most a minute, until a new message of theirs appears (or, if
 they haven't sent yet, what they've typed by then: the direction they took), and keeps the pair (suggested, sent) in
 var/secretary/edits.jsonl (secrets blanked; private, never in git). That first look, and one after "💬 Open
 chat" from a card, also puts what's on screen of that chat into the chat memory (memory.py): the owner's own
-side, which notifications never show. Only a chat the owner opened from a card, checked by its header; one look,
+side, which notifications never show, and anything they missed. Only a chat the owner opened from a card, checked by its header; one look,
 no scrolling. No other screen is ever read.
 
 Once enough pairs are in, review() asks Claude for a clear pattern (seen several times) in how what they send
@@ -121,7 +121,8 @@ def _plain(name: str) -> str:
 def remember(p: dict, xml: str, now: datetime | None = None) -> int:
     """What's on screen of the chat the owner opened from a card, into the chat memory (owner, 2026-12-14:
     their own side never shows in notifications). Only when the header is that chat; one look, no scrolling.
-    The owner's own messages as "me"; in a group, only theirs (others' names aren't reliable on screen)."""
+    The owner's own messages as "me"; in a group, others' under the name on screen, or "someone" when none
+    shows (names there aren't always reliable; owner, 2026-12-14: better than leaving them out)."""
     from . import memory
     c = chat_on_screen(xml)
     if not c or not p.get("key") or not c["name"] or _plain(c["name"]) != _plain(p["chat"]):
@@ -133,8 +134,9 @@ def remember(p: dict, xml: str, now: datetime | None = None) -> int:
     added = 0
     for r in c["rows"]:
         text = " ".join(r["text"].split())
-        if not text or (r["mine"], text) in known or (p.get("group") and not r["mine"]):
+        if not text or (r["mine"], text) in known:
             continue
+        who = "me" if r["mine"] else (r["sender"].strip() or "someone") if p.get("group") else p["chat"]
         at = now
         m = re.match(r"(\d{1,2}):(\d{2})\s*([AaPp][Mm])?", r["time"] or "")
         if m:
@@ -142,7 +144,7 @@ def remember(p: dict, xml: str, now: datetime | None = None) -> int:
             at = now.replace(hour=h, minute=int(m[2]))
             if at > now:
                 at -= timedelta(days=1)            # shown with a time only: today, or yesterday if later
-        if memory.add(p["key"], p["chat"], "me" if r["mine"] else p["chat"], text, at.strftime(memory.FMT)):
+        if memory.add(p["key"], p["chat"], who, text, at.strftime(memory.FMT)):
             known.add((r["mine"], text))
             added += 1
     if added:
