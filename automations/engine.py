@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import android
+from . import android, lanes
 from .paths import write_atomic
 from .actions import ACTIONS, FAILED
 from .rules import Rule
@@ -19,6 +19,9 @@ log = logging.getLogger("automations")
 
 class Engine:
     SOON_PAUSE = 300        # seconds without "soon" runs after a rule's action failed
+    # Rules with one of these run on the slow lane (lanes.py), off the main loop: each
+    # may wait minutes for the assistant, and urgent alerts mustn't wait with it.
+    SLOW = frozenset({"secretary_triage", "group_digest"})
 
     def __init__(self, rules: list[Rule], state_path: Path, dry_run: bool = False):
         self.rules = rules
@@ -31,6 +34,7 @@ class Engine:
         self.in_use = False
         self.soon_paused: dict[str, float] = {}
         self.in_use_check = android.in_use      # replaced in tests
+        self.worker: lanes.Worker | None = None    # the slow lane, once run() starts it
 
     @staticmethod
     def _load(state_path: Path) -> dict:
@@ -74,7 +78,20 @@ class Engine:
         return fired
 
     def _run_actions(self, rule: Rule, event: dict) -> bool:
-        """Run the rule's actions; False if any failed (raised, or said so)."""
+        """Run the rule's actions; False if any failed (raised, or said so). A slow rule
+        goes to the slow lane while the daemon runs (True: it was queued, or is still
+        running from before); it pauses its own `soon` runs if it fails there."""
+        if self.worker and any(a["type"] in self.SLOW for a in rule.actions):
+            if not self.worker.submit(rule.name, lambda: self._slow(rule, event)) and not event.get("soon"):
+                log.info("rule %s: still running from before, not started again", rule.name)
+            return True
+        return self._run_now(rule, event)
+
+    def _slow(self, rule: Rule, event: dict) -> None:
+        if not self._run_now(rule, event) and event.get("soon"):
+            self.soon_paused[rule.name] = time.time() + self.SOON_PAUSE
+
+    def _run_now(self, rule: Rule, event: dict) -> bool:
         ok = True
         for action in rule.actions:
             opts = {k: v for k, v in action.items() if k != "type"}
@@ -127,11 +144,13 @@ class Engine:
         """Poll every `poll_seconds`, or every `in_use_seconds` while the phone is in use."""
         log.info("started: %d rule(s), sources %s, every %ss (%ss while the phone is in use)",
                  len(self.rules), [s.name for s in self.sources], poll_seconds, in_use_seconds or poll_seconds)
+        self.worker = self.worker or lanes.Worker()
         failures = 0
         while True:
             started = time.monotonic()
             try:
-                self.tick()
+                with lanes.LOCK:                # the slow lane runs only while this waits
+                    self.tick()
                 failures = 0
             except Exception:
                 # One bad event or file must not stop every other rule: log it and go on,

@@ -129,6 +129,18 @@ class SecretaryTests(unittest.TestCase):
         left = secretary._read(secretary.QUEUE)
         self.assertEqual([(it["title"], it["tries"]) for it in left], [("Promo", 1)])
 
+    def test_what_was_collected_while_the_assistant_answered_stays_queued(self):
+        """Triage runs on the slow lane (lanes.py): the main loop keeps collecting meanwhile."""
+        secretary.collect(self.ev("Mum", "call me"), NOISE, {})
+        answer = '{"i": 0, "summary": "Mum asks for a call", "kind": "reply", "suggestion": "", "rule_idea": ""}'
+
+        def ask(*a, **k):
+            secretary.collect(self.ev("Dana", "are you coming?"), NOISE, {})
+            return secretary.claude.Answer(answer, [], "")
+        with mock.patch.object(secretary.claude, "ask", side_effect=ask):
+            secretary.triage(["morning-summary"])
+        self.assertEqual([it["title"] for it in secretary._read(secretary.QUEUE)], ["Dana"])
+
     def test_reply_in_another_language_is_dropped(self):
         """An English fragment ("( water)") got a suggested reply in Hebrew. A reply must
         be in the message's language: one in another script is dropped, the card stays."""

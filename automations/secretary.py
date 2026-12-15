@@ -488,7 +488,10 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
     skipped = [it for i, it in enumerate(batch) if i not in found]
     for it in skipped:
         it["tries"] = it.get("tries", 0) + 1
-    left = items[len(batch):] + [it for it in skipped if it["tries"] < 3]
+    # Read the queue again: what was collected while the assistant answered (the main
+    # loop runs meanwhile, lanes.py) was appended after `items` and stays queued.
+    current = _read(QUEUE)
+    left = items[len(batch):] + [it for it in skipped if it["tries"] < 3] + current[len(items):]
     write_atomic(QUEUE, "".join(json.dumps(it, ensure_ascii=False) + "\n" for it in left))
     return records
 

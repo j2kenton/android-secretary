@@ -809,8 +809,19 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
                            m.get("full_text", m["text"]), m.get("at"))
             except OSError as e:
                 log("memory-failed", group=m["group"], line=str(e)[:80])
+    # Mark them done in the file as it is now, not as it was read: messages collected
+    # while the assistant answered (the main loop runs meanwhile, lanes.py) stay new.
+    done = {_msg_key(m) for m in new}
+    msgs = _read(MESSAGES)
+    for m in msgs:
+        if _msg_key(m) in done:
+            m["done"] = True
     _write(MESSAGES, msgs)
     return out
+
+
+def _msg_key(m: dict) -> tuple:
+    return m.get("at"), m.get("group"), m.get("sender"), m.get("text")
 
 
 def strip_old_text(days: int = 30, now: datetime | None = None) -> int:

@@ -37,6 +37,11 @@ it, and say what changed in a line or two. Setting up from scratch is in
   `automations`, not in Ubuntu: it keeps running when Claude Code exits.
   The session runs `bin/automations serve`, which starts the daemon again
   (with a ⚠️ card) if Python stops; a failed tick is logged and skipped.
+  The secretary's triage and the group round-up run on a slow lane
+  (`automations/lanes.py`), so urgent alerts never wait for the assistant.
+  Only one lane runs Python at a time; the slow one lets go only while
+  `claude.ask` waits, so a slow action rereads any file it writes after
+  that wait (see `secretary.triage` and `groups.digest`).
   `bin/automations start|stop|restart|status|logs|doctor` works from Termux and
   from Ubuntu.
 - `rules.toml`: the rules (sources → rules → actions), plus the `[noise]` and

@@ -52,6 +52,20 @@ class GroupTests(unittest.TestCase):
         for p in self.patches:
             p.stop()
 
+    def test_a_message_collected_while_the_assistant_answered_stays_new(self):
+        """The round-up runs on the slow lane (lanes.py): the main loop keeps collecting meanwhile."""
+        groups.assign("Building", "building")
+        groups.collect("Building", "Dov", "water cut at 10")
+        ans = Answer(json.dumps({"i": 0, "do": "card", "title": "Water cut", "line": "Water cut at 10"}), [], "")
+
+        def ask(*a, **k):
+            groups.collect("Building", "Rina", "lift broken")
+            return ans
+        with mock.patch.object(groups.claude, "ask", side_effect=ask):
+            groups.digest({"building": ".."})
+        msgs = groups._read(groups.MESSAGES)
+        self.assertEqual([(m["sender"], m["done"]) for m in msgs], [("Dov", True), ("Rina", False)])
+
     def test_a_paused_group_is_skipped_without_asking_until_its_time(self):
         """Owner, 2026-12-06: the school bus group isn't relevant this week; resume at a set time."""
         groups.assign("Bus 11", "shuttle")

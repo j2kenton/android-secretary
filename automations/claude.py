@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 import logging
 
-from . import assistant
+from . import assistant, lanes
 from .paths import VAR, write_atomic
 
 CLAUDE = "/root/.local/bin/claude"
@@ -96,6 +96,7 @@ class Answer:
     tool_output: str          # everything those tools returned, for checking the answer against
 
 
+@lanes.unlocked                     # the main loop runs while a slow-lane call waits
 def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
         attempts: int = 3, require_tool: str | None = None, connect_wait: float = 10,
         *, config: assistant.Settings | None = None) -> Answer:
