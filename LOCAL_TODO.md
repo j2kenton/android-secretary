@@ -5,19 +5,20 @@ Tick them off, or delete this file once they're done.
 
 ## After pulling this branch
 
-- [ ] Restart the daemon so the new code runs.
-- [ ] Run `python -m unittest discover -s tests` on the phone (it passed in the cloud).
+- [x] Restart the daemon so the new code runs. (2026-12-15)
+- [x] Run `python -m unittest discover -s tests` on the phone (it passed in the cloud). (2026-12-15: OK)
 
 ## Taps should open the source
 
 - [ ] Tap a 💼 Jobs page and a 🟢 job card: LinkedIn should open on the job search for that
       company and role. Tap an email's 🗂 line: Gmail should open on that email.
-- [ ] If a tap does nothing at all, give Termux "Display over other apps"
+- [x] If a tap does nothing at all, give Termux "Display over other apps" (2026-12-15: already allowed)
       (Settings → Apps → Termux → Display over other apps). Android blocks an app in the
       background from opening another app without it.
-- [ ] If a mail.google.com link opens in the browser instead of Gmail: Settings → Apps →
+- [x] (2026-12-15: mail.google.com is verified for Gmail) If a mail.google.com link opens in the browser instead of Gmail: Settings → Apps →
       Gmail → Open by default → turn on "Open supported links".
-- [ ] `var/taps.log` shows every tap; `var/automations.log` shows "card without a place to
+- [x] (2026-12-15: taps are logged; the cards with nothing to open were the 🏫 school summary, the 🔋
+      AI allowance card and one 💬 chat card once, posted without its chat button) `var/taps.log` shows every tap; `var/automations.log` shows "card without a place to
       open" for a card that still has no place to open.
 
 ## Emails marked read after their card
@@ -35,15 +36,16 @@ Tick them off, or delete this file once they're done.
 
 ## Blind on the summary only
 
-- [ ] Add "Blind" to `summary_max` under `[secretary]` in private.toml (as in private.example.toml).
+- [x] (2026-12-15) Add "Blind" to `summary_max` under `[secretary]` in private.toml (as in private.example.toml).
       Its posts then get a line on 🗂 at most, never a card of their own.
 
 ## The way home and late buses
 
-- [ ] Add your street address as `home_address` under `[travel]` in private.toml. 🗺 Routes home
+- [x] (2026-12-15: not needed: routes start at `home_stop`, and Maps' own saved Home is what the owner
+      uses) Add your street address as `home_address` under `[travel]` in private.toml. 🗺 Routes home
       then opens directions there, and the way home is worked out to your door. Without it, Maps
       gets "Home": check that it opens your saved Home in Google Maps.
-- [ ] Check `google_key` is set under `[travel]`. Without it the 🏠 card can't show the bus home,
+- [x] (2026-12-15: set) Check `google_key` is set under `[travel]`. Without it the 🏠 card can't show the bus home,
       and now says so. If it's set and the card still has no bus, look in `var/automations.log`
       for "no Google route home".
 - [ ] Try "⏰ 30 min" on a 🏠 card: it should come back half an hour later with the bus then.
