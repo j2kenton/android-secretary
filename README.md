@@ -40,9 +40,10 @@ What it does, in short:
   update opens its source (the email, the app, the group). Email cards open
   the email when tapped and have the same forward button.
 - **Secrets stay on the phone**: before any message is stored or sent to an
-  assistant, one-time codes, PINs, passwords, API keys, card numbers, IBANs and
-  labelled bank account and ID numbers are blanked out ("[code]", "[card]"),
-  on the phone itself. The notification keeps the real text.
+  assistant, one-time codes, PINs, passwords, API keys, a link's secret parts
+  (a sign-in link's token, a signed download's signature), card numbers and
+  CVVs, IBANs and labelled bank account and ID numbers are blanked out
+  ("[code]", "[card]"), on the phone itself. The notification keeps the real text.
 - **Chat memory** so a suggested reply can follow the conversation: what people
   wrote lately is kept on the phone only, each message judged first. Secrets
   (codes, card and account numbers) are dropped; sensitive messages (health,

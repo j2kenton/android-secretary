@@ -49,10 +49,31 @@ class RedactTests(unittest.TestCase):
              "track at https://t.example.com/abc123def456ghi789jkl012mno345pqr678"),
         ])
 
+    def test_secrets_inside_links(self):
+        self.check([
+            ("Sign in: https://app.example.com/login?token=abc123def456ghi789 (expires in 15 min)",
+             "Sign in: https://app.example.com/login?token=[key] (expires in 15 min)"),
+            ("https://example.com/auth/verify?email=a%40b.c&code=482913&next=/home",
+             "https://example.com/auth/verify?email=a%40b.c&code=[key]&next=/home"),
+            ("Join: https://us02web.zoom.us/j/81234567890?pwd=AbCdEf123456",
+             "Join: https://us02web.zoom.us/j/81234567890?pwd=[password]"),   # a password, as before
+            ("https://bucket.s3.amazonaws.com/f.pdf?X-Amz-Expires=600&X-Amz-Signature=0a1b2c3d4e5f",
+             "https://bucket.s3.amazonaws.com/f.pdf?X-Amz-Expires=600&X-Amz-Signature=[key]"),
+            ("https://example.com/cb#access_token=ya29.a0AfH6SMB&state=xyz",
+             "https://example.com/cb#access_token=[key]&state=xyz"),
+        ])
+        for text in ("https://shop.example.com/item?id=123&ref=newsletter&utm_source=mail",
+                     "https://wa.me/972501234567?text=hello",
+                     "https://example.com/search?q=monkey+keyboard&page=2"):
+            with self.subTest(text=text):
+                self.assertEqual(redact(text), text)
+
     def test_cards_ibans_accounts_and_ids(self):
         self.check([
             ("Paid with 4111 1111 1111 1111 yesterday", "Paid with [card] yesterday"),
             ("Card 4580 1234 5678 9012 charged", "Card [card] charged"),
+            ("CVV 123, exp 09/28", "CVV [code], exp 09/28"),
+            ("the CVC: 4321", "the CVC: [code]"),
             ("IBAN IL62 0108 0000 0009 9999 999", "IBAN [iban]"),
             ("transfer to account 12-345-678901 please", "transfer to account [account] please"),
             ("העברת 150 ₪ לחשבון 12-345-678901", "העברת 150 ₪ לחשבון [account]"),

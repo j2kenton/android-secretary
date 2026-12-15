@@ -3,8 +3,9 @@ for some things from the outset, e.g. PIN codes, API keys, passwords").
 
 redact(text) blanks what has the shape of a secret, on the phone itself, with
 no assistant involved: one-time codes and PINs, passwords, API keys and
-tokens, card numbers (Luhn-checked), IBANs, and labelled bank account and
-Israeli ID numbers (ID numbers checksum-checked). Applied to every message
+tokens (also a link's secret parameters: ?token=, signature=, pwd=...), card
+numbers (Luhn-checked) and CVVs, IBANs, and labelled bank account and Israeli ID
+numbers (ID numbers checksum-checked). Applied to every message
 before it's stored for, or sent to, an assistant: the secretary's triage, the
 group and school digests, the urgency check and the chat memory. The
 notification on the phone keeps the real text.
@@ -43,6 +44,12 @@ KEYS = re.compile(r"\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0
 # A long random-looking token (letters and digits mixed, 32+), outside links.
 TOKEN = re.compile(r"(?<![/=?&#.\w-])(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{32,}(?![\w-])")
 URL = re.compile(r"https?://\S+|www\.\S+")
+# Inside a link, the value of a parameter named like a secret: a sign-in link's ?token=..., a
+# signed download's X-Amz-Signature=..., a meeting's pwd=... (the link itself stays readable).
+URL_SECRET = re.compile(r"(?i)([?&#;](?:(?:[\w.-]*[_.-])?(?:token|otp|passcode|password|passwd|pwd|secret|signature|sig|"
+                        r"api[_-]?key|key|auth|credential|session|sessionid|jwt|ticket|magic)|code|sid)=)([^&#\s]{4,})")
+# A card's CVV/CVC: three or four digits after the label ("CVV 123", "CVC: 4321").
+CVV = re.compile(r"(?i)(\b(?:cvv2?|cvc2?|csc)\b[^\d\n]{0,15}?)(?<!\d)(\d{3,4})(?!\d)")
 
 CARD = re.compile(r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])")
 CARD_LABEL = re.compile(r"(?i)(\b(?:card|credit card|debit card|visa|mastercard|amex|" + HE + r"כרטיס(?: ה?אשראי)?)\b"
@@ -88,6 +95,7 @@ def redact(text: str) -> str:
     if not text:
         return text
     t = KEYS.sub("[key]", text)
+    t = URL.sub(lambda m: URL_SECRET.sub(lambda p: p.group(1) + "[key]", m.group()), t)
     t = _outside_urls(t, TOKEN, "[key]")
     t = PASSWORD.sub(_password, t)
     t = _outside_urls(t, IBAN, lambda m: "[iban]" if sum(c.isdigit() for c in m.group()) >= 10 else m.group())
@@ -96,6 +104,7 @@ def redact(text: str) -> str:
         digits = re.sub(r"\D", "", m.group())
         return "[card]" if 13 <= len(digits) <= 19 and _luhn(digits) else m.group()
     t = CARD_LABEL.sub(lambda m: m.group(1) + "[card]", t)
+    t = CVV.sub(lambda m: m.group(1) + "[code]", t)
     t = _outside_urls(t, CARD, card)
     t = ACCOUNT.sub(lambda m: m.group(1) + "[account]", t)
     t = ID.sub(lambda m: m.group(1) + "[id]" if _israeli_id(m.group(2)) else m.group(), t)
