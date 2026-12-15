@@ -86,10 +86,10 @@ class ActionTests(unittest.TestCase):
         state = {}
         with mock.patch.object(actions.quiet, "active", return_value=False), \
              mock.patch.object(actions.sess, "watch", return_value=[]), \
-             mock.patch.object(actions, "_sessions_soon", return_value=[self.S]), \
+             mock.patch.object(actions.plans, "_sessions_soon", return_value=[self.S]), \
              mock.patch.object(actions.sess, "mail_check", return_value={"what": "cancelled", "new_start": "",
                                                                           "thread": ""}) as check, \
-             mock.patch.object(actions, "datetime", wraps=datetime) as dt, \
+             mock.patch.object(actions.plans, "datetime", wraps=datetime) as dt, \
              mock.patch.object(actions.cards, "_own_card") as card:
             dt.now.return_value = NOW
             actions.session_watch(None, {"Personal": 6}, {"calendars": ["Personal"]}, _state=state)

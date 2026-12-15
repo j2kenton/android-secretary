@@ -262,7 +262,7 @@ class SettledTests(unittest.TestCase):
         done = Answer('{"result": "changed"}', ["mcp__claude_ai_Google_Calendar__update_event"], "")
         with mock.patch.object(actions.android, "notify") as notify, \
              mock.patch.object(actions.claude, "ask", return_value=done), \
-             mock.patch.object(actions, "_google_calendars", return_value=GOOGLE):
+             mock.patch.object(actions.plans, "_google_calendars", return_value=GOOGLE):
             actions.settle([p])
         [call] = notify.call_args_list                         # no "working on it" card at night
         self.assertTrue(call.args[0].startswith("✅ Moved:"))
@@ -276,7 +276,7 @@ class SettledTests(unittest.TestCase):
                 json.dumps(json.loads(CHANGE) | {"sure": True}), [], ""))
         with mock.patch.object(actions.android, "notify") as notify, \
              mock.patch.object(actions.claude, "ask", side_effect=actions.claude.ClaudeError("down")), \
-             mock.patch.object(actions, "_google_calendars", return_value=GOOGLE):
+             mock.patch.object(actions.plans, "_google_calendars", return_value=GOOGLE):
             actions.settle([p])
         [call] = notify.call_args_list
         self.assertEqual(call.args[0], "✨ Extend Sunday's mock to 19:30?")
