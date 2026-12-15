@@ -253,7 +253,7 @@ class MorningCardTests(unittest.TestCase):
              mock.patch.object(actions.secretary, "recent", return_value=[rec]), \
              mock.patch.object(actions.ensemble, "state", return_value={"kind": "stopped", "title": "", "detail": "x"}), \
              mock.patch.object(actions.cards, "DIGESTS", d), \
-             mock.patch.object(actions, "news_roundup") as roundup, \
+             mock.patch.object(actions.group_cards, "news_roundup") as roundup, \
              mock.patch.object(actions.summaries, "post") as post:
             actions.notification_digest({}, noise={"packages": ["com.termux.api"], "patterns": [r'^\n?\d+ new messages?\n?$']},
                                         ensemble_status=True)
@@ -277,7 +277,7 @@ class MorningWeatherTests(unittest.TestCase):
              mock.patch.object(actions.wx, "check", return_value=res), \
              mock.patch.object(actions.sch, "due", return_value=[]), \
              mock.patch.object(actions.cards, "DIGESTS", Path(tempfile.mkdtemp())), \
-             mock.patch.object(actions, "news_roundup"), \
+             mock.patch.object(actions.group_cards, "news_roundup"), \
              mock.patch.object(actions.summaries, "post") as post:
             actions.notification_digest({}, weather={"lat": 1, "lon": 2}, school={"forward_to": "Dana"})
         self.assertNotIn("buttons", post.call_args.kwargs)
