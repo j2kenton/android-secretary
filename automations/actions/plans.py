@@ -534,7 +534,7 @@ def session_watch(event=None, calendars: dict | None = None, sessions_cfg: dict 
 def travel_watch(event=None, calendars: dict | None = None, **_) -> None:
     """Every minute: when to leave for an appointment by bus, allowing plenty of time, and half an hour in, the
     way home (travel.py; owner, 2026-12-14). Cards with 🗺 Routes, 🔄 Live and ✓ Leaving."""
-    from . import travel
+    from .. import travel
     cfg = travel.config()
     names = cfg.get("calendars") or ["Personal"]
     ids = {int((calendars or {})[n]) for n in names if n in (calendars or {})}
@@ -543,7 +543,7 @@ def travel_watch(event=None, calendars: dict | None = None, **_) -> None:
 
 def travel_card(t, which: str, cfg: dict | None = None) -> int:
     """Post (or, from 🔄 Live, post again) a trip's card, with the live arrivals as they are now."""
-    from . import travel
+    from .. import travel
     cfg = travel.config() if cfg is None else cfg
     if isinstance(t, str):
         t = travel.trip(t)
@@ -579,7 +579,7 @@ def ai_usage(event=None, force: bool = False, **_) -> None:
     the weekly window) passes 80% used or runs out, once per window, with every other figure too; if it's the
     secretary's own, a button switches it: Antigravity <-> Codex, failing that Claude Code (usage.py; owner,
     2026-12-14)."""
-    from . import usage
+    from .. import usage
     import tomllib
     provider, models = "", {}
     try:
@@ -606,7 +606,7 @@ def style_reminder(event=None, _state: dict | None = None, **_) -> None:
     stop relying on Duet. Either way the owner chooses: Duet, or Claude Code re-reading the
     sent mail (English and Hebrew). Owner, 2026-12-13."""
     from datetime import date
-    from . import owner
+    from .. import owner
     state = _state if _state is not None else {}
     open_claude = [("Open Claude", android.cmd_open_app("com.anthropic.claude"))]
     check_on = str(owner.setting("owner", "style_check_on") or "")
