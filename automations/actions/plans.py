@@ -600,6 +600,32 @@ def ai_usage(event=None, force: bool = False, **_) -> None:
     log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
 
 
+def updates_check(event=None, **_) -> None:
+    """⬆ Updates (updates.py): Codex, the secretary itself and Termux's packages, once a day; a card offers
+    what's newer, and nothing is updated until a button is tapped (each tests it, and goes back on failure).
+    Not in a quiet time."""
+    from .. import updates
+    if urg.quiet_now() and not (event or {}).get("test"):
+        return
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+
+    def post(text, buttons):
+        cards._own_card("updates", "⬆ Updates waiting", text,
+                        [(label, f"{run} {cmd}") for label, cmd in buttons], priority="low")
+
+    def go():
+        try:
+            text = updates.check(post)
+        except Exception as e:                   # noqa: BLE001  (a look at versions must never stop the daemon)
+            log.warning("updates: the check failed (%s)", e)
+            return
+        log.info("updates: %s", "card posted" if text else "nothing new")
+
+    if (event or {}).get("test"):
+        return go()
+    threading.Thread(target=go, name="updates", daemon=True).start()
+
+
 def style_reminder(event=None, _state: dict | None = None, **_) -> None:
     """Once the writing style is 3 months old, a card (at most once a month) to rebuild it,
     and once on [owner] style_check_on (Duet's free month ending), a card asking whether to

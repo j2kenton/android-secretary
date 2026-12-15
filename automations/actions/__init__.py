@@ -176,6 +176,7 @@ from .plans import (  # noqa: F401
     _google_calendars,
     proposals_notice,
     waiting_check,
+    updates_check,
     calls_overnight,
     _span,
     _proposal_opener,
@@ -295,6 +296,7 @@ ACTIONS = {
     "proposals_notice": proposals_notice,
     "calls_overnight": calls_overnight,
     "waiting_check": waiting_check,
+    "updates_check": updates_check,
     "after_quiet": after_quiet,
     "after_shabbat": after_quiet,          # its old name
     "secretary_triage": secretary_triage,

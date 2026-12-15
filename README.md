@@ -571,6 +571,25 @@ git show backup/backup:backup.tar.gz.age | age -d -i key.txt | tar xz -C ~
 Tasker also has a second profile: Intent Received `phoneautomations.DISMISS`
 → AutoNotification Cancel with Package Name Filter `%app`, Title Filter `%chat`.
 
+## Updates
+
+Once a day (rule `updates`) a ⬆ card says what has a newer version, and nothing
+is updated until you tap:
+
+- **Codex CLI**, which doesn't update itself: a release is offered once it has
+  been out 3 days. ⬆ downloads the official package for the phone, checks it
+  against the SHA-256 GitHub publishes, unpacks it next to the old version and
+  switches the links. A test prompt must then answer, or the links go back.
+  Claude Code and Antigravity update themselves.
+- **The secretary itself**, when GitHub has commits this copy doesn't: ⬆ runs
+  the new version's tests on a separate copy first, moves forward only if they
+  all pass (fast-forward, and only with no local changes), restarts, and watches
+  the log for 5 minutes. A code error, or the daemon not running, moves it back.
+- **Termux's packages**: a line once a month saying how many are waiting. No
+  button: an update can move Python, so do these with the assistant.
+
+`bin/automations update check` looks without showing a card.
+
 ## Phone setup it relies on
 
 - Termux:API app, with SMS permission and notification access.

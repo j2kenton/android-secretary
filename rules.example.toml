@@ -556,3 +556,15 @@ source = "clock"
 [[rule.actions]]
 type = "travel_watch"
 calendars = "@calendars"
+
+# ⬆ Updates: once a day, what has a newer version (Codex CLI, the secretary
+# itself, and monthly Termux's packages), on a card. Nothing is updated until
+# a button is tapped; each update is tested, and undone if it fails.
+# See automations/updates.py.
+[[rule]]
+name = "updates"
+source = "clock"
+at = ["11:30"]
+
+[[rule.actions]]
+type = "updates_check"
