@@ -51,7 +51,7 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(usage.check(notify), [])                      # told already
         title, text, buttons = cards[0]
         self.assertEqual(title, "🔋 AI allowance running low")
-        self.assertEqual(text.splitlines(), ["✅ Claude: 11% (5h) · 30% (wk)", "🔺 Codex: 10% (5h) · 82% (wk)",
+        self.assertEqual(text.splitlines(), ["✅ Claude: 89% (5h) · 70% (wk)", "🔺 Codex: 90% (5h) · 18% (wk)",
                                              "Secretary: Antigravity (AGY Gemini)"])
         self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
         usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
@@ -73,7 +73,7 @@ class UsageTests(unittest.TestCase):
                          ["✅", "✅", "🟡", "🟡", "🔺", "🔺", "⛔"])
         usage._put("Claude Code", [{"window": "5 hours", "used": 0.11, "resets": 1},
                                    {"window": "week", "used": 0.58, "resets": 1}])
-        self.assertIn("🟡 Claude: 11% (5h) · 58% (wk)", usage.card_body(usage._load())[1])
+        self.assertIn("🟡 Claude: 89% (5h) · 42% (wk)", usage.card_body(usage._load())[1])
 
     def test_refresh_posts_anyway_and_a_snooze_holds_it_back_then_brings_it_back(self):
         usage._put("Codex", [{"window": "week", "used": 0.9, "resets": 5}])

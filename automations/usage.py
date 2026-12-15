@@ -249,7 +249,7 @@ def lines(d: dict, only_alerts: bool = False) -> list[tuple[str, str]]:
             level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
             if only_alerts and not level:
                 continue
-            what = "used up" if level == "out" else f"{round(used * 100)}% used"
+            what = "used up" if level == "out" else f"{round((1 - used) * 100)}% left"
             resets = f", resets {_when(r.get('resets'))}" if r.get("resets") else ""
             key = f"{tool}|{r['window']}|{int(r.get('resets') or 0)}|{level}" if level else ""
             out.append((key, f"{mark(used)} {tool}, {r['window']}: {what}{resets}"))
@@ -288,9 +288,9 @@ SNOOZE_HOURS = 3
 
 def card_body(d: dict) -> tuple[list[str], str]:
     """The card, condensed to a line each (owner, 2026-12-14: it was cut off): (alert keys, text). The used-up
-    windows first (the title says "used up:"), with when they reset; then "% used:" and one line per tool for
+    windows first (the title says "used up:"), with when they reset; then "% left:" and one line per tool for
     the rest, low ones included ("Codex can be with the other Codex in a single line"), marked by its fuller
-    window (mark)."""
+    window (mark). The share left, not used (owner, 2026-12-15: "0%" read as nothing left)."""
     keys, top, rest, worst = [], [], {}, {}
     if until := _codex_refusing():
         keys.append(f"Codex|limit|{int(until)}|out")
@@ -306,9 +306,9 @@ def card_body(d: dict) -> tuple[list[str], str]:
                 resets = f"resets {_soon(r.get('resets'))}" if r.get("resets") else ""
                 top.append(f"{mark(used)} {name} ({win})" + (f": {resets}" if resets else ""))
                 continue
-            rest.setdefault(name, []).append(f"{round(used * 100)}% ({win})")
+            rest.setdefault(name, []).append(f"{round((1 - used) * 100)}% ({win})")
             worst[name] = max(worst.get(name, 0), used)
-    lines_ = top + (["% used:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
+    lines_ = top + (["% left:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
                                                                      for n, v in rest.items()]
     return keys, "\n".join(lines_)
 
