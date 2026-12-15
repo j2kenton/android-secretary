@@ -14,6 +14,10 @@ get that far. For each one that's a trip:
 - a 🚌 card AHEAD minutes before it, and a 🚶 "leave now" card at it, each with 🗺 Routes (Google Maps, by public
   transport) and ✓ Leaving (kept, with the time: what the next estimates learn from).
 
+Anything in person gets its first card at least HEADS_UP (an hour) before it starts (owner, 2026-12-15), unless
+it's clearly a short walk from home; an event that may or may not be in person (the judge isn't sure, and the mail
+doesn't settle it) gets one ⏰ heads-up card an hour before, with no route.
+
 Places the owner goes often: [travel.places] {"words in the title" = "address", or a table {address, minutes}}.
 
 An event that doesn't say enough on its own (owner, 2026-12-15: "maybe we have stored the information somewhere, or
@@ -55,6 +59,9 @@ HOME_AFTER = timedelta(minutes=30)  # the 🏠 card, this long after the start
 HOME_UNTIL = timedelta(hours=3)
 HOME_ALT_BONUS = 5                  # on the way home, other lines that would do count for more (no stranding)
 FLOOR = 60                          # minutes: never less (owner: "just remind me an hour in advance")
+HEADS_UP = timedelta(hours=1)       # the first card for anything in person, at least this long before it starts
+                                    # (owner, 2026-12-15: "a minimum of a 1-hour heads-up... if in doubt, default
+                                    # to at least a 1-hour heads-up"), unless it's clearly a short walk away
 PAD = 1.0                           # the estimate (already a cautious one: 1.3 on top was 40 minutes earlier than
                                     # the owner really left, 2026-12-14), times this...
 EARLY = 10                          # ...plus this: arrive about 10 minutes early
@@ -87,13 +94,16 @@ Notes (the event's description): {notes}
 Places they go to (words in a title -> address): {places}
 Earlier events like this one (title -> where they went): {earlier}
 
-Do they have to travel somewhere in person for it, away from home? Online calls, interviews, coaching \
-sessions with a video link, reminders, deadlines, work blocks and anything in their own building are not trips.
+Do they have to go somewhere in person for it, away from home? Online calls, interviews, coaching \
+sessions with a video link, reminders, deadlines and work blocks are not trips. Anything in person is a trip unless \
+it's clearly a short walk from home in their own area (their own building, their street, a few minutes on foot): \
+when in doubt, it's a trip.
 If it is a trip, say where, as you'd type it into a map (an address if the title or location gives one, else \
 the neighbourhood or place and the city: "City Centre, Haifa"), a short label for a card ("Dentist, centre"), and \
 a cautious door-to-door estimate in minutes by bus or light rail from home, at that time of day: walking, \
 waiting and changes included, not the optimistic app figure. A video link added to an event by the calendar \
-doesn't by itself make it online. If unsure where it is, or whether it's in person at all, say so (sure: false).
+doesn't by itself make it online. If unsure where it is, or whether it's in person at all, say so (sure: false);
+unsure whether it's in person at all: trip false, sure false.
 
 Answer with one line of JSON and nothing else:
 {{"trip": true or false, "where": "...", "label": "...", "minutes": 45, "sure": true or false}}"""
@@ -257,6 +267,21 @@ def judge(ev: dict, cfg: dict, ask=None, before: list[str] | None = None) -> dic
     elif v.get("trip") and not v["label"]:
         v["label"] = ev["title"][:40]
     return v
+
+
+def in_doubt(v: dict, ev: dict) -> bool:
+    """Not judged a trip, but not sure it isn't one (it may be in person): it gets an hour's heads-up. An online
+    link or a known place is sure."""
+    return not v.get("trip") and v.get("sure", True) is False and not ONLINE.search(ev.get("location") or "")
+
+
+def heads_up(ev: dict, now: datetime) -> dict:
+    """A heads-up an hour before an event that may be in person (no route: where it is isn't known)."""
+    begin = ev["begin"]
+    return {"title": ev["title"], "label": ev["title"][:40], "where": ev.get("location") or "", "sure": False,
+            "minutes": 0, "begin": begin.isoformat(), "leave": (begin - HEADS_UP).isoformat(timespec="minutes"),
+            "how": "", "backup": "", "live": None, "found": "", "heads_up": True,
+            "planned_at": now.isoformat(timespec="minutes")}
 
 
 def unclear(v: dict) -> bool:
@@ -493,6 +518,10 @@ def cards_due(d: dict, now: datetime) -> list[tuple[str, dict]]:
         if not t.get("leave"):
             continue
         leave, begin = datetime.fromisoformat(t["leave"]), datetime.fromisoformat(t["begin"])
+        if t.get("heads_up"):                 # one card, an hour before; no way home (where isn't known)
+            if leave <= now < begin and not t.get("told_now") and not t.get("left"):
+                out.append(("now", {**t, "key": key}))
+            continue
         if begin + HOME_AFTER <= now < begin + HOME_UNTIL and not t.get("told_home"):
             out.append(("home", {**t, "key": key}))
             continue
@@ -500,7 +529,7 @@ def cards_due(d: dict, now: datetime) -> list[tuple[str, dict]]:
             continue
         if now >= leave and not t.get("told_now"):
             out.append(("now", {**t, "key": key}))
-        elif now >= leave - AHEAD and not t.get("told_ahead") and not t.get("told_now"):
+        elif now >= min(leave - AHEAD, begin - HEADS_UP) and not t.get("told_ahead") and not t.get("told_now"):
             out.append(("ahead", {**t, "key": key}))
     return out
 
@@ -622,6 +651,9 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
         title = f"🏠 Home from {t['label']}" + (f": {r['first'].split(' from ')[0]}" if r else "")
         lines = [r["how"], r["backup"], f"Home about {r['arrive']:%H:%M}"] if r else \
             ["When you're ready: 🗺 Routes home"]
+    elif t.get("heads_up"):
+        title = f"⏰ {t['label']} at {begin:%H:%M}"
+        lines = ["Heads-up an hour before, in case it's in person: I couldn't tell where it is."]
     else:
         if which == "now":
             title = f"🚶 Time to leave: {t['label']} at {begin:%H:%M}"
@@ -675,6 +707,16 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
                     if (mail or _look_in_background)({**ev, "notes": v.get("notes", "")}, cfg,
                                                      earlier(ev["title"], d, ev["key"])) is not False:
                         v["asked_mail"] = now.isoformat(timespec="minutes")
+                t = trips.get(ev["key"])
+                if not v.get("trip"):
+                    if in_doubt(v, ev):          # maybe in person: an hour's heads-up all the same (owner, 2026-12-15)
+                        if t is None:
+                            trips[ev["key"]] = heads_up(ev, now)
+                        continue
+                    if t and t.get("heads_up") and not t.get("told_now"):
+                        del trips[ev["key"]]     # the mail settled it: not in person after all
+                elif t and t.get("heads_up") and not t.get("told_now"):
+                    del trips[ev["key"]]         # the mail found where it is: a real trip now
                 if not v.get("trip") or ev["key"] in trips and trips[ev["key"]].get("planned_at", "") > \
                         (now - timedelta(hours=1)).isoformat():
                     continue

@@ -18,7 +18,7 @@ def rec(company, role, tier, app="LinkedIn", package="com.linkedin.android", why
 
 
 class JobsTests(unittest.TestCase):
-    marked = staticmethod(lambda alerts: list(range(len(alerts))))
+    marked = staticmethod(lambda alerts, **_: list(range(len(alerts))))
 
     def triage(self, recs, state):
         with mock.patch.object(actions.secretary, "triage", return_value=recs), \
@@ -29,7 +29,7 @@ class JobsTests(unittest.TestCase):
              mock.patch.object(actions.jobmail, "mark_read", side_effect=self.marked) as mark:
             actions.secretary_triage({}, _state=state)
         self.mark = mark
-        posts = {c.args[0]: [l for _i, l in c.args[2]] for c in post.call_args_list}
+        posts = {c.args[0]: [i[1] for i in c.args[2]] for c in post.call_args_list}
         return posts, notify, dismiss
 
     def test_tiers(self):
@@ -56,7 +56,7 @@ class JobsTests(unittest.TestCase):
 
     def test_unlikely_email_not_found_is_tried_twice_more_and_stays(self):
         state = {}
-        with mock.patch.object(self, "marked", lambda alerts: []):
+        with mock.patch.object(self, "marked", lambda alerts, **_: []):
             alert = rec("Snowflake", "Senior Solution Engineer", "unlikely", app="Gmail", package=actions.GMAIL)
             _p, _n, dismiss = self.triage([alert], state)
             dismiss.assert_not_called()                      # never hidden while unread
@@ -158,6 +158,43 @@ class PromptTests(unittest.TestCase):
                               '{"i": 1, "kind": "later", "summary": "s", "job": "great", "company": "X"}', 2)
         self.assertEqual((out[0]["job"], out[0]["company"], out[0]["role"]), ("focus", "Meta", "SWE, Product"))
         self.assertNotIn("job", out[1])
+
+
+class JobTapTests(unittest.TestCase):
+    """Tapping a job opens that opening (owner, 2026-12-15), not a yes/no dialog."""
+
+    def test_each_jobs_page_opens_its_opening(self):
+        with mock.patch.object(actions.summaries, "post") as post:
+            actions.triage._jobs_card([
+                {"id": "j1", "tier": "maybe", "company": "Buildots", "role": "Frontend Engineer",
+                 "package": "com.linkedin.android"},
+                {"id": "j2", "tier": "maybe", "company": "Deel", "role": "", "package": actions.GMAIL,
+                 "sender": "Job Alerts"},
+                {"id": "j3", "tier": "maybe", "company": "Old", "role": "FE"}])
+        items = post.call_args.args[2]
+        opens = {i[0]: i[2]["open"] for i in items if len(i) > 2}
+        self.assertIn("linkedin.com/jobs/search/?keywords=Buildots%20Frontend%20Engineer", opens["j1"])
+        self.assertIn("-p com.linkedin.android", opens["j1"])
+        self.assertIn("mail.google.com/mail/u/0/#search/", opens["j2"])
+        self.assertIn("Job%20Alerts", opens["j2"])
+        self.assertIn("linkedin.com/jobs/search", opens["j3"])        # saved before 2026-12-15: no package
+
+    def test_a_posting_link_is_opened_itself(self):
+        cmd = actions.triage.job_opener({"company": "X", "url": "https://www.linkedin.com/jobs/view/123"})
+        self.assertIn("https://www.linkedin.com/jobs/view/123", cmd)
+        self.assertIn("-p com.linkedin.android", cmd)
+
+    def test_the_focus_card_opens_the_opening_when_tapped(self):
+        with mock.patch.object(actions.secretary, "triage", return_value=[
+                    rec("Meta", "Software Engineer", "focus", why="top payer")]), \
+             mock.patch.object(actions.android, "notifications", return_value=[]), \
+             mock.patch.object(actions.android, "dismiss"), \
+             mock.patch.object(actions.android, "notify") as notify, \
+             mock.patch.object(actions.summaries, "post"):
+            actions.secretary_triage({}, _state={})
+        on_tap = notify.call_args.kwargs["on_tap"]
+        self.assertIn("linkedin.com/jobs/search/?keywords=Meta%20Software%20Engineer", on_tap)
+        self.assertNotIn("termux-dialog", on_tap)
 
 
 if __name__ == "__main__":

@@ -62,7 +62,9 @@ What it does, in short:
   of your calendar next to what came in lately, and raises what a good
   secretary would: a session booked for an hour that was agreed to run 90
   minutes, a meeting moved by email but not in the calendar, homework a coach
-  set. Each card says what it noticed and where, with "✓ Do it" (that one
+  set. When homework or practice is due before a session, it offers a block of
+  free daytime before it to do it ("Block Thu 17:00–19:00 to practise?"),
+  always asked first. Each card says what it noticed and where, with "✓ Do it" (that one
   change, with "↩ Undo") and "✋ No". Something settled beyond doubt (both sides
   agreed the exact day and time) is done straight away and you're told, with
   "👁 View" and "↩ Undo". Calendar changes never email anyone and never touch
@@ -409,6 +411,11 @@ of its own (its own buttons, readable, tappable, ✓ to clear). Only purely
 informational lists share one card (the ☀️ overview, 🏫 Coming up, 📰 News,
 🗂 Secretary's "later" items).
 
+Anything in the calendar you go to in person gets its first card at least an
+hour before it starts, or earlier when the trip needs it. Only something
+clearly a short walk from home, or online, gets none; when it's unclear where
+it is, a ⏰ heads-up card comes an hour before.
+
 ## Morning summary
 
 Rule `morning-summary` (source `clock`, `at = ["05:00", "06:10"]`) posts one card: the notifications on the phone, one line each,
@@ -559,7 +566,24 @@ finds it in Gmail by sender and first line; an email listing "… and 7 other
 jobs" is left, since it holds jobs nobody judged). The same job from LinkedIn's
 email and its app counts once, and lines stay three days. LinkedIn's own
 notifications are swiped; Gmail's stay, except an unlikely one's once it's read.
-Every verdict is in `var/secretary/triaged.jsonl`.
+Every verdict is in `var/secretary/triaged.jsonl`. Tapping a job opens it: the
+posting's own link if the notification had one, else LinkedIn's job search for
+the company and role in the LinkedIn app, or the email itself in Gmail.
+
+An email the secretary showed a card for is then marked read in Gmail and
+Gmail's own notification goes, so only the secretary's card is left. Not for
+urgent ones (act now, security, verification codes, failures, overdue, …):
+those stay unread. `read_after_card = false` under `[secretary]` (and under
+`[gmail_review]`) turns this off.
+
+A card with nowhere better to open shows its whole text when tapped. Termux's
+dialog always has Yes and No: Yes copies the text, No closes it.
+
+A message asking for several personal details (full name, date of birth, ID
+number, address, email, phone, health fund) gets "📋 Fill" buttons, one per
+person kept under `[details.people]` in private.toml (two at most). A tap opens
+the reply with the details typed in, in the order asked, for you to check and
+send. The details stay on the phone: the assistant never sees them.
 
 
 **WhatsApp templates put in Marketing.** When Meta's email says a WhatsApp

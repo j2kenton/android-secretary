@@ -116,6 +116,8 @@ from .basic import (  # noqa: F401
 )
 from .chat_cards import (  # noqa: F401
     _source_opener,
+    gmail_search_url,
+    _reply_number,
     CHAT_APPS,
     CALL_APPS,
     MISSED_CALL,
@@ -222,7 +224,13 @@ from .triage import (  # noqa: F401
     _jobs,
     _one_job_email,
     _jobs_card,
+    LINKEDIN,
+    job_opener,
+    job_opener_is_linkedin,
     _mark_jobs_read,
+    KEEP_UNREAD,
+    _seen_on_card,
+    _mark_read,
     _email_lists,
     _mark_list_read,
     _email_extra,

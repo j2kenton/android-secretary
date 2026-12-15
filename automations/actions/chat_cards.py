@@ -25,21 +25,49 @@ from .. import edits
 from .. import freetime
 from .. import script
 from .. import reminders
+from .. import details
 from . import cards
 
 log = logging.getLogger("automations")
 
 
 def _source_opener(r: dict) -> str | None:
-    """What tapping an update opens: the app its suggestion names (open_package),
-    else its chat for a chat app, else the app it came from."""
+    """What tapping an update opens (owner, 2026-12-15: "if I click on a notification, it should take me
+    to that posting"): the app its suggestion names (open_package), else the link the notification
+    carries (a posting), else its chat for a chat app, else the email itself in Gmail (a search for
+    its sender and subject), else the app it came from."""
     if r.get("open_package"):
         return android.cmd_open_app(r["open_package"])
+    if r.get("url"):
+        return android.cmd_open_url(r["url"])
     if r.get("package") == "com.whatsapp":
         jid = _chat_jid(r.get("title", ""))
         if jid:
             return android.cmd_open_whatsapp_chat(jid)
+    if r.get("package") == cards.GMAIL:
+        url = gmail_search_url(r.get("title", ""), (r.get("text") or "").split("\n")[0])
+        if url:
+            return android.cmd_open_url(url)
     return android.cmd_open_app(r["package"]) if r.get("package") else None
+
+
+
+
+def gmail_search_url(sender: str, subject: str = "", words: str = "") -> str | None:
+    """A Gmail link that finds one email by its sender and subject (or by some words): Android hands
+    mail.google.com links to the Gmail app."""
+    from urllib.parse import quote
+    sender = re.sub(r"^Snoozed:\s*", "", sender or "").strip()
+    parts = []
+    if sender:
+        parts.append(f'from:"{sender}"')
+    if subject.strip():
+        parts.append(f'subject:"{subject.strip()[:80]}"')
+    if words.strip():
+        parts.append(words.strip()[:80])
+    if not parts:
+        return None
+    return "https://mail.google.com/mail/u/0/#search/" + quote(" ".join(parts), safe="")
 
 
 
@@ -135,10 +163,13 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
         body += f"\n{dg.LTR}→ {ask['suggestion']}"
     if ask["kind"] == "schedule" and ask.get("calendar"):
         body += f"\n{dg.LTR}📅 {ask['calendar']}"
-    if ask["kind"] == "reply" and (ask.get("reply") or ask.get("replies")) and ask.get("package") == "com.whatsapp":
+    fill = details.buttons(r, _reply_number(r, book)) if not call else []
+    if fill:                                   # asked for details: the answer filled in, for the owner to check
+        body += f"\n{dg.LTR}📋 Asks for details: tap Fill to open the reply with them typed in."
+    elif ask["kind"] == "reply" and (ask.get("reply") or ask.get("replies")) and ask.get("package") == "com.whatsapp":
         whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body, deadline=deadline)
         return
-    buttons = [_open_chat_button(entry["via"], book)] if entry.get("via") else []
+    buttons = fill + ([_open_chat_button(entry["via"], book)] if entry.get("via") else [])
     add = cards._calendar_button(ask) if ask["kind"] == "schedule" else None
     if add:                                    # an appointment sent by text or WhatsApp (a clinic's): add it from here
         buttons.insert(0, add)
@@ -154,6 +185,21 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
         buttons = [(f"Open {r['app']}", android.cmd_open_app(r["package"]))]
     cards._card_with_reminders(nid, head, body, buttons, "high" if entry["urgent"] else "default", which=cards.SNOOZE,
                          about="", deadline=deadline)
+
+
+def _reply_number(r: dict, book: dict) -> str | None:
+    """The number a person's chat replies go to: WhatsApp's own id first, else the contacts book. None for a group."""
+    title = (r.get("title") or "").strip()
+    if grp.parse(title, "", lambda t: False)[0]:
+        return None
+    if r.get("package") == "com.whatsapp":
+        jid = _chat_jid(title)
+        if jid and jid.endswith("@s.whatsapp.net"):
+            return "+" + jid.split("@")[0]
+    number = _contacts(book).get(title)
+    if not number and re.fullmatch(r"\+?[\d -]{7,}", title):
+        number = title
+    return number or None
 
 
 def _contacts(book: dict) -> dict:

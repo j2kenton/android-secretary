@@ -1,0 +1,53 @@
+# To do on the phone
+
+Things the cloud session couldn't do or check, because they need the phone itself.
+Tick them off, or delete this file once they're done.
+
+## After pulling this branch
+
+- [ ] Restart the daemon so the new code runs.
+- [ ] Run `python -m unittest discover -s tests` on the phone (it passed in the cloud).
+
+## Taps should open the source
+
+- [ ] Tap a 💼 Jobs page and a 🟢 job card: LinkedIn should open on the job search for that
+      company and role. Tap an email's 🗂 line: Gmail should open on that email.
+- [ ] If a tap does nothing at all, give Termux "Display over other apps"
+      (Settings → Apps → Termux → Display over other apps). Android blocks an app in the
+      background from opening another app without it.
+- [ ] If a mail.google.com link opens in the browser instead of Gmail: Settings → Apps →
+      Gmail → Open by default → turn on "Open supported links".
+- [ ] `var/taps.log` shows every tap; `var/automations.log` shows "card without a place to
+      open" for a card that still has no place to open.
+
+## Emails marked read after their card
+
+- [ ] Check that an email on a 🗂 card gets marked read and Gmail's own notification goes.
+- [ ] Marking read goes through the assistant's Gmail connector. If it fails in the log, check
+      which assistant `[assistant]` in private.toml uses for Gmail.
+- [ ] To keep them unread: `read_after_card = false` under `[secretary]`, and under
+      `[gmail_review]`.
+
+## Heads-up an hour before
+
+- [ ] Watch the next in-person event: the first card should come at least an hour before it.
+      An event with no clear place should get a ⏰ card an hour before.
+
+## Filled-in replies to requests for details
+
+- [ ] Add your details to private.toml under `[details.people.me]` (see private.example.toml),
+      and a second person, if useful, as `[details.people.<name>]` with its own `label`.
+      These stay on the phone only. Never put them in a tracked file.
+
+## Family Link screen-time requests (research, nothing built)
+
+- [ ] When your son next asks for more time, run `termux-notification-list` (or
+      `adb shell dumpsys notification --noredact`) and look at the Family Link notification:
+      its package, its text and whether it has an action button ("Approve", "Add time").
+- [ ] If you want a card for these, say so: a rule can catch the Family Link notification,
+      or an SMS or WhatsApp from him that asks for time, and post a card that opens Family
+      Link straight away.
+- [ ] Auto-approving within set hours only makes sense if that notification has its own
+      approve button. Then Tasker + AutoNotification could press it, like Mark as read does.
+      Without one, it would mean AutoInput tapping through the Family Link app, which breaks
+      when the app changes and may ask for your PIN.

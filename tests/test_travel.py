@@ -292,3 +292,68 @@ class NotEnoughOnItsOwnTests(unittest.TestCase):
         self.assertNotIn("asked_mail", travel._load()["seen"][other["key"]])
         self.assertEqual(travel.mail_query("Appointment with Dr Levi (#71869)"),
                          'newer_than:60d -in:sent -in:drafts "71869" "appointment" "levi"')
+
+
+class HeadsUpTests(unittest.TestCase):
+    """Owner, 2026-12-15: anything in person gets at least an hour's heads-up; if in doubt, an hour."""
+
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        self.enterContext(mock.patch.object(travel, "STORE", d / "t.json"))
+        self.enterContext(mock.patch.object(travel, "STOPS", d / "stops.json"))
+        self.enterContext(mock.patch.object(travel, "MAILED", d / "mail.json"))
+
+    def test_a_short_trip_still_gets_its_first_card_an_hour_before(self):
+        posted = []
+        near = lambda p: '{"trip": true, "where": "Herzl St 5", "label": "Barber", "minutes": 5, "sure": true}'  # noqa: E731
+        cfg = {"google_key": "k", "home": "Home St 1"}
+
+        def routes(o, d, when, key, **kw):
+            return [{"leave": datetime(2026, 12, 14, 11, 30), "depart": datetime(2026, 12, 14, 11, 35),
+                     "arrive": datetime(2026, 12, 14, 11, 38), "legs": "Bus 1 from A → B", "walk": 3,
+                     "rides": [], "changes": 0}]
+        for at in (NOW, datetime(2026, 12, 14, 10, 59)):
+            travel.watch(lambda w, t: posted.append(w), at, {6}, cfg, rows=[DENTIST_EV], ask=near, routes=routes)
+        self.assertEqual(travel._load()["trips"][DENTIST_EV["key"]]["leave"], "2026-12-14T11:30")
+        self.assertEqual(posted, [])
+        travel.watch(lambda w, t: posted.append(w), datetime(2026, 12, 14, 11, 0), {6}, cfg, rows=[DENTIST_EV],
+                     ask=near, routes=routes)
+        self.assertEqual(posted, ["ahead"])                     # 12:00 less an hour, not 11:30 less 20 minutes
+
+    def test_maybe_in_person_gets_one_heads_up_an_hour_before(self):
+        posted = []
+        unsure = lambda p: '{"trip": false, "sure": false}'     # noqa: E731
+        ev = {**UNSURE_EV, "title": "Meeting with Avi"}
+        travel.watch(lambda w, t: posted.append((w, t)), NOW, {6}, {}, rows=[ev], ask=unsure, mail=lambda *a: True)
+        trip = travel._load()["trips"][ev["key"]]
+        self.assertTrue(trip["heads_up"])
+        self.assertEqual(trip["leave"], "2026-12-14T11:00")
+        travel.watch(lambda w, t: posted.append((w, t)), datetime(2026, 12, 14, 11, 0), {6}, {}, rows=[ev],
+                     ask=unsure, mail=lambda *a: True)
+        self.assertEqual([w for w, _ in posted], ["now"])
+        title, text = travel.card("now", posted[0][1], datetime(2026, 12, 14, 11, 0))
+        self.assertEqual(title, "⏰ Meeting with Avi at 12:00")
+        self.assertIn("in case it's in person", text)
+        for minutes in (5, 60, 90):                             # once, and no "way home" card
+            travel.watch(lambda w, t: posted.append((w, t)), datetime(2026, 12, 14, 11, 0) + timedelta(minutes=minutes),
+                         {6}, {}, rows=[ev] if minutes < 60 else [], ask=unsure, mail=lambda *a: True)
+        self.assertEqual(len(posted), 1)
+
+    def test_clearly_nearby_or_online_gets_nothing_and_the_mail_can_settle_it(self):
+        travel.watch(lambda w, t: None, NOW, {6}, {}, ask=lambda p: '{"trip": false, "sure": true}',
+                     rows=[{**UNSURE_EV, "key": "90@1797256800", "title": "Tenants' meeting"}])
+        travel.watch(lambda w, t: None, NOW, {6}, {}, ask=lambda p: '{"trip": false, "sure": false}',
+                     rows=[{**UNSURE_EV, "key": "91@1797256800", "location": "https://zoom.us/j/1"}])
+        self.assertEqual(travel._load().get("trips"), {})
+
+        def mail(ev, cfg, before):
+            travel.look_in_mail(ev, cfg, before, ask=lambda p: '{"trip": false, "sure": true, "found": "a video call"}')
+        travel.watch(lambda w, t: None, NOW, {6}, {}, rows=[UNSURE_EV], ask=lambda p: '{"trip": false, "sure": false}',
+                     mail=mail)
+        self.assertTrue(travel._load()["trips"][UNSURE_EV["key"]]["heads_up"])
+        travel.watch(lambda w, t: None, NOW + timedelta(minutes=5), {6}, {}, rows=[UNSURE_EV],
+                     ask=lambda p: '{"trip": false, "sure": false}', mail=mail)
+        self.assertNotIn(UNSURE_EV["key"], travel._load()["trips"])
+
+    def test_the_judge_is_told_that_in_doubt_in_person_is_a_trip(self):
+        self.assertIn("when in doubt, it's a trip", travel.JUDGE.replace("\\\n", ""))

@@ -188,9 +188,14 @@ class EmailStaysEmailTests(unittest.TestCase):
              mock.patch.object(actions.android, "cmd_open_app", side_effect=lambda p: f"open {p}"), \
              mock.patch.object(actions.android, "cmd_calendar_insert", return_value="cal"), \
              mock.patch.object(actions.summaries, "post"), \
+             mock.patch.object(actions.jobmail, "mark_read", side_effect=lambda todo, **kw: list(range(len(todo)))) as read, \
              mock.patch.object(actions.cards, "_own_card") as card:
             actions.secretary_triage({}, school=self.SCHOOL, _state={})
-        dismiss.assert_not_called()                                    # Gmail's notifications stay
+        # Owner, 2026-12-15: an email with a card of its own is marked read and Gmail's notification goes,
+        # leaving the card; not a high-priority one (act_now: the school approval). The rest stay.
+        self.assertEqual([a["key"] for a in read.call_args.args[0]], ["k-schedule"])
+        self.assertEqual(read.call_args.kwargs, {"what": "email"})
+        dismiss.assert_called_once_with("com.google.android.gm", "Someone", "k-schedule")
         buttons = [[b for b in c.args[3] if not b[0].startswith("⏰")] for c in card.call_args_list]
         self.assertEqual(buttons, [[("📅 Add to calendar", "cal")],    # no "Open Gmail": it only opens the inbox
                                    [("📲 Approve in Mashov", "open com.mashov.main")]])
@@ -213,7 +218,18 @@ class EmailStaysEmailTests(unittest.TestCase):
                 actions.secretary_card(r, {"": ""})
         labels = [[b[0] for b in c.kwargs["buttons"]] for c in notify.call_args_list]
         self.assertEqual(labels, [["⏰ Remind me tonight", "⏰ Remind me tomorrow"], ["📅 Add to calendar"]])  # tap: the chat
+
         self.assertTrue(all(c.kwargs["on_tap"].startswith("open; ") for c in notify.call_args_list))
+
+    def test_read_after_card_can_be_turned_off_and_urgent_words_keep_it_unread(self):
+        from automations import actions
+        state = {}
+        actions._seen_on_card(self.rec("schedule", "Dentist Tue 10:00"), state, {"read_after_card": False})
+        actions._seen_on_card(self.rec("schedule", "Security alert: new sign-in"), state, {})
+        actions._seen_on_card(self.rec("act_now", "Pay today"), state, {})
+        self.assertEqual(state, {})
+        actions._seen_on_card(self.rec("schedule", "Dentist Tue 10:00\nsee you then"), state, {})
+        self.assertEqual(state["mail_to_mark"], [{"sender": "Someone", "start": "Dentist Tue 10:00", "key": "k-schedule"}])
 
     def test_after_tonight_a_card_can_still_be_snoozed_till_tomorrow(self):
         from datetime import datetime as real

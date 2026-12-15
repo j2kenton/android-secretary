@@ -25,6 +25,13 @@ PROTECTED = re.compile(
     r"failed|declined|locked|suspended|expires?|expired)\b|אישור הורים|קוד אימות|נדרש אישור|חיוב|חשבון|אבטחה",
     re.I,
 )
+# Kept unread even after its card is shown (owner, 2026-12-15: "mark it as read, but maybe not for
+# high-priority emails"): security, a payment gone wrong, an action required, a cancelled or moved appointment.
+HIGH = re.compile(
+    r"\b(?:urgent|security|verification code|password|action required|overdue|failed|declined|locked|suspended|"
+    r"cancell?ed|rescheduled|expir(?:es|ed|ing))\b|^ALARM:|\[Failed\]|דחוף|אבטחה|קוד אימות|נדרש אישור|אישור הורים",
+    re.I,
+)
 MAX_BATCH = 20
 KEEP_DAYS = 14
 log = logging.getLogger("automations")
@@ -57,7 +64,8 @@ Never infer an omitted time or mark a partial timetable email safe.
 Output JSON lines, one decision per individual Gmail message ID. If none, output NONE:
 {{"id":"message ID", "route":"exact route key", "tier":"card|summary|skip|keep|label",
  "title":"short English card title", "line":"specific English takeaway, including all relevant actions and deadlines (for job mail: the hiring company and role, never only the job board)",
- "safe_read":false, "source_url":"exact source URL or empty", "session":"booking number without # or empty",
+ "safe_read":false, "urgent":true only when it needs the owner's action today or is about security or money gone wrong,
+ "source_url":"exact source URL or empty", "session":"booking number without # or empty",
  "jobs":[{{"company":"company","role":"exact job title","tier":"focus|maybe|unlikely"}}],
  "event":{{"title":"exact title","start":"YYYY-MM-DDTHH:MM","minutes":30}} or null,
  "times":true only when it asks the owner when they're free or to suggest times (not when a time is already set),
@@ -240,7 +248,10 @@ def _match_mail(answer, routes, seen, excluded=()):
             received = int(msg.get("internal_date", 0)) / 1000
         except (TypeError, ValueError):
             received = 0
-        row = {"id": mid, "thread": thread, "route": key, "tier": tier, "title": title,
+        high = decision.get("urgent") is True or bool(changed or approval) or bool(HIGH.search(subject)) \
+            or (key == "ops" and tier == "card") \
+            or (key == "jobs" and not (headers.get("list-id") or headers.get("list-unsubscribe")))   # a recruiter's own
+        row = {"id": mid, "thread": thread, "route": key, "tier": tier, "title": title, "high": high,
                "bulk": bool(headers.get("list-id") or headers.get("list-unsubscribe")),
                "line": line, "safe": safe, "source": _canonical_url(source_url), "session": session, "sender": sender,
                "event": None if key == "interviews" and re.search(r"\bcancell?ed\b", subject, re.I)
@@ -360,9 +371,12 @@ def _jobs_already_shown(item, live):
                for j in jobs)
 
 
-def _mark(items):
-    pending = [row for row in items.values() if row.get("delivered") and row.get("safe")
-               and not row.get("marked") and not row.get("labelled")]
+def _mark(items, after_card=True):
+    """Mark read what's been handled: a safe row once delivered, and (after_card) any row whose card is up,
+    unless it's high priority. Gmail then takes its own notification away, leaving the card."""
+    pending = [row for row in items.values() if row.get("delivered") and not row.get("marked")
+               and not row.get("labelled") and not row.get("tier") == "keep"
+               and (row.get("safe") or (after_card and row.get("carded") and not row.get("high")))]
     if not pending or quiet.active():
         return 0
     newsletters._modify_messages([r["id"] for r in pending], remove=["UNREAD"])
@@ -414,14 +428,14 @@ def scan(cfg, post, live, calendar_has):
                 labelled += 1
             elif tier == "card":
                 post(row)
-                row["delivered"] = True
+                row["delivered"] = row["carded"] = True
                 if key == "jobs" and row.get("bulk"):    # a job alert is handled once its card is up (owner, 2026-12-11)
                     row["safe"] = True
                 posted += 1
             elif tier == "skip":
                 if key == "interviews" and not (row["safe"] and calendar_has(row)):
                     post(row)
-                    row["safe"] = False
+                    row["safe"], row["carded"] = False, True
                     posted += 1
                 elif key not in ("interviews", "jobs", "promo", "learning", "weekly"):
                     continue
@@ -429,7 +443,7 @@ def scan(cfg, post, live, calendar_has):
             else:
                 continue
             _save(state)
-        marked = _mark(items)
+        marked = _mark(items, cfg.get("read_after_card", True) is not False)
         _save(state)
         return {"new": len(new), "cards": posted, "labelled": labelled, "read": marked}
 

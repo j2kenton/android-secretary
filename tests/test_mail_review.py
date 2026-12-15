@@ -82,6 +82,24 @@ class GmailReviewTests(unittest.TestCase):
             self.assertEqual(counts["read"], 1)
             modify.assert_called_once_with([ID], remove=["UNREAD"])
 
+    def test_a_card_marks_its_email_read_unless_it_is_high_priority(self):
+        """Owner, 2026-12-15: once the secretary's card is up, the email is marked read (Gmail's own
+        notification goes with it), but not a high-priority one; read_after_card = false turns it off."""
+        cases = ((answer(safe=False), {}, 1),                                         # not safe on its own: read anyway
+                 (answer(safe=False, subject="Action required: permission slip"), {}, 0),
+                 (answer(safe=False, attachment=True), {}, 1),
+                 (answer(safe=False), {"read_after_card": False}, 0))
+        for result, extra, read in cases:
+            mail_review.STATE.unlink(missing_ok=True)
+            with patch.object(claude, "ask", return_value=result), \
+                 patch.object(newsletters, "_modify_messages"):
+                counts = mail_review.scan({"routes": ROUTES, **extra}, Mock(), set(), Mock())
+            self.assertEqual((counts["cards"], counts["read"]), (1, read), extra)
+        urgent = json.loads(answer(safe=False).text)
+        urgent["urgent"] = True
+        [row] = mail_review._match_mail(claude.Answer(json.dumps(urgent), [], answer().tool_output), ROUTES, set())
+        self.assertTrue(row["high"])
+
     def test_a_job_alert_is_read_once_its_card_is_up(self):
         jobs = {"jobs": {"query": "from:alerts@example.com", "senders": ["alerts@example.com"],
                          "description": "Job alerts"}}

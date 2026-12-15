@@ -255,6 +255,19 @@ class TapOpensChatTests(unittest.TestCase):
         tap = args[args.index("--action") + 1]
         self.assertIn("termux-dialog confirm", tap)
         self.assertIn("Some text", tap)
+        self.assertIn("Yes copies this text", tap)          # the dialog says what its yes/no do
+        self.assertIn("termux-clipboard-set", tap)
+
+    def test_a_tap_opens_the_source(self):
+        link = {"package": "org.telegram.messenger", "title": "Channel", "url": "https://example.com/post/1"}
+        self.assertIn("https://example.com/post/1", actions._source_opener(link))
+        mail = {"package": actions.GMAIL, "title": "Some Sender", "text": "The subject\nbody"}
+        tap = actions._source_opener(mail)
+        self.assertIn("mail.google.com/mail/u/0/#search/", tap)
+        self.assertIn("Some%20Sender", tap)
+        self.assertIn("The%20subject", tap)
+        with mock.patch.object(actions.android, "launcher", return_value=None):
+            self.assertIn("-p org.telegram.messenger", actions._source_opener({"package": "org.telegram.messenger"}))
 
     def test_group_button_says_whatsapp_when_the_chat_is_not_known(self):
         with mock.patch.object(actions.android, "jid_for", return_value=None):

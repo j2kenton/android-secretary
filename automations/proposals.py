@@ -62,6 +62,14 @@ What counts:
   "can change". Give its new start and end, and say if the new time clashes with anything.
 - calendar_add: something arranged in a message or email (a session, an appointment, a visit, a deadline) that
   isn't in the calendar. Give the event's name, start and end.
+- calendar_add with "practice": true: time to do homework or practice before the session it's for (owner,
+  2026-12-15). When a coach, teacher, mentor, interviewer or anyone they meet with again set the owner homework
+  or practice before their next session (in a message, an email or the event's own notes) and that session is
+  in the calendar below, offer a block to do it: a free stretch in the calendar below, in the daytime
+  (08:00-21:00), 30 minutes to 2 hours (as much as the work needs), ending at least an hour before the
+  session, overlapping nothing. "name" is "Practice: <what>", the title asks (e.g. "Block Thu 17:00-19:00 to
+  practise your stories?"), "why" says who set what and for which session, and "source" is that session's ref.
+  Never "sure". Only one block per session; none if the calendar has no free stretch that fits.
 - follow_up: something the owner has to do by a time and may forget: homework a coach or teacher set, a promise
   they made ("I'll send it tomorrow"), someone waiting days for their answer, a form or payment due. Give "due",
   when it must be done or starts, and "when" to remind them (owner, 2026-12-13: a reminder an hour before a fast
@@ -91,6 +99,7 @@ Output one JSON object per line and nothing else (or NONE):
   "title": "<the question, at most 60 characters, e.g. Extend Sunday's mock to 19:30?>",
   "why": "<what you noticed and where (which message, email or event), one or two short sentences>"}}
 {{"kind": "calendar_add", "name": "<the event's title>", "start": "...", "end": "...", "title": "...", "why": "..."}}
+  (a practice block adds "practice": true)
 {{"kind": "follow_up", "title": "<the thing to do, at most 60 characters>", "due": "YYYY-MM-DDTHH:MM",
   "when": "YYYY-MM-DDTHH:MM", "why": "..."}}
 Every object also gets "source": the ref of the line it came from most directly (an event E3, a lately line L12,
@@ -417,6 +426,10 @@ def parse(text: str, rows: list[dict], now: datetime, lately: dict | None = None
             name = str(d.get("name") or "").strip()[:100]
             if not name:
                 continue
+            if d.get("practice") is True:
+                if not _practice_fits(start, end, rows):
+                    continue
+                p.update(practice=True, sure=False)        # always asked: it's the owner's time
             p.update(name=name, calendar="Personal")
         else:
             when, due = _time(d.get("when")), _time(d.get("due"))
@@ -431,6 +444,25 @@ def parse(text: str, rows: list[dict], now: datetime, lately: dict | None = None
                 p["due"] = due.isoformat(timespec="minutes")
         out.append(p)
     return out
+
+
+PRACTICE_HOURS = (8, 21)          # a practice block is in the daytime
+PRACTICE_MAX = timedelta(hours=2)
+
+
+def _practice_fits(start: datetime, end: datetime, rows: list[dict]) -> bool:
+    """A practice block the assistant offers must really be free time: daytime, at most PRACTICE_MAX, and
+    overlapping no timed event in the calendar (one marked free or all day doesn't count)."""
+    if end - start > PRACTICE_MAX or start.date() != end.date():
+        return False
+    if start.hour < PRACTICE_HOURS[0] or (end.hour, end.minute) > (PRACTICE_HOURS[1], 0):
+        return False
+    for r in rows:
+        if r.get("all_day") or r.get("free"):
+            continue
+        if _when(r["begin"]) < end and start < _when(r["end"]):
+            return False
+    return True
 
 
 def _words(text: str) -> str:

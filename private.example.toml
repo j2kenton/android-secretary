@@ -126,6 +126,20 @@ decided = ["Calendar: nothing is ever added by itself; things to schedule are ch
 greetings_only = ["Aunt Vera"]
 summary_max = ["KIDZONE"]
 
+# Details a message may ask for (a clinic or a school asking for full name, date of birth, ID number,
+# address, email, phone, health fund): its card gets a "📋 Fill: <label>" button for the first two people
+# here, opening the reply with the details typed in, for you to check and send. These stay on the phone:
+# they're never sent to the assistant. Leave a detail out and it's left blank in the reply.
+[details.people.me]
+label = "Me"
+name = "Alex Sample"
+birth_date = "01/02/1980"
+id_number = "000000000"
+address = "1 Example Street, Sampletown"
+email = "alex@example.com"
+phone = "+15550001234"
+health_fund = "Example Health"
+
 # Job openings (job alerts, "X is hiring"): each gets a tier. focus -> a 🟢 card of its own; maybe -> a line
 # on the 💼 Jobs card; unlikely (clearly not) -> cleared, its email marked read. Leave it out for no job handling.
 [secretary.jobs]

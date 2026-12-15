@@ -252,6 +252,9 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
             continue                           # an email stays an email: Gmail's own notification is its card
         else:
             secretary_card(r, book, school)
+            if r.get("package") == cards.GMAIL:
+                _seen_on_card(r, state, secretary_cfg or {})
+    _mark_read(state, "mail_to_mark", "email")
     for entry in chats.values():
         entry.pop("ask", None)                 # this run's question only
     state["chats"] = chats
@@ -337,13 +340,16 @@ def _jobs(records: list[dict], state: dict) -> list[dict]:
                 and (not role or j.get("role", "").lower() == role.lower())]
         if not same:
             jid = "job-" + hashlib.sha1(f"{company}|{role}".lower().encode()).hexdigest()[:10]
-            jobs.append({"id": jid, "tier": r["job"], "company": company, "role": role, "why": r.get("why", ""),
-                         "app": r.get("app", ""), "ts": now})
+            job = {"id": jid, "tier": r["job"], "company": company, "role": role, "why": r.get("why", ""),
+                   "app": r.get("app", ""), "package": r.get("package", ""), "sender": r.get("title", ""),
+                   "url": r.get("url", ""), "ts": now}
+            jobs.append(job)
             if r["job"] == "focus":
                 text = "\n".join(x for x in (r.get("why", ""), f"{dg.LTR}{r.get('app', '')} · {r.get('title', '')}") if x)
+                where = "LinkedIn" if job_opener_is_linkedin(job) else (r.get("app") or "app")
                 cards._card_with_reminders(jid, f"🟢 {company}: {role or 'new openings'}", text,
-                                     [(f"Open {r.get('app') or 'app'}", android.cmd_open_app(r.get("package", cards.GMAIL)))],
-                                     "default", which=cards.SNOOZE, about="")
+                                     [(f"Open in {where}", job_opener(job))],
+                                     "default", which=cards.SNOOZE, about="", on_tap=job_opener(job))
             changed = True
         if r.get("key") and r.get("package") not in (cards.GMAIL, *chat_cards.CHAT_APPS):   # a job channel's: marked read already
             android.dismiss(r.get("package", ""), r.get("title", ""), r["key"])
@@ -362,24 +368,75 @@ def _one_job_email(r: dict) -> bool:
     return not r.get("title", "").startswith("Snoozed:") and not re.search(r"\bother jobs?\b", r.get("text", ""), re.I)
 
 
+LINKEDIN = "com.linkedin.android"
+
+
+def job_opener_is_linkedin(j: dict) -> bool:
+    return j.get("package") in ("", LINKEDIN) and not j.get("url") or "linkedin.com" in (j.get("url") or "")
+
+
+def job_opener(j: dict) -> str:
+    """What tapping a job opens (owner, 2026-12-15: it should take me to that posting): the posting's
+    own link when the notification had one; for a LinkedIn alert (or one with no source), LinkedIn's
+    job search for the company and role, in the LinkedIn app; for an email, that email in Gmail;
+    else the app it came from."""
+    from urllib.parse import quote
+    if j.get("url"):
+        pkg = LINKEDIN if "linkedin.com" in j["url"] else ""
+        return android.cmd_open_in(j["url"], pkg)
+    if j.get("package") == cards.GMAIL:
+        url = chat_cards.gmail_search_url(j.get("sender", ""), words=" ".join(
+            x for x in (j.get("company", ""), j.get("role", "")) if x))
+        if url:
+            return android.cmd_open_url(url)
+    if j.get("package") and j["package"] != LINKEDIN:
+        return android.cmd_open_app(j["package"])
+    keywords = " ".join(x for x in (j.get("company", ""), j.get("role", "")) if x)
+    return android.cmd_open_in("https://www.linkedin.com/jobs/search/?keywords=" + quote(keywords), LINKEDIN)
+
+
 def _jobs_card(jobs: list[dict]) -> list[tuple[str, str]]:
+    """The 💼 Jobs card: one page per opening, and tapping a page opens that opening (job_opener)."""
     def line(j: dict) -> str:
         what = f"{j['company']} · {j['role']}" if j.get("role") else f"{j['company']}: new openings"
         return what + (f": {j['why']}" if j.get("why") else "")
-    items = [(j["id"], line(j)) for j in jobs if j["tier"] == "maybe"]
+    items = [(j["id"], line(j), {"open": job_opener(j)}) for j in jobs if j["tier"] == "maybe"]
     return summaries.post("jobs", "💼 Jobs", items + mail_review.summary_items("jobs"), nid="jobs")
 
 
 def _mark_jobs_read(state: dict) -> None:
     """Mark the unlikely job emails read in Gmail, then take their notifications
     away. One that isn't found or fails is tried at the next two triages, then left."""
-    todo = state.get("jobs_to_mark", [])
+    _mark_read(state, "jobs_to_mark", "job")
+
+
+# An email the secretary showed a card for is marked read and Gmail's own notification goes, so only
+# the secretary's card is left (owner, 2026-12-15: "mark it as read, but maybe not for high-priority
+# emails"). Not for act_now (high priority), and not with [secretary] read_after_card = false.
+KEEP_UNREAD = re.compile(r"\b(?:urgent|security|verification|password|overdue|declined|failed|suspended|locked|"
+                         r"action required)\b|דחוף|אבטחה|קוד אימות|נדרש אישור", re.I)
+
+
+def _seen_on_card(r: dict, state: dict, cfg: dict) -> None:
+    """Queue an email whose card is up to be marked read (by _mark_read, at the end of this triage)."""
+    if cfg.get("read_after_card", True) is False or not r.get("key") or r.get("kind") == "act_now":
+        return
+    if r.get("title", "").startswith("Snoozed:") or KEEP_UNREAD.search(f"{r.get('summary', '')}\n{r.get('text', '')}"):
+        return
+    state.setdefault("mail_to_mark", []).append(
+        {"sender": r.get("title", ""), "start": (r.get("text") or "").split("\n")[0][:120], "key": r["key"]})
+
+
+def _mark_read(state: dict, queue: str, what: str) -> None:
+    """Mark the emails in state[queue] read in Gmail, then take their notifications away. One that isn't
+    found or fails is tried at the next two triages, then left."""
+    todo = state.get(queue, [])
     if not todo:
         return
     try:
-        done = set(jobmail.mark_read(todo))
+        done = set(jobmail.mark_read(todo, what=what))
     except claude.ClaudeError as e:
-        log.warning("job emails: couldn't mark %d read (tried again later): %s", len(todo), e)
+        log.warning("%s emails: couldn't mark %d read (tried again later): %s", what, len(todo), e)
         done = set()
     for i in sorted(done):
         android.dismiss(cards.GMAIL, todo[i]["sender"], todo[i]["key"])
@@ -387,8 +444,8 @@ def _mark_jobs_read(state: dict) -> None:
     for i, a in enumerate(todo):
         if i not in done and a.get("tries", 0) < 2:
             left.append({**a, "tries": a.get("tries", 0) + 1})
-    state["jobs_to_mark"] = left
-    log.info("job emails: %d marked read, %d left", len(done), len(left))
+    state[queue] = left
+    log.info("%s emails: %d marked read, %d left", what, len(done), len(left))
 
 
 def _email_lists(lists: dict, groups: dict, secretary_cfg: dict, state: dict) -> bool:
@@ -445,8 +502,8 @@ def _email_extra(r: dict, school: dict | None) -> bool:
     """Whether a card adds something to Gmail's own notification: an event to
     put in the calendar, or a school approval to give in the school's app.
     Otherwise the email stays an email: no card, no 🗂
-    line, and Gmail's notification is left as it is (it can't be marked read
-    from here, so swiping it would only lose it)."""
+    line, and Gmail's notification is left as it is. An email that does get a
+    card is marked read and its notification goes (_seen_on_card)."""
     return bool((r["kind"] == "schedule" and r.get("event"))
                 or cards._approval_button([r.get("title"), r.get("text"), r.get("summary")], school))
 

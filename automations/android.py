@@ -780,8 +780,13 @@ def cmd_open_in(url: str, package: str = "") -> str:
 
 
 def cmd_show_text(title: str, text: str) -> str:
-    """The whole of a card's text in a dialog (a card shows only so much)."""
-    return f"{BIN}/termux-dialog confirm -t {shlex.quote(title[:80])} -i {shlex.quote(text.strip()[:3000])} >/dev/null"
+    """The whole of a card's text in a dialog (a card shows only so much). Termux's dialog always has
+    Yes and No (owner, 2026-12-15: "it has a yes/no, but I don't know what it's supposed to do"), so
+    the text says what they do: Yes copies the text, No closes it."""
+    body = text.strip()[:3000]
+    shown = f"{body}\n\n(Yes copies this text. No closes it.)"
+    return (f"case \"$({BIN}/termux-dialog confirm -t {shlex.quote(title[:80])} -i {shlex.quote(shown)})\" in "
+            f"*'\"yes\"'*) {cmd_copy(body)};; esac")
 
 
 def cmd_copy(text: str) -> str:

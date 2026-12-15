@@ -90,6 +90,23 @@ class NoticingTests(unittest.TestCase):
         self.assertEqual(len(proposals.parse(json.dumps(todo), rows, NOW)), 1)
         self.assertEqual(proposals.parse(json.dumps({**todo, "when": "2027-03-01T10:00"}), rows, NOW), [])
 
+    def test_practice_time_is_offered_only_in_free_daytime_and_always_asked(self):
+        rows = rows_now()                    # Sunday: mock 18:00-19:00, coaching 20:00-21:00
+
+        def one(**kw):
+            d = {"kind": "calendar_add", "practice": True, "name": "Practice: stories", "start": "2026-12-13T15:00",
+                 "end": "2026-12-13T17:00", "title": "Block Sun 15:00-17:00 to practise?", "why": "Coach set it.",
+                 "source": "E3", "sure": True, **kw}
+            return proposals.parse(json.dumps(d), rows, NOW)
+
+        [p] = one()
+        self.assertTrue(p["practice"])
+        self.assertFalse(p["sure"])                                                   # never done without asking
+        self.assertEqual(one(start="2026-12-13T17:30", end="2026-12-13T18:30"), [])  # overlaps the mock
+        self.assertEqual(one(start="2026-12-13T06:00", end="2026-12-13T07:00"), [])  # too early
+        self.assertEqual(one(start="2026-12-13T12:00", end="2026-12-13T17:00"), [])  # too long
+        self.assertIn("homework", proposals.NOTICE)
+
     def test_raised_once_whatever_the_answer_or_wording(self):
         ask = mock.Mock(return_value=Answer(CHANGE, [], ""))
         with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
