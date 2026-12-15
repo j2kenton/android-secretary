@@ -53,7 +53,13 @@ it, and say what changed in a line or two. Setting up from scratch is in
   for its kind there. Tests patch a name in the file it lives in
   (`actions.cards._own_card`), not on the package.
 - `private.toml`: people, groups, decisions, settings
-  (`private.example.toml` documents every table).
+  (`private.example.toml` documents every table; a new phone starts from
+  `private.starter.toml`).
+- `packs/*.toml`: optional sets of rules, switched on by name in rules.toml
+  (`packs = ["groups"]`, `rules.config`). `rules.example.toml` is the core, which
+  must run with the starter settings (tests/test_packs.py); a rule there takes
+  optional tables as `"@table?"`. The owner's own rules.toml has no packs line and
+  all its rules in it: it must keep loading unchanged.
 - `[assistant] provider` in `private.toml` chooses `claude`, `codex`, or `agy`.
   `bin/automations assistant-check` verifies it with fictional text. In native
   Termux, `bin/automations assistant` opens the selected session. Gmail and

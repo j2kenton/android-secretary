@@ -99,7 +99,9 @@ install it, and the [Disclaimer](#disclaimer).
 
 Everything personal lives in two git-ignored files: `private.toml` (names,
 numbers, groups, decisions) and `rules.toml` (your own rules). The repo has
-examples of both: `private.example.toml` and `rules.example.toml`.
+examples of both: `private.example.toml` (every table) and `rules.example.toml`
+(the core rules), plus `private.starter.toml` (the short file a new phone starts
+with) and the optional packs of rules in [`packs/`](packs/README.md).
 `tests/test_no_private.py` checks every tracked file against your `private.toml`
 (its names, numbers and email addresses, and the extra words in its
 `[public_check]` table), so a slip fails the tests before it's pushed. Claude only

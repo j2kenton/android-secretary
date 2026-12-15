@@ -1,0 +1,16 @@
+# Pack "tasker": Spam texts: Truecaller's warning stays, the copy in Messages is marked read.
+#
+# Needs: Tasker and AutoNotification (paid apps), set up as the README's "Mark as read" section says.
+#
+# Switch it on in rules.toml: packs = ["tasker"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# Spam SMS: Truecaller's warning stays (it's the protection); the same SMS in
+# the Messages app is marked read (its own "Mark as read", via Tasker), since
+# two copies aren't needed. Either can arrive first, so both trigger it.
+[[rule]]
+name = "spam-sms-dedupe"
+source = "notification"
+
+[[rule.actions]]
+type = "spam_dedupe"

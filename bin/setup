@@ -7,7 +7,8 @@
 #
 # Safe to run again. It:
 #   - installs the Termux packages it needs,
-#   - makes private.toml and rules.toml from the examples, only if they don't exist yet
+#   - makes private.toml (from private.starter.toml) and rules.toml (from rules.example.toml),
+#     only if they don't exist yet
 #     (it never overwrites yours),
 #   - installs the after-reboot script (Termux:Boot) and the Share -> Termux handler,
 #     unless you already have your own,
@@ -49,12 +50,15 @@ fi
 
 echo
 echo "== Your settings and rules"
-for f in private rules; do
-  if [ -e "$ROOT/$f.toml" ]; then
-    echo "$f.toml: already there, left as it is"
+# A new private.toml starts short (private.starter.toml: all the core rules need); the tables for
+# packs are copied in from private.example.toml as they're switched on.
+for f in private:starter rules:example; do
+  name="${f%%:*}" from="${f%%:*}.${f##*:}.toml"
+  if [ -e "$ROOT/$name.toml" ]; then
+    echo "$name.toml: already there, left as it is"
   else
-    cp "$ROOT/$f.example.toml" "$ROOT/$f.toml"
-    echo "$f.toml: made from $f.example.toml (make it yours: SETUP.md)"
+    cp "$ROOT/$from" "$ROOT/$name.toml"
+    echo "$name.toml: made from $from (make it yours: SETUP.md)"
   fi
 done
 mkdir -p "$ROOT/var"

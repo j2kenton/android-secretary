@@ -154,8 +154,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     act_now / reply / schedule items get a card each with buttons (open the app,
     open the chat with a reply typed in, add to calendar); the rest are listed
     on one quiet 🗂 card."""
-    import tomllib
-    names = [r["name"] for r in tomllib.loads(RULES_FILE.read_text(encoding="utf-8")).get("rule", [])
+    from ..rules import config
+    names = [r["name"] for r in config(RULES_FILE).get("rule", [])
              if r.get("enabled", True) and not r["name"].startswith("secretary")]
     state = _state if _state is not None else {}
     seen = summaries.seen("secretary")

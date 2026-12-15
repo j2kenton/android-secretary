@@ -1,0 +1,23 @@
+# Pack "calls": Each night, the day's recorded calls are transcribed on the phone and read for what was agreed.
+#
+# Needs: call recording on, and whisper.cpp set up as live-call-assistant does; private.toml [calendars].
+#
+# Switch it on in rules.toml: packs = ["calls"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# 📞 Calls: each night the day's recorded calls are transcribed on the phone
+# (whisper.cpp, as live-call-assistant sets it up; the audio never leaves the
+# phone), secrets are blanked, and the assistant reads them for what was
+# settled: a calendar item agreed beyond doubt is added or moved and reported
+# (👁 View, ↩ Undo); anything less, and things you said you'd do, come as cards.
+# Transcripts aren't kept. See automations/calls.py.
+[[rule]]
+name = "calls-overnight"
+source = "clock"
+at = ["00:30"]
+
+[[rule.actions]]
+type = "calls_overnight"
+calendars = "@calendars"
+copy_cfg = "@calendar_copy"
+# coaching_repo = "you/your-coaching-notes"   # optional: coaching transcripts in transcripts/ of a private GitHub repo (gh)

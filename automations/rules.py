@@ -18,6 +18,10 @@ A rule:
     soon = true                  # optional: clock source only; while the phone is in use
                                  # (screen on, unlocked) it also runs every poll, so it acts at once
     actions = [{ type = "open_app", package = "..." }]
+
+An action's option "@table" takes that table from private.toml (or rules.toml); "@table?" may be
+left out, and the action then gets an empty table. rules.toml can switch on packs, more rules
+kept in packs/*.toml: packs = ["groups", "school"] (config() below).
 """
 
 from __future__ import annotations
@@ -86,8 +90,38 @@ class ConfigError(ValueError):
     pass
 
 
-def load(rules_path: Path, private_path: Path) -> tuple[dict, list[Rule]]:
+PACKS = Path(__file__).resolve().parent.parent / "packs"
+
+
+def packs() -> list[str]:
+    """The packs there are (packs/*.toml): optional sets of rules a rules.toml switches on by name."""
+    return sorted(p.stem for p in PACKS.glob("*.toml"))
+
+
+def config(rules_path: Path) -> dict:
+    """rules.toml with the rules of the packs it names (`packs = ["groups", "school"]`) after its own.
+    A rule of the same name in rules.toml takes the place of the pack's, so a pack rule is changed by
+    copying it there. A table a pack has and rules.toml doesn't is taken from the pack."""
     cfg = tomllib.loads(rules_path.read_text(encoding="utf-8"))
+    names = cfg.get("packs", [])
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise ConfigError(f"packs = {names!r}: a list of pack names (have {packs()})")
+    own = {r.get("name") for r in cfg.get("rule", [])}
+    for name in names:
+        path = PACKS / f"{name}.toml"
+        if name not in packs():
+            raise ConfigError(f"unknown pack {name!r} (have {packs()})")
+        pack = tomllib.loads(path.read_text(encoding="utf-8"))
+        cfg["rule"] = cfg.get("rule", []) + [r for r in pack.get("rule", []) if r.get("name") not in own]
+        own |= {r.get("name") for r in pack.get("rule", [])}
+        for key, value in pack.items():
+            if key not in ("rule", "packs"):
+                cfg.setdefault(key, value)
+    return cfg
+
+
+def load(rules_path: Path, private_path: Path) -> tuple[dict, list[Rule]]:
+    cfg = config(rules_path)
     private = tomllib.loads(private_path.read_text(encoding="utf-8")) if private_path.exists() else {}
     contacts = private.get("contacts", {})
     settings = {"poll_seconds": 10, **cfg.get("settings", {})}
@@ -109,9 +143,12 @@ def load(rules_path: Path, private_path: Path) -> tuple[dict, list[Rule]]:
             # or else from rules.toml itself (shared settings like [noise]).
             # A list of "@table"s becomes a list of tables.
             def table(opt, ref):
-                t = private.get(ref[1:], cfg.get(ref[1:]))
+                key, optional = ref[1:].removesuffix("?"), ref.endswith("?")
+                t = private.get(key, cfg.get(key))
+                if t is None and optional:            # "@table?": may be left out, the action gets {}
+                    return {}
                 if not isinstance(t, dict):
-                    raise ConfigError(f"{name}: {opt} = {ref}, but there is no [{ref[1:]}] table "
+                    raise ConfigError(f"{name}: {opt} = {ref}, but there is no [{key}] table "
                                       "in private.toml or rules.toml")
                 return t
             for opt, val in list(a.items()):

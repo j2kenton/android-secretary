@@ -1,0 +1,29 @@
+# Pack "ensemble": Ensemble (a VS Code multi-agent extension on a cloud box reached by ssh): one live card.
+#
+# Needs: Ensemble, an `ensemble-devbox` ssh alias in Termux, and ntfy for its pushes.
+#
+# Switch it on in rules.toml: packs = ["ensemble"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# Ensemble (a VS Code multi-agent extension, run on a cloud box reached by ssh):
+# One card that says its state first (🔴 needs you / 🟢 running /
+# ⚪ stopped), checked live on the box (read-only) whenever Ensemble pushes a
+# notification, and every 5 minutes in case a run dies silently. Ensemble's own
+# ntfy notification is cleared: this card replaces it. Alerts only on a change
+# to "needs you".
+[[rule]]
+name = "ensemble-on-push"
+source = "notification"
+package = "io.heckel.ntfy"
+regex = '^(?!Listening for incoming|Waiting for network)'   # ntfy's own status notices aren't Ensemble
+
+[[rule.actions]]
+type = "ensemble_card"
+
+[[rule]]
+name = "ensemble-every-5"
+source = "clock"
+every = 5
+
+[[rule.actions]]
+type = "ensemble_card"

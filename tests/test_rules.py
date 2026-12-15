@@ -113,7 +113,7 @@ class ExampleFilesTests(unittest.TestCase):
     def test_examples_load_together(self):
         root = Path(__file__).resolve().parent.parent
         settings, rules = load(root / "rules.example.toml", root / "private.example.toml")
-        self.assertGreater(len(rules), 20)
+        self.assertGreater(len(rules), 10)                  # the core; packs in test_packs
         self.assertIn("morning-summary", {r.name for r in rules})
 
 

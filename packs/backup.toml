@@ -1,0 +1,18 @@
+# Pack "backup": A nightly encrypted backup of your settings and decisions to a private GitHub repo.
+#
+# Needs: your own age key, its public half in backup.pub (the backup.pub in the repo is the
+# repo owner's: replace it), and a private repo as the `backup` remote (SETUP.md step 5).
+#
+# Switch it on in rules.toml: packs = ["backup"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# Nightly encrypted backup of private.toml, var/'s decisions, Claude's memory
+# notes and the Tasker export to the repo's `backup` branch, when changed
+#. Only the owner's key opens it (see automations/backup.py).
+[[rule]]
+name = "backup"
+source = "clock"
+at = "03:00"
+
+[[rule.actions]]
+type = "backup"

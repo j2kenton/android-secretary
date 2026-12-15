@@ -1,0 +1,43 @@
+# Pack "israel": Israel only: the clinics' "press 1 to confirm" texts, Israel Post's parcel-waiting texts, and
+# when to leave for an appointment by bus (the Ministry of Transport's live feed).
+#
+# Needs: private.toml [travel] and [calendars] for the bus part; set [quiet] shabbat = true in
+# private.toml for a quiet Shabbat (that's a setting, not a rule).
+#
+# Switch it on in rules.toml: packs = ["israel"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# The clinic asks "to confirm press 1, to cancel press 5". One tap texts "1";
+# there is deliberately no cancel button - use Open chat for that.
+[[rule]]
+name = "confirm-appointment"
+source = "sms"
+regex = "לאישור התור.{0,20}(להקיש|הקש)\\s*1"
+
+[[rule.actions]]
+type = "reply_card"
+extract = "appointment"
+title = "Confirm {appt_title}? {appt_when}"
+fallback_title = "Confirm your appointment? ({contact})"
+open_chat_label = "💬 Open chat"
+replies = [{ label = "📤 Send “1” (confirm)", text = "1" }]
+
+# A post office "parcel waiting" text: a 📦 card with the estimated last day,
+# the post office app (for an appointment) and "📅 Add last day"; back two
+# working days before. See automations/parcels.py.
+[[rule]]
+name = "parcel-waiting"
+source = "notification"
+
+[[rule.actions]]
+type = "parcel_watch"
+
+# When to leave for an appointment away from home: a 🚌 card before a cautious leave time and a 🚶 one at
+# it, with 🗺 Routes and ✓ Leaving (travel.py; private.toml [travel]).
+[[rule]]
+name = "travel-watch"
+source = "clock"
+
+[[rule.actions]]
+type = "travel_watch"
+calendars = "@calendars"

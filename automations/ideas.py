@@ -85,9 +85,8 @@ def idea_id(title: str) -> str:
 
 
 def _rules() -> str:
-    import tomllib
-    from pathlib import Path
-    cfg = tomllib.loads(paths.RULES.read_text(encoding="utf-8"))
+    from .rules import config
+    cfg = config(paths.RULES)                        # with the packs it switches on
     names = [r["name"] for r in cfg.get("rule", []) if r.get("enabled", True)]
     noise = cfg.get("noise", {})
     return ("Rules: " + ", ".join(names) + "\nNoise titles: " + ", ".join(noise.get("titles", []))

@@ -1,6 +1,6 @@
 # Phone automations: when an event matches a rule, its actions run in order.
 # Field reference: automations/rules.py. Sources: sms, notification, clock.
-# Actions: see ACTIONS in automations/actions.py.
+# Actions: see ACTIONS in automations/actions/__init__.py.
 #
 # This is an example: copy it to rules.toml (git-ignored) and make it yours.
 # Everything personal (names, numbers, groups, decisions) goes in private.toml
@@ -8,27 +8,17 @@
 # Rules whose @tables you don't have yet: delete them or fill the tables in.
 #
 # After editing: `bin/automations validate`, then `bin/automations restart`.
+#
+# This file is the core: what works with only Termux:API and an assistant. More comes in packs
+# (packs/*.toml, one file each: groups, school, google, israel, tasker, calls, backup, ensemble),
+# switched on here by name. packs/README.md says what each does and needs.
+# "@table?" (with a ?) is a table you may leave out of private.toml: the rule then runs without it.
+
+packs = []        # e.g. ["groups", "school", "google"]
 
 [settings]
 poll_seconds = 10
 in_use_poll_seconds = 3     # screen on and unlocked: check more often, and `soon` rules act at once
-
-# A child texts "Can I have (some/more) time please?" when they want more screen
-# time. Open Family Link so the request is right there to approve or not,
-# and leave a card to answer in one tap (the button sends that text by SMS the
-# moment it's tapped, never before).
-[[rule]]
-name = "child-asks-for-screen-time"
-source = "sms"
-from = ["@child"]
-contains_any = ["time", "זמן"]
-cooldown_seconds = 60
-actions = [
-  { type = "open_app", package = "com.google.android.apps.kids.familylink", fallback_title = "{contact} wants more time" },
-  { type = "reply_card", title = "{contact} asked for more time", replies = [
-      { label = "📤 Send “Done! 🙂”", text = "Done! 🙂" },
-  ] },
-]
 
 # Booked-appointment texts (clinics, the post office, ...): a card
 # with "Add to calendar" that opens the calendar's new-event screen prefilled.
@@ -39,7 +29,7 @@ name = "appointment-to-calendar"
 source = "sms"
 regex = "תור|appointment"
 # Titles get "J: " only when the text is addressed to you by name (private.toml [people]).
-actions = [{ type = "calendar_card", duration_minutes = 30, title_prefixes = "@people", calendars = "@calendars" }]
+actions = [{ type = "calendar_card", duration_minutes = 30, title_prefixes = "@people?", calendars = "@calendars?" }]
 
 # The same for appointments that arrive on WhatsApp (some clinics and services
 # use it). Only the notification text is visible, so a cut-off message may be
@@ -49,7 +39,7 @@ name = "whatsapp-appointment-to-calendar"
 source = "notification"
 package = "com.whatsapp"
 regex = "תור|appointment"
-actions = [{ type = "calendar_card", duration_minutes = 30, title_prefixes = "@people", calendars = "@calendars" }]
+actions = [{ type = "calendar_card", duration_minutes = 30, title_prefixes = "@people?", calendars = "@calendars?" }]
 
 # A declined or failed card charge: a loud card that stays until dismissed,
 # with a button for the bank's link if the text has one.
@@ -63,21 +53,6 @@ type = "alert_card"
 extract = "declined_charge"
 title = "⚠ Card declined: {amount} at {merchant}"
 fallback_title = "⚠ Card payment failed ({contact})"
-
-# The clinic asks "to confirm press 1, to cancel press 5". One tap texts "1";
-# there is deliberately no cancel button - use Open chat for that.
-[[rule]]
-name = "confirm-appointment"
-source = "sms"
-regex = "לאישור התור.{0,20}(להקיש|הקש)\\s*1"
-
-[[rule.actions]]
-type = "reply_card"
-extract = "appointment"
-title = "Confirm {appt_title}? {appt_when}"
-fallback_title = "Confirm your appointment? ({contact})"
-open_chat_label = "💬 Open chat"
-replies = [{ label = "📤 Send “1” (confirm)", text = "1" }]
 
 # Every morning at 05:00 and again at 06:10 (before a 06:15 alarm): one card,
 # one line per item. (With a weekly quiet time, leave that day out here and
@@ -96,8 +71,8 @@ days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 
 [[rule.actions]]
 type = "notification_digest"
-ensemble_status = false               # true: one live 🤖 line for Ensemble (see the Ensemble rules below)
-school = "@school"                    # 🏫 today/tomorrow school items, with labels and forward buttons
+ensemble_status = false               # true: one live 🤖 line for Ensemble (packs/ensemble.toml)
+school = "@school?"                    # 🏫 today/tomorrow school items, with labels and forward buttons
 noise = "@noise"
 ignore_packages = ["com.google.android.gm"]   # Gmail: its notifications are the summary
 weather = { lat = 32.08, lon = 34.78 }   # your town centre (here Tel Aviv), not your address: a line; a card if out of the ordinary
@@ -113,94 +88,10 @@ every = 2
 
 [[rule.actions]]
 type = "after_quiet"
-school = "@school"
+school = "@school?"
 noise = "@noise"
 ignore_packages = ["com.google.android.gm"]
 weather = { lat = 32.08, lon = 34.78 }
-
-# The evening news round-up: group news that's clearly
-# not time-sensitive ("daily" lines) waits for the 📰 card at the morning
-# summaries and here, at 18:00.
-[[rule]]
-name = "news-roundup"
-source = "clock"
-at = ["18:00"]
-
-[[rule.actions]]
-type = "news_roundup"
-
-# Personal events with no copy in the Family calendar: asked about first (✅
-# Copy / ✋ Don't copy), then copied with no reminders (the owner needs the
-# reminder, the family just needs to know). Every 3 hours by day, never
-# in a quiet time; on demand: `bin/automations fire calendar-copy`.
-# See automations/calendar_copy.py.
-[[rule]]
-name = "calendar-copy"
-source = "clock"
-at = ["07:30", "10:30", "13:30", "16:30", "19:30", "22:30"]
-
-[[rule.actions]]
-type = "calendar_copy"
-calendars = "@calendars"
-copy_cfg = "@calendar_copy"
-
-# ✨ Proposals: three times a day the assistant looks over the coming week of the
-# calendar next to what came in lately, and raises at most three things a good
-# secretary would (an event booked shorter than agreed, something arranged that
-# isn't in the calendar, homework or a promise to remember). Each is a card:
-# "✓ Do it" makes that one change (with ↩ Undo), "✋ No" never again. Never in a
-# quiet time. See automations/proposals.py.
-[[rule]]
-name = "proposals"
-source = "clock"
-at = ["13:15", "19:15"]
-
-[[rule.actions]]
-type = "proposals_notice"
-calendars = "@calendars"
-copy_cfg = "@calendar_copy"
-
-# ☀️ The morning pass ends with a brief: a line on the day and the two things most
-# worth doing (each keeps its own card).
-[[rule]]
-name = "morning-brief"
-source = "clock"
-at = ["08:15"]
-
-[[rule.actions]]
-type = "proposals_notice"
-calendars = "@calendars"
-copy_cfg = "@calendar_copy"
-brief = true
-
-# ⏳ Waiting on others: each working morning, emails you sent that nobody has
-# answered (Gmail, read only; a later email from them, or the thing done, settles
-# it). When a nudge is due: a ✨ card; ▶ Start drafts the nudge, never sent.
-# See automations/waiting.py.
-[[rule]]
-name = "waiting-on-others"
-source = "clock"
-at = ["10:00"]
-
-[[rule.actions]]
-type = "waiting_check"
-
-# 📞 Calls: each night the day's recorded calls are transcribed on the phone
-# (whisper.cpp, as live-call-assistant sets it up; the audio never leaves the
-# phone), secrets are blanked, and the assistant reads them for what was
-# settled: a calendar item agreed beyond doubt is added or moved and reported
-# (👁 View, ↩ Undo); anything less, and things you said you'd do, come as cards.
-# Transcripts aren't kept. See automations/calls.py.
-[[rule]]
-name = "calls-overnight"
-source = "clock"
-at = ["00:30"]
-
-[[rule.actions]]
-type = "calls_overnight"
-calendars = "@calendars"
-copy_cfg = "@calendar_copy"
-# coaching_repo = "you/your-coaching-notes"   # optional: coaching transcripts in transcripts/ of a private GitHub repo (gh)
 
 # Friday midday (the weekend starts on Friday): up to three 💡 cards, ideas for
 # new automations from the week's notifications, each with "✅ Build it" (types
@@ -214,7 +105,7 @@ days = ["fri"]
 
 [[rule.actions]]
 type = "weekly_ideas"
-secretary_cfg = "@secretary"
+secretary_cfg = "@secretary?"
 
 # Cards with "⏰ Remind me tonight / tomorrow" (school items, for now) come
 # back at their time: 19:30, or 06:10 with the morning summary; never in a
@@ -239,133 +130,7 @@ every = 60
 type = "weather_watch"
 lat = 32.08
 lon = 34.78
-school = "@school"                   # its forward_to: "↪ Forward to …" (e.g. a partner) on the card
-
-# Card rule everywhere: anything with an action, or important, gets a card of
-# its own; only purely informational lists share one card.
-#
-# School WhatsApp groups (private.toml [school] groups), which the owner keeps
-# silent and doesn't read: every message is saved and its notification
-# snoozed out of the shade (needs adb). Every 5 minutes, if any came in, Claude
-# (no tools, only those messages) picks out what a parent must act on (food,
-# things to bring, clothes, schedule, pickup, closures, forms, trips, tests),
-# dated. Each item gets a card of its own with "↪ Send to <forward_to>": it
-# opens WhatsApp to that contact with the teacher's message typed in, for the
-# owner to send (school stuff is mostly a reminder to pass on). Today/tomorrow
-# items come back on the morning card.
-[[rule]]
-name = "school-collect"
-source = "notification"
-package = "com.whatsapp"
-
-[[rule.actions]]
-type = "school_collect"
-school = "@school"
-
-[[rule]]
-name = "school-digest"
-source = "clock"
-every = 5
-soon = true                          # phone in use: right away
-
-[[rule.actions]]
-type = "school_digest"
-school = "@school"
-
-# The school app (private.toml [school] apps: absence and behaviour
-# notes) goes through the same digest: notes into the 🏫 School summary card,
-# then its notification is cleared; one that needs something done (sign, answer,
-# time-sensitive) gets a card and its notification stays, to tap through.
-[[rule]]
-name = "school-app-collect"
-source = "notification"
-
-[[rule.actions]]
-type = "school_app_collect"
-school = "@school"
-
-# Spam SMS: Truecaller's warning stays (it's the protection); the same SMS in
-# the Messages app is marked read (its own "Mark as read", via Tasker), since
-# two copies aren't needed. Either can arrive first, so both trigger it.
-[[rule]]
-name = "spam-sms-dedupe"
-source = "notification"
-
-[[rule.actions]]
-type = "spam_dedupe"
-
-# Ensemble (a VS Code multi-agent extension, run on a cloud box reached by ssh):
-# off here; switch these on only if you use it. One card that says its state first (🔴 needs you / 🟢 running /
-# ⚪ stopped), checked live on the box (read-only) whenever Ensemble pushes a
-# notification, and every 5 minutes in case a run dies silently. Ensemble's own
-# ntfy notification is cleared: this card replaces it. Alerts only on a change
-# to "needs you".
-[[rule]]
-name = "ensemble-on-push"
-enabled = false
-source = "notification"
-package = "io.heckel.ntfy"
-regex = '^(?!Listening for incoming|Waiting for network)'   # ntfy's own status notices aren't Ensemble
-
-[[rule.actions]]
-type = "ensemble_card"
-
-[[rule]]
-name = "ensemble-every-5"
-enabled = false
-source = "clock"
-every = 5
-
-[[rule.actions]]
-type = "ensemble_card"
-
-# Other WhatsApp groups the owner doesn't read (trains, community, building,
-# news, ...). Each group has a profile saying what's worth surfacing
-# (private.toml [groups.profiles]); a new group is classified by Claude and
-# assigned only when it's sure, otherwise the owner is asked (❓ card, answered
-# in a Claude chat: `bin/automations groups`). Messages from watched groups
-# are saved and snoozed out of the shade; every 2 minutes Claude decides per
-# message: its own card (significant), the 📰 summary (still worth knowing),
-# nothing (most), or a question. "active" groups are left alone.
-[[rule]]
-name = "group-collect"
-source = "notification"
-package = "com.whatsapp"
-
-[[rule.actions]]
-type = "group_collect"
-groups = "@groups"
-school = "@school"
-
-# Telegram channels and groups (news, mostly): the same, minus WhatsApp's chat ids.
-[[rule]]
-name = "group-collect-telegram"
-source = "notification"
-package = "org.telegram.messenger"
-
-[[rule.actions]]
-type = "group_collect"
-groups = "@groups"
-school = "@school"
-
-[[rule]]
-name = "group-digest"
-source = "clock"
-every = 2                            # calls like "need one more player" can't wait; Claude runs only on new messages
-soon = true                          # phone in use: right away
-
-[[rule.actions]]
-type = "group_digest"
-groups = "@groups"
-calendars = "@calendars"             # a card with a date and time: checked against these, "📅 Add" if missing
-secretary_cfg = "@secretary"   # summary_max senders: their texts count as "heard before"
-
-# Leftovers: notifications from handled groups that arrived before the group was
-# assigned (or while it was being asked about) are saved and cleared too.
-[[rule.actions]]
-type = "sweep_handled"
-school = "@school"
-groups = "@groups"             # keep_unread: posts left unread for you aren't swept
+school = "@school?"                   # its forward_to: "↪ Forward to …" (e.g. a partner) on the card
 
 # The secretary: every notification is queued, and every 15 minutes Claude
 # (no tools, it sees only the notification text) suggests how it could help
@@ -387,17 +152,7 @@ source = "notification"
 
 [[rule.actions]]
 type = "urgent_watch"
-urgent = "@urgent"
-
-# A post office "parcel waiting" text: a 📦 card with the estimated last day,
-# the post office app (for an appointment) and "📅 Add last day"; back two
-# working days before. See automations/parcels.py.
-[[rule]]
-name = "parcel-waiting"
-source = "notification"
-
-[[rule.actions]]
-type = "parcel_watch"
+urgent = "@urgent?"
 
 [[rule]]
 name = "secretary-collect"
@@ -407,9 +162,9 @@ source = "notification"
 type = "secretary_collect"
 noise = "@noise"
 clear = "@clear"                     # known noise is cleared silently (clear-noise): no line on the 🗂 card
-school = "@school"                   # school and other watched groups have their own digests
-email_lists = "@email_lists"         # mailing lists read as one daily line (private.toml; each switched on with on = true)
-secretary_cfg = "@secretary"         # greetings_only: senders whose plain "שבת שלום" texts are just marked read
+school = "@school?"                   # school and other watched groups have their own digests
+email_lists = "@email_lists?"         # mailing lists read as one daily line (private.toml; each switched on with on = true)
+secretary_cfg = "@secretary?"         # greetings_only: senders whose plain "שבת שלום" texts are just marked read
 
 [[rule]]
 name = "secretary-triage"
@@ -419,11 +174,11 @@ soon = true                          # phone in use: right away
 
 [[rule.actions]]
 type = "secretary_triage"
-secretary_cfg = "@secretary"         # private.toml: the owner's decisions from reviews
-school = "@school"                   # [school.approval]: approvals open the school app
-calendars = "@calendars"             # schedule items: checked against these first (read only)
-email_lists = "@email_lists"         # their emails: a line on 🗂, a card for the owner's, then marked read
-groups = "@groups"                   # the kids, for the lists' offers (the WhatsApp groups' rule)
+secretary_cfg = "@secretary?"         # private.toml: the owner's decisions from reviews
+school = "@school?"                   # [school.approval]: approvals open the school app
+calendars = "@calendars?"             # schedule items: checked against these first (read only)
+email_lists = "@email_lists?"         # their emails: a line on 🗂, a card for the owner's, then marked read
+groups = "@groups?"                   # the kids, for the lists' offers (the WhatsApp groups' rule)
 
 # Known noise that is also cleared from the shade (snoozed) as it appears. Kept
 # short and exact on purpose: only these, never anything that could be real.
@@ -535,27 +290,6 @@ patterns = ['^WhatsApp\n\d+ messages? from \d+ chats?$',        # summary of mes
 "com.microsoft.emmx" = ['(?i)\bdownload']
 "com.sec.android.app.sbrowser" = ['(?i)\bdownload']
 "com.android.printspooler" = ['.']                              # "Printing <file>": the same, left as it is
-
-# Nightly encrypted backup of private.toml, var/'s decisions, Claude's memory
-# notes and the Tasker export to the repo's `backup` branch, when changed
-#. Only the owner's key opens it (see automations/backup.py).
-[[rule]]
-name = "backup"
-source = "clock"
-at = "03:00"
-
-[[rule.actions]]
-type = "backup"
-
-# When to leave for an appointment away from home: a 🚌 card before a cautious leave time and a 🚶 one at
-# it, with 🗺 Routes and ✓ Leaving (travel.py; private.toml [travel]).
-[[rule]]
-name = "travel-watch"
-source = "clock"
-
-[[rule.actions]]
-type = "travel_watch"
-calendars = "@calendars"
 
 # ⬆ Updates: once a day, what has a newer version (Codex CLI, the secretary
 # itself, and monthly Termux's packages), on a card. Nothing is updated until

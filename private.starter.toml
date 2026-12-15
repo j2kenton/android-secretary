@@ -1,0 +1,19 @@
+# Your private settings (private.toml is git-ignored: it stays on this phone).
+# bin/setup starts you with this short file, which is all the core rules need.
+# Every other table, with comments, is in private.example.toml: copy in the ones you want.
+# Each pack (packs/*.toml) says at its top which tables it needs.
+
+# Which assistant judges your notifications: "claude", "codex" or "agy" (Antigravity).
+[assistant]
+provider = "claude"
+
+# A line about you for the assistant's prompts (roughly where you live, languages, family, work).
+# It's sent with the notifications it judges, so keep it general.
+[owner]
+about = ""
+
+# Roughly where you are, for the weather and quiet times: a town centre, never your address.
+# Put the same numbers in the weather lines of rules.toml.
+# [location]
+# lat = 32.08
+# lon = 34.78

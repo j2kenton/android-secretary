@@ -1,0 +1,64 @@
+# Pack "google": Gmail and Google Calendar, read through the assistant's own connectors: copy personal events
+# to a family calendar, ✨ proposals, the morning brief, and emails still waiting on an answer.
+#
+# Needs: the Gmail and Calendar connectors switched on for your assistant (claude.ai settings, or
+# Codex's apps); private.toml [calendars] (ids from adb) and [calendar_copy].
+#
+# Switch it on in rules.toml: packs = ["google"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# Personal events with no copy in the Family calendar: asked about first (✅
+# Copy / ✋ Don't copy), then copied with no reminders (the owner needs the
+# reminder, the family just needs to know). Every 3 hours by day, never
+# in a quiet time; on demand: `bin/automations fire calendar-copy`.
+# See automations/calendar_copy.py.
+[[rule]]
+name = "calendar-copy"
+source = "clock"
+at = ["07:30", "10:30", "13:30", "16:30", "19:30", "22:30"]
+
+[[rule.actions]]
+type = "calendar_copy"
+calendars = "@calendars"
+copy_cfg = "@calendar_copy"
+
+# ✨ Proposals: three times a day the assistant looks over the coming week of the
+# calendar next to what came in lately, and raises at most three things a good
+# secretary would (an event booked shorter than agreed, something arranged that
+# isn't in the calendar, homework or a promise to remember). Each is a card:
+# "✓ Do it" makes that one change (with ↩ Undo), "✋ No" never again. Never in a
+# quiet time. See automations/proposals.py.
+[[rule]]
+name = "proposals"
+source = "clock"
+at = ["13:15", "19:15"]
+
+[[rule.actions]]
+type = "proposals_notice"
+calendars = "@calendars"
+copy_cfg = "@calendar_copy"
+
+# ☀️ The morning pass ends with a brief: a line on the day and the two things most
+# worth doing (each keeps its own card).
+[[rule]]
+name = "morning-brief"
+source = "clock"
+at = ["08:15"]
+
+[[rule.actions]]
+type = "proposals_notice"
+calendars = "@calendars"
+copy_cfg = "@calendar_copy"
+brief = true
+
+# ⏳ Waiting on others: each working morning, emails you sent that nobody has
+# answered (Gmail, read only; a later email from them, or the thing done, settles
+# it). When a nudge is due: a ✨ card; ▶ Start drafts the nudge, never sent.
+# See automations/waiting.py.
+[[rule]]
+name = "waiting-on-others"
+source = "clock"
+at = ["10:00"]
+
+[[rule.actions]]
+type = "waiting_check"

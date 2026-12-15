@@ -1,0 +1,66 @@
+# Pack "groups": WhatsApp groups and Telegram channels you keep silent: each is read for you and only what
+# matters reaches you (its own card, or a line on the 📰 summary).
+#
+# Needs: private.toml [groups] (with [groups.profiles]); adb, to clear what's been read.
+#
+# Switch it on in rules.toml: packs = ["groups"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# Other WhatsApp groups the owner doesn't read (trains, community, building,
+# news, ...). Each group has a profile saying what's worth surfacing
+# (private.toml [groups.profiles]); a new group is classified by Claude and
+# assigned only when it's sure, otherwise the owner is asked (❓ card, answered
+# in a Claude chat: `bin/automations groups`). Messages from watched groups
+# are saved and snoozed out of the shade; every 2 minutes Claude decides per
+# message: its own card (significant), the 📰 summary (still worth knowing),
+# nothing (most), or a question. "active" groups are left alone.
+[[rule]]
+name = "group-collect"
+source = "notification"
+package = "com.whatsapp"
+
+[[rule.actions]]
+type = "group_collect"
+groups = "@groups"
+school = "@school"
+
+# Telegram channels and groups (news, mostly): the same, minus WhatsApp's chat ids.
+[[rule]]
+name = "group-collect-telegram"
+source = "notification"
+package = "org.telegram.messenger"
+
+[[rule.actions]]
+type = "group_collect"
+groups = "@groups"
+school = "@school"
+
+[[rule]]
+name = "group-digest"
+source = "clock"
+every = 2                            # calls like "need one more player" can't wait; Claude runs only on new messages
+soon = true                          # phone in use: right away
+
+[[rule.actions]]
+type = "group_digest"
+groups = "@groups"
+calendars = "@calendars"             # a card with a date and time: checked against these, "📅 Add" if missing
+secretary_cfg = "@secretary"   # summary_max senders: their texts count as "heard before"
+
+# Leftovers: notifications from handled groups that arrived before the group was
+# assigned (or while it was being asked about) are saved and cleared too.
+[[rule.actions]]
+type = "sweep_handled"
+school = "@school"
+groups = "@groups"             # keep_unread: posts left unread for you aren't swept
+
+# The evening news round-up: group news that's clearly
+# not time-sensitive ("daily" lines) waits for the 📰 card at the morning
+# summaries and here, at 18:00.
+[[rule]]
+name = "news-roundup"
+source = "clock"
+at = ["18:00"]
+
+[[rule.actions]]
+type = "news_roundup"
