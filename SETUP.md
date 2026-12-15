@@ -15,6 +15,23 @@ and carry on later ("carry on setting up android-secretary").
 
 You can also follow it yourself: each step says what to run.
 
+**Quickest start.** On a phone with only Termux, one line in Termux installs the
+packages, the code, Ubuntu and Claude Code, then lists what's left:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/j2kenton/android-secretary/main/bin/bootstrap | bash
+```
+
+(`ASSISTANT=codex` or `ASSISTANT=none` before `bash` picks another assistant or
+none.) It ends by telling you what to paste into the assistant: the same request
+as above, pointing at this file in the folder it made.
+
+**Start small.** The first setup turns on only the core: the morning summary,
+the secretary card, urgent messages from people close to you, appointment texts
+to the calendar, the weather, reminders and clearing known noise. That needs
+three settings. The rest comes in packs (WhatsApp groups, school, Google, and
+more), which you can add any day after, one at a time.
+
 ---
 
 ## For the assistant: how to run this setup
@@ -78,8 +95,11 @@ cd android-secretary
 bin/setup
 ```
 
-(If they already have it, `git pull` instead of cloning.) `bin/setup` installs
-the Termux packages, makes `private.toml` and `rules.toml` from the examples
+(If they already have it, `git pull` instead of cloning. If they ran
+`bin/bootstrap`, the code is already there and `bin/setup` has run: go on to step 3.)
+`bin/setup` installs
+the Termux packages, makes `private.toml` (from the short `private.starter.toml`) and
+`rules.toml` (from the core rules in `rules.example.toml`)
 (never overwriting existing ones), installs the after-reboot and Share scripts,
 and ends with `bin/automations doctor`. From Ubuntu it runs itself in Termux
 and shows its output when it's done; the packages take a few minutes, so tell
@@ -94,14 +114,21 @@ Go through what `doctor` marked ✗, one at a time, then run
   place they got Termux** (F-Droid or GitHub; Google Play's versions don't mix
   with the others). Then:
   - notification access: Settings > Notifications > Device & app notifications
-    (or "Notification access") > Termux:API > allow;
+    (or "Notification access") > Termux:API > allow. On Android 13 and later, if
+    that switch is greyed out ("Restricted setting"), open Settings > Apps >
+    Termux:API, the ⋮ menu at the top right > **Allow restricted settings**,
+    confirm, and try again. Android does this for apps not from Google Play;
   - SMS and Contacts: Settings > Apps > Termux:API > Permissions. The first
     `doctor` run may also pop up Android's own permission dialogs: tell them
     to allow them.
 - **Display over other apps** for Termux (Settings > Apps > Termux > Appear on
   top), so it can open the right app when they tap a card.
 - **Battery**: Settings > Apps > Termux > Battery > Unrestricted, or Android
-  may stop it in the background.
+  may stop it in the background. Some phones add their own saver on top:
+  Xiaomi (Autostart on, and Battery saver > No restrictions), Huawei (App
+  launch > Manage manually, all three on), OnePlus and Oppo (Battery > Don't
+  optimise), Samsung (Battery > Background usage limits: keep Termux off the
+  sleeping lists). https://dontkillmyapp.com has each phone's steps.
 - Optional, **Termux:Boot** (same source as Termux), opened once, so it starts
   again after a reboot.
 
@@ -119,13 +146,20 @@ judgments and phone sessions (`"claude"`, `"codex"`, or `"agy"`). Confirm it is
 signed in inside Ubuntu by running `bin/automations assistant-check` before
 starting the daemon. It sends only a fictional test prompt.
 
-1. **What they want.** Show the list of features from the README ("What it
-   does") and ask which they want. For rules they don't want, set
-   `enabled = false` in `rules.toml` (or delete them). Some are for one kind of
-   user only (the `ensemble-*` rules are for the Ensemble VS Code extension;
-   school rules are for parents): ask before keeping those.
-   If they use Antigravity with neither Codex nor Claude signed in, turn off
-   `calendar-copy`, leave `email` and `newsletters` off in the summaries, and
+1. **Start with the core.** `rules.toml` starts with only the core rules, and
+   `private.toml` with only `[assistant]`, `[owner]` and `[location]`. Fill in
+   those three now (2 and 3 below), and the people closest to them (4) if they
+   like, start it (step 6), and leave the rest for another day. Tell them the
+   packs exist (`packs/README.md`: groups, school, Google, Israel, and more), and
+   that they can ask for one any time ("turn on the school pack").
+   For core rules they don't want, set `enabled = false` in `rules.toml`.
+   **Turning on a pack**, now or later: add its name to the `packs = [...]` line
+   in `rules.toml`, copy the tables its file names under "Needs" from
+   `private.example.toml` into `private.toml`, and ask what to put in them (5
+   and 6 below are the usual ones). Then `bin/automations validate`. To change
+   one of a pack's rules, copy that rule into `rules.toml`: the copy replaces it.
+   If they use Antigravity with neither Codex nor Claude signed in, leave the
+   `google` pack off, leave `email` and `newsletters` off in the summaries, and
    leave the Gmail mailing lists off. The optional connector setup is in step 5.
 2. **About them**, for the assistant's prompts: `[owner] about`, one line (where they
    live roughly, languages, family, work). Tell them it's sent to the selected assistant with
@@ -138,13 +172,13 @@ starting the daemon. It sends only a fictional test prompt.
    `termux-contact-list` (Termux) gives the names: search it for the ones they
    mention rather than showing the whole list. A child's number for the
    screen-time rule goes in `[contacts]`.
-5. **School and other groups**, if they have kids or groups they keep silent:
-   `[school] groups` (part of each group name is enough), the kids' classes, and
+5. **School and other groups** (the `school` and `groups` packs), if they have
+   kids or groups they keep silent: `[school] groups` (part of each group name is enough), the kids' classes, and
    who school items get forwarded to. Explain that WhatsApp groups must be
    **unmuted, with notifications set to silent**: a muted group posts nothing
    to read.
-6. **Quiet times** (`[quiet]`), **calendars** (`[calendars]`: the ids come from
-   adb, step 5), **mailing lists**: only if they want those features.
+6. **Quiet times** (`[quiet]`), **calendars** (`[calendars]`, for the `google`
+   pack: the ids come from adb, step 5), **mailing lists**: only if they want those features.
 7. **Words that must never be published** (`[public_check] terms`): their
    surname, their town, anything else private. This matters if they ever share
    their changes.
@@ -185,7 +219,8 @@ Offer each, say what it adds, and skip any they don't want.
   GitHub repo they create. They make an [age](https://age-encryption.org) key
   themselves (`age-keygen -o key.txt`), keep `key.txt` in their password
   manager and delete it from the phone, and put the public key (`age1…`) in
-  `backup.pub`. **Never show, copy or keep the secret key yourself.** Then
+  `backup.pub` (replacing the one in the repo, which is its owner's), and add
+  `"backup"` to `packs`. **Never show, copy or keep the secret key yourself.** Then
   `git remote add backup <url of the private repo>`; `doctor` checks that it's
   private.
 - **Tasker + AutoNotification**, to mark chats read: see the README's "Mark as

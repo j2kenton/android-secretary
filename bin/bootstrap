@@ -1,0 +1,103 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# android-secretary from nothing: everything a new phone needs before the setup conversation.
+# In Termux (from F-Droid or GitHub), paste:
+#
+#   curl -fsSL https://raw.githubusercontent.com/j2kenton/android-secretary/main/bin/bootstrap | bash
+#
+# (or read it first: the same address without "| bash"). Safe to run again: it skips what's done.
+# It:
+#   1. installs the Termux packages (git, tmux, proot-distro, python, termux-api, age),
+#   2. gets this repo into ~/android-secretary (or updates it, if it's there and unchanged),
+#   3. installs a small Ubuntu inside Termux (proot-distro, no root; about 1 GB),
+#   4. installs Claude Code in it (or, with ASSISTANT=codex, Codex CLI; ASSISTANT=none: neither),
+#   5. runs bin/setup, which makes your starter settings and ends with `bin/automations doctor`.
+# It doesn't sign in for you, grant a permission, change a phone setting or start the daemon.
+# What's left is printed at the end: the Termux:API app, Android's permission screens, signing
+# in to the assistant, and the setup conversation (SETUP.md).
+set -euo pipefail
+
+# All in one function, run on the last line: piped into bash, the whole script is read before
+# anything runs, so nothing below can eat the rest of it from stdin.
+main() {
+exec </dev/null
+REPO=${REPO:-https://github.com/j2kenton/android-secretary}
+ASSISTANT=${ASSISTANT:-claude}
+PREFIX=/data/data/com.termux/files/usr
+DIR=/data/data/com.termux/files/home/android-secretary
+
+say() { printf '\n== %s\n' "$*"; }
+
+case "$(uname -r)" in *PRoot*) echo "Run this in Termux itself, not in Ubuntu: open a new Termux session." >&2; exit 1 ;; esac
+if [ ! -d "$PREFIX" ]; then echo "Run this on an Android phone, in Termux." >&2; exit 1; fi
+case "${TERMUX_APK_RELEASE:-}" in
+  GOOGLE_PLAY_STORE) echo "This Termux is the Google Play one. Its add-ons (Termux:API, Termux:Boot) must come from" >&2
+                     echo "the same place, and Play has none: install Termux from F-Droid or GitHub instead." >&2
+                     exit 1 ;;
+esac
+case "$ASSISTANT" in claude|codex|none) ;; *) echo "ASSISTANT must be claude, codex or none" >&2; exit 2 ;; esac
+
+say "Termux packages (a few minutes the first time)"
+pkg update -y
+pkg install -y git tmux proot-distro python termux-api age
+
+say "The code, in $DIR"
+if [ -d "$DIR/.git" ]; then
+  if [ -z "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
+    git -C "$DIR" pull --ff-only || echo "(couldn't update it: left as it is)"
+  else
+    echo "(it has changes of yours: left as it is)"
+  fi
+else
+  git clone "$REPO" "$DIR"
+fi
+
+if [ "$ASSISTANT" != none ]; then
+  say "Ubuntu inside Termux (about 1 GB, the first time)"
+  if [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu" ]; then echo "(already there)"
+  else proot-distro install ubuntu; fi
+
+  say "$ASSISTANT in Ubuntu"
+  case "$ASSISTANT" in
+    claude) proot-distro login ubuntu -- bash -lc '
+              command -v claude >/dev/null || [ -x "$HOME/.local/bin/claude" ] && { echo "(already there)"; exit 0; }
+              apt-get update -q && apt-get install -yq curl git ca-certificates
+              curl -fsSL https://claude.ai/install.sh | bash' ;;
+    codex)  proot-distro login ubuntu -- bash -lc '
+              command -v codex >/dev/null && { echo "(already there)"; exit 0; }
+              apt-get update -q && apt-get install -yq curl git ca-certificates nodejs npm
+              npm install -g @openai/codex' ;;
+  esac
+fi
+
+say "Settings and checks (bin/setup)"
+SETUP_SKIP_PACKAGES=1 "$DIR/bin/setup" || true    # doctor's ✗ lines are the to-do list below, not a failure
+
+cat <<MSG
+
+== Done here. What's left is yours to do on the phone:
+  1. Install the Termux:API app (and, to start after a reboot, Termux:Boot) from the same place
+     you got Termux. Open each once.
+  2. Android's permission screens: the list just above, from doctor. On Android 13 and later,
+     if notification access is greyed out for Termux:API: Settings > Apps > Termux:API >
+     the ⋮ menu > Allow restricted settings, then try again.
+  3. Battery: Settings > Apps > Termux > Battery > Unrestricted (on Xiaomi, Huawei, OnePlus and
+     similar phones also turn off their own battery saver for Termux), or Android stops it.
+MSG
+case "$ASSISTANT" in
+  claude) cat <<MSG
+  4. Start Claude Code and sign in (a claude.ai subscription): $DIR/bin/claude-session
+  5. Paste this to it, and it walks you through the rest:
+     Set up android-secretary on this phone for me, following SETUP.md in this folder
+MSG
+;;
+  codex) cat <<MSG
+  4. Set provider = "codex" under [assistant] in $DIR/private.toml, then start Codex and
+     sign in (your ChatGPT account): proot-distro login ubuntu, then cd $DIR && codex
+  5. Ask Codex: Set up android-secretary on this phone for me, following SETUP.md in this folder
+MSG
+;;
+  none) echo "  4. Follow $DIR/SETUP.md by hand (each step says what to run)." ;;
+esac
+}
+
+main "$@"

@@ -108,6 +108,29 @@ with) and the optional packs of rules in [`packs/`](packs/README.md).
 sees notification text, with no tools, except for the morning email check, which
 can only search and read your Gmail.
 
+## What goes to the assistant, and what stays on the phone
+
+The daemon runs on the phone. It asks your assistant (Claude, Codex or
+Antigravity, under that provider's terms and your account's settings) only when
+a rule needs a judgement.
+
+**Sent to the assistant**, with codes, card numbers and the like blanked out first:
+
+- the text of the notifications and texts it judges, including other people's
+  messages, and for a suggested reply the last few lines of that chat;
+- your `[owner] about` line, so it knows a little about you;
+- with the packs you turn on: the silent groups' messages it reads (`groups`,
+  `school`), the transcript of a recorded call, never the audio (`calls`), and
+  what the assistant's own Gmail and Calendar connectors find (`google`).
+
+**Stays on the phone**: `private.toml` and `rules.toml`, everything in `var/`
+(the logs, the chat memory, which buttons you tapped and which cards you
+swiped away), call recordings, and the real text of the codes and numbers it
+blanked. Apart from the assistant, the phone asks only for a weather forecast for
+your rounded location (Open-Meteo), bus times between the places you name in
+`[travel]` (the `israel` pack), and the latest Codex version (`doctor`, with
+Codex), and pushes an encrypted backup to your own private repo if you set one up.
+
 ## From anywhere
 
 You don't have to type commands or edit files, on the phone or over SSH. Turn
@@ -178,7 +201,49 @@ in a public issue.
 
 ## Setting up
 
-### With Claude (recommended)
+### Before you start
+
+- **A phone**: Android 7 or later. Made on a Samsung: elsewhere everything works
+  except a few Samsung bits (some of the known noise it clears, the weather card
+  opening Samsung Weather, the call-recording names the `calls` pack reads).
+- **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) or
+  [GitHub](https://github.com/termux/termux-app/releases), not Google Play's,
+  and later **Termux:API** (and **Termux:Boot**, to start after a reboot) from the
+  same place.
+- **A paid assistant plan**: claude.ai Pro or higher for Claude Code, or a
+  ChatGPT plan for Codex. The phone runs it, so no API key or server is needed.
+- **About an hour**, most of it questions about you and Android's permission
+  screens. It starts small: the core first, the [packs](packs/README.md) any day
+  after.
+- Read [Safety](#safety) first.
+
+### Quick start
+
+In Termux, one line installs the Termux packages, this code, a small Ubuntu
+and Claude Code, then lists what's left for you to do:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/j2kenton/android-secretary/main/bin/bootstrap | bash
+```
+
+(`... | ASSISTANT=codex bash` installs Codex instead, `ASSISTANT=none` neither.)
+What's left is what only you can do on the phone:
+
+1. Install Termux:API (and Termux:Boot) from the same place as Termux, and open
+   each once.
+2. Allow its permissions: notification access, SMS, contacts, and Termux's
+   "Appear on top". **On Android 13 and later** notification access may be
+   greyed out as a "Restricted setting": Settings > Apps > Termux:API > the ⋮
+   menu > **Allow restricted settings**, then try again.
+3. **Battery**: Settings > Apps > Termux > Battery > Unrestricted. Xiaomi,
+   Huawei, OnePlus, Oppo and Samsung phones add their own savers that stop
+   background apps: [dontkillmyapp.com](https://dontkillmyapp.com) has the steps
+   for each.
+4. Start Claude Code (`~/android-secretary/bin/claude-session`), sign in, and
+   paste what the script printed. It walks you through the rest with
+   [SETUP.md](SETUP.md).
+
+### With Claude, step by step
 
 You need an Android phone with [Termux](https://termux.dev/) (from
 [F-Droid](https://f-droid.org/packages/com.termux/) or
@@ -189,6 +254,7 @@ Claude Code:
 > Set up android-secretary on this phone for me, following
 > https://github.com/j2kenton/android-secretary/blob/main/SETUP.md
 
+(The quick start above does the first part of this for you.)
 Claude installs what's needed, checks each step, and asks you questions to fill
 in your settings (who's closest to you, which groups you keep silent, where you
 are roughly, which features you want). You do what only you can: tap through
