@@ -95,7 +95,7 @@ class WatchTests(unittest.TestCase):
         r = {"title": "James", "text": "Pray for me", "summary": "James asks for prayers", "reply": "will do!", "package": "com.whatsapp"}
         with mock.patch.object(actions, "_chat_jid", return_value="972500000000@s.whatsapp.net"), \
              mock.patch.object(actions, "_learn_jid"), \
-             mock.patch.object(actions, "_card_with_reminders") as card:
+             mock.patch.object(actions.cards, "_card_with_reminders") as card:
             actions.whatsapp_reply_card(r, {})
         cmd = dict(card.call_args.args[3])["✏️ Open with reply"]
         self.assertIn("edit-watch", cmd)

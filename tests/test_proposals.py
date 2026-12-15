@@ -518,13 +518,13 @@ class StyleReminderTests(unittest.TestCase):
         state = {}
         with mock.patch.object(owner, "setting", return_value="2000-01-01"), \
              mock.patch.object(owner, "style_stale", return_value=False), \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_own_card") as card:
             actions.style_reminder(None, _state=state)
             actions.style_reminder(None, _state=state)
         self.assertEqual(card.call_count, 1)
         self.assertEqual(card.call_args.args[0], "style-check")
         with mock.patch.object(owner, "setting", return_value="2999-01-01"), \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_own_card") as card:
             actions.style_reminder(None, _state={})
         card.assert_not_called()
 
@@ -539,7 +539,7 @@ class StyleReminderTests(unittest.TestCase):
                 self.assertTrue(owner.style_stale(date(2027, 3, 13)))
                 state = {}
                 with mock.patch.object(owner, "style_stale", return_value=True), \
-                     mock.patch.object(actions, "_own_card") as card:
+                     mock.patch.object(actions.cards, "_own_card") as card:
                     actions.style_reminder(None, _state=state)
                     actions.style_reminder(None, _state=state)          # the next day: not again
                 self.assertEqual(card.call_count, 1)
@@ -569,7 +569,7 @@ class UpdatesTests(unittest.TestCase):
             [p] = proposals.add_updates(found, now)
             self.assertTrue(p["updated"])
             self.assertEqual(proposals.add_updates(found, now), [])               # the same news isn't added twice
-            with mock.patch.object(actions, "_own_card") as card:
+            with mock.patch.object(actions.cards, "_own_card") as card:
                 actions.settle([p])
             self.assertIn("🆕 Mon 09:00: He wrote again: Thursday is out.", card.call_args.args[2])
 
@@ -585,7 +585,7 @@ class SessionsInTheBriefTests(unittest.TestCase):
              mock.patch.object(actions.sess, "people", return_value=[]), \
              mock.patch.object(actions.sess, "mail_check",
                                side_effect=[None, {"what": "moved to 21:00", "new_start": "", "thread": ""}]), \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_own_card") as card:
             lines = actions._sessions_checked({"Personal": 6}, {"calendars": ["Personal"]}, now)
         self.assertIn("✓ 18:00 Practice Interview: still on (calendar and email checked)", lines[0])
         self.assertIn("⚠ 20:00 Coach session: moved to 21:00", lines[1])

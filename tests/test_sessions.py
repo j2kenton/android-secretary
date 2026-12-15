@@ -90,7 +90,7 @@ class ActionTests(unittest.TestCase):
              mock.patch.object(actions.sess, "mail_check", return_value={"what": "cancelled", "new_start": "",
                                                                           "thread": ""}) as check, \
              mock.patch.object(actions, "datetime", wraps=datetime) as dt, \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_own_card") as card:
             dt.now.return_value = NOW
             actions.session_watch(None, {"Personal": 6}, {"calendars": ["Personal"]}, _state=state)
             actions.session_watch(None, {"Personal": 6}, {"calendars": ["Personal"]}, _state=state)
@@ -104,7 +104,7 @@ class ActionTests(unittest.TestCase):
         other = {"package": actions.GMAIL, "kind": "later"}
         with mock.patch.object(actions.sess, "mail_check",
                                return_value={"what": "moved to 18:30", "new_start": "", "thread": "abcdef1234567890"}), \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_own_card") as card:
             actions._session_news([chat, mail, other], [self.S])
         self.assertEqual((chat["kind"], mail["kind"], other["kind"]), ("act_now", "act_now", "later"))
         self.assertEqual(card.call_count, 1)                                # the email's: the chat has its own card

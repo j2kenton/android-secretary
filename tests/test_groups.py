@@ -192,8 +192,8 @@ class GroupTests(unittest.TestCase):
         with mock.patch.object(groups.claude, "ask", return_value=Answer(ans, [], "")), \
              mock.patch.object(actions.grp, "digest", return_value=out), \
              mock.patch.object(actions.android, "jid_for", return_value="1@g.us"), \
-             mock.patch.object(actions, "_number", return_value="972500000000"), \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_number", return_value="972500000000"), \
+             mock.patch.object(actions.cards, "_own_card") as card:
             actions.group_digest({}, groups={"profiles": {}, "forward": {"building": "Dana"}})
         bus, bikes = (c.args[3] for c in card.call_args_list)
         self.assertEqual([b[0] for b in bus], ["📋 Copy “כן, הגיעה”", "📋 Copy “עוד לא”"])
@@ -218,8 +218,8 @@ class GroupTests(unittest.TestCase):
                 "replies": []}]
         with mock.patch.object(actions.grp, "digest", return_value=out), \
              mock.patch.object(actions.android, "jid_for", return_value=None), \
-             mock.patch.object(actions, "_number", return_value="972500000000"), \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_number", return_value="972500000000"), \
+             mock.patch.object(actions.cards, "_own_card") as card:
             actions.group_digest({}, groups={"profiles": {}, "forward": {"news": "Dana"}})
         buttons = card.call_args.args[3]
         self.assertEqual([b[0] for b in buttons], ["↪ Forward to Dana", "💬 Open in Telegram"])
@@ -542,7 +542,7 @@ class MutedGroupTests(unittest.TestCase):
         ev = {"package": "com.whatsapp", "title": "Rav Q&A: ⤷ You got a reply", "body": "R B: it's fine to eat", "key": "k"}
         state = {}
         with mock.patch.object(actions.grp, "parse", return_value=("Rav Q&A", "⤷ You got a reply", "R B: it's fine to eat")), \
-             mock.patch.object(actions, "_own_card") as card, mock.patch.object(actions, "_clear") as clear, \
+             mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions, "_clear") as clear, \
              mock.patch.object(actions.android, "jid_for", return_value=None):
             actions.group_collect(ev, _state=state)
             actions.group_collect(ev, _state=state)            # a repost: no second card
@@ -554,6 +554,6 @@ class MutedGroupTests(unittest.TestCase):
 
     def test_count_header_is_skipped(self):
         with mock.patch.object(actions.grp, "parse", return_value=("Rav Q&A", "", "2 new messages")), \
-             mock.patch.object(actions, "_own_card") as card, mock.patch.object(actions, "_clear") as clear:
+             mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions, "_clear") as clear:
             actions.group_collect({"package": "com.whatsapp", "title": "Rav Q&A", "body": "2 new messages", "key": "k"}, _state={})
         self.assertFalse(card.called or clear.called)

@@ -71,7 +71,7 @@ class WeatherTests(unittest.TestCase):
         """A button to send the weather card on to a partner."""
         r = self.check(with_(precipitation_probability_max=70, rain_hours=[15]))
         with mock.patch.object(actions.android, "notify") as notify, \
-                mock.patch.object(actions, "_number", return_value="+972500000000"), \
+                mock.patch.object(actions.cards, "_number", return_value="+972500000000"), \
                 mock.patch.object(actions.android, "cmd_whatsapp_reply", return_value="WA") as wa:
             actions._weather_card(r, "Dana")
         labels = [b[0] for b in notify.call_args.kwargs["buttons"]]

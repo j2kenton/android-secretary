@@ -45,7 +45,7 @@ class RedateTests(unittest.TestCase):
              mock.patch.object(actions.android, "notifications", return_value=[]), \
              mock.patch.object(actions, "date", Day), \
              mock.patch.object(actions.sch, "label", side_effect=lambda d: "Today" if d == "2026-12-01" else d), \
-             mock.patch.object(actions, "_card_with_reminders") as card:
+             mock.patch.object(actions.cards, "_card_with_reminders") as card:
             actions.reminders_due({})
         school, person = (c.args for c in card.call_args_list)
         self.assertEqual(school[1], "⏰ 🏫 Today: Kings test")

@@ -238,7 +238,7 @@ class SecretaryTests(unittest.TestCase):
                  mock.patch.object(actions, "_chat_jid", return_value=None), \
                  mock.patch.object(actions.android, "contacts", return_value={"Shoshana B": "050-111-2222"}), \
                  mock.patch.object(actions.summaries, "post"), \
-                 mock.patch.object(actions, "_own_card") as card:
+                 mock.patch.object(actions.cards, "_own_card") as card:
                 actions.secretary_triage({}, _state=state)
             return card
         card = triage([("com.truecaller", "Missed call", "Shoshana B")], [])
@@ -268,7 +268,7 @@ class SecretaryTests(unittest.TestCase):
                  mock.patch.object(actions, "_chat_jid", return_value=None), \
                  mock.patch.object(actions.android, "contacts", return_value={"James": "050-000-0000"}), \
                  mock.patch.object(actions.summaries, "post") as post, \
-                 mock.patch.object(actions, "_own_card") as card:
+                 mock.patch.object(actions.cards, "_own_card") as card:
                 actions.secretary_triage({}, _state=state)
             return card, post
         state = {}

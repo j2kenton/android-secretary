@@ -25,7 +25,7 @@ class ChatOnceTests(unittest.TestCase):
              mock.patch.object(actions.android, "contacts", return_value={}), \
              mock.patch.object(actions.summaries, "seen", return_value=set()), \
              mock.patch.object(actions.summaries, "post") as post, \
-             mock.patch.object(actions, "_card_with_reminders") as card:
+             mock.patch.object(actions.cards, "_card_with_reminders") as card:
             actions.secretary_triage({}, _state=state)
         return card, post, dismiss
 
@@ -114,7 +114,7 @@ class RunningSummaryTests(unittest.TestCase):
              mock.patch.object(actions.summaries, "seen", return_value=set()), \
              mock.patch.object(actions.summaries, "post"), \
              mock.patch.object(actions.secretary, "_read", return_value=[{"text": "Pray for me"}]), \
-             mock.patch.object(actions, "_card_with_reminders") as card:
+             mock.patch.object(actions.cards, "_card_with_reminders") as card:
             actions.secretary_triage({}, _state=state)
         self.assertEqual(seen["earlier"], {nid: ["Sam: Loving the editor"]})
         text = card.call_args.args[2]

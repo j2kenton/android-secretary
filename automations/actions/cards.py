@@ -1,0 +1,260 @@
+"""Pieces every card is built from: the button rules, a card of Claude's own, the
+forward and approval buttons, and reminders on a card.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import datetime
+
+from ..paths import VAR
+from .. import android
+from .. import digest as dg
+from .. import school as sch
+from .. import reminders
+from .. import extract as ext
+
+log = logging.getLogger("automations")
+
+
+def _fmt(text: str, event: dict) -> str:
+    try:
+        return text.format(**event)
+    except (KeyError, IndexError):
+        return text
+
+
+def _enrich(event: dict, extract_name: str | None) -> tuple[dict, bool]:
+    """Add an extractor's fields to the event for templates. Returns (event, matched)."""
+    if not extract_name:
+        return event, True
+    sender = event.get("contact") or event.get("title") or event.get("number", "")
+    fields = ext.EXTRACTORS[extract_name](event.get("body", ""), sender)
+    return ({**event, **fields}, True) if fields else (event, False)
+
+
+def _pick(template: str, fallback: str | None, event: dict, matched: bool) -> str:
+    """Use the template when the extractor matched and every field resolves, else the fallback."""
+    if matched:
+        try:
+            return template.format(**event)
+        except (KeyError, IndexError):
+            pass
+    return _fmt(fallback or template, event)
+
+
+
+DIGESTS = VAR / "digests"
+
+# Card rule: anything with an action, or important, gets a card of its own
+# (its own buttons, readable, tappable). Only purely informational lists are
+# grouped on one card.
+
+
+OPEN_CHAT = "💬 Open chat"           # only on a button that goes straight into the chat
+NO = ("✋", "↩ Undo", "Not now")      # a card's "no": on the left
+YES = ("✓", "✅")                     # its "yes": on the right
+
+
+def _sides(buttons) -> list[tuple[str, str]]:
+    """Android's convention (owner, 2026-12-11): the negative on the left, the affirmative on the right,
+    anything else (a snooze, open, forward) between them in its own order."""
+    buttons = list(buttons)
+    no = [b for b in buttons if b[0].startswith(NO)]
+    yes = [b for b in buttons if b[0].startswith(YES) and b not in no]
+    return no + [b for b in buttons if b not in no and b not in yes] + yes
+
+
+def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = (),
+              priority: str = "high", on_tap: str | None = None, opens: tuple[str, str] | None = None) -> None:
+    """One item, one card. Each button also removes the card. No "hide" button:
+    a swipe does the same. Tapping opens the most useful place: a chat card its chat, like the app's own
+    notification, else what a button that only opens something opens (_opens), and the card goes; that button
+    is then left out, since the tap does it. `opens`: what the tap opens when no button does (a group card
+    whose buttons forward or reply)."""
+    done = android.cmd_remove_notification(nid)
+    if on_tap is None:
+        opener = next((b for b in buttons if b[0] == OPEN_CHAT), None) \
+            or next((b for b in buttons if _opens(*b)), None) or opens
+        if opener:
+            on_tap = f"{opener[1]}; {done}"
+            buttons = [b for b in buttons if b[1] != opener[1]]     # the tap does it: no button for it too
+    else:                                       # (owner, 2026-12-14: "remove any button that only does what
+        buttons = [b for b in buttons if b[1] != on_tap]           # clicking the notification does")
+    buttons = _sides(buttons)
+    if len(buttons) >= 3:                       # three share the width: about 9 characters each show
+        buttons = [(_short(label), cmd) for label, cmd in buttons]
+    buttons = [(label, f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}") for label, cmd in buttons]
+    android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap)
+
+
+_OPENS = re.compile(r"(^|\s)Open\b|^(🗺|👁|📧|🔗)|\bView\b|\bRoutes\b", re.I)
+
+
+def _opens(label: str, cmd: str) -> bool:
+    """A button that only opens something (a chat, an email, the calendar, a map, a link), so tapping the card
+    can do the same (owner, 2026-12-14: every card clickable, to the most useful place). Not one that does
+    something: the secretary's own commands, a copy, a reply or forward typed in."""
+    if "bin/automations" in cmd or "termux-clipboard-set" in cmd or ("wa.me" in cmd and "text=" in cmd):
+        return False
+    return bool(_OPENS.search(label)) or "termux-open-url" in cmd or "android.intent.action.VIEW" in cmd
+
+
+def _short(label: str) -> str:
+    """A label for a card with three buttons, where only about 9 characters
+    show: "⏰ Remind me tonight" -> "⏰ Tonight", "↪ Forward to Dana" -> "↪ To Dana"
+    (cut off, "Forward…", "Remind…", "Remind…" tell nothing)."""
+    for long, short in (("⏰ Remind me tonight", "⏰ Tonight"), ("⏰ Remind me tomorrow", "⏰ Tomorrow"),
+                        ("⏰ In an hour", "⏰ In 1h"),
+                        ("↪ Forward to ", "↪ To ")):
+        if label.startswith(long):
+            return short + label[len(long):]
+    return label
+
+
+
+_CONTACTS: dict = {"at": 0.0, "book": {}}
+
+
+def _number(name: str) -> str | None:
+    """A contact's number by name (contacts cached for an hour)."""
+    if not name:
+        return None
+    if datetime.now().timestamp() - _CONTACTS["at"] > 3600:
+        try:
+            _CONTACTS.update(at=datetime.now().timestamp(), book=android.contacts())
+        except android.AndroidError as e:
+            log.warning("contacts unavailable: %s", e)
+    return _CONTACTS["book"].get(name)
+
+
+def _forward_target(school: dict | None, group: str) -> str:
+    """Who a school group's items go to: [school.forward] by group name, else forward_to."""
+    school = school or {}
+    for key, target in (school.get("forward") or {}).items():
+        if sch.clean(key) in sch.clean(group):
+            return target
+    return school.get("forward_to", "")
+
+
+def _class_label(school: dict | None, group: str) -> str:
+    """[school.labels]: "Grade 10 (Ofek)" for a class group, else the group name."""
+    for key, label in ((school or {}).get("labels") or {}).items():
+        if sch.clean(key) in sch.clean(group):
+            return label
+    return group
+
+
+def _forward_button(target, text: str) -> tuple[str, str] | None:
+    """↪ button. target: a contact name, or {contact, label} (its chat opens with
+    `text` typed in), or "group:<name>" (copy `text` and open that group if its
+    chat id is known, else WhatsApp's chat picker). The owner sends."""
+    if not target:
+        return None
+    if isinstance(target, dict):
+        contact, name = target.get("contact", ""), target.get("label") or target.get("contact", "")
+        return (f"↪ Forward to {name}", android.cmd_whatsapp_reply(text, _number(contact)))
+    if target.startswith("group:"):
+        name = target[6:]
+        jid = android.jid_for(name)
+        if jid:
+            return (f"↪ Forward to {name}", f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "
+                                 f"{android.BIN}/termux-toast 'Copied: paste and send'")
+        return (f"↪ Forward to {name}", android.cmd_whatsapp_reply(text, None))
+    return (f"↪ Forward to {target}", android.cmd_whatsapp_reply(text, _number(target)))
+
+
+APPROVAL = re.compile(r"אישור\s*הורים|parent(al)?\s*(approval|consent)|permission slip", re.I)
+
+
+def _approval_button(texts, school: dict | None) -> tuple[str, str] | None:
+    """A school item that needs a parent's approval, from a school listed in
+    private.toml [school.approval] match (approvals that are given in the school app): a
+    button that opens that app. None otherwise."""
+    cfg = (school or {}).get("approval") or {}
+    blob = " ".join(t for t in texts if t)
+    if not cfg.get("app") or not APPROVAL.search(blob):
+        return None
+    if not any(m.lower() in blob.lower() for m in cfg.get("match", [])):
+        return None
+    return (cfg.get("label", "📲 Approve in app"), android.cmd_open_app(cfg["app"]))
+
+
+
+def _without_times(text: str) -> str:
+    """A card's text without the time each listed message came ("‎12:24 Dana: …"):
+    what's left says what it's about (a time in it is a deadline)."""
+    return "\n".join(re.sub(r"^[\u200e\u200f\u2066-\u2069]*\d{1,2}:\d\d\s", "", l) for l in text.splitlines())
+
+
+def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[str, str]],
+                         priority: str = "high", day=None, which=("evening", "morning"),
+                         about: str | None = None, opens: tuple[str, str] | None = None,
+                         deadline: datetime | None = None, on_tap: str | None = None) -> None:
+    """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
+    many as fit in three: a reminder never pushes out the card's own button).
+    A reminder takes the card away and brings it back then, with the same
+    buttons and the same tap (reminders.py). Only this card is snoozed: the
+    app's own notification is never touched (a snoozed chat hides its next messages)."""
+    now = datetime.now()
+    if deadline is None:
+        deadline = reminders.deadline_in(about if about is not None else _without_times(f"{title}\n{text}"), now, day)
+    reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline, opens=opens)
+    extra = reminders.buttons(nid, now, day, which, deadline=deadline)
+    _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority, opens=opens, on_tap=on_tap)
+
+
+# Cards for one person, one thing to do or one email can be snoozed (owner, 2026-12-11:
+# "text messages could be snoozeable", the Zoho card "could have another one for snoozing").
+SNOOZE = ("evening", "morning")
+
+
+
+# Returned by an action whose Claude call failed (its input is kept for the
+# next run): the engine then holds off its "soon" runs for a while.
+FAILED = "failed"
+
+
+
+GMAIL = "com.google.android.gm"
+ZOHO = "com.zoho.mail"
+
+
+
+# A post that says nothing by itself (a channel's "2 new messages", "📷 Sent a photo"): no 🗂 line.
+EMPTY_POST = re.compile(r"^(\d+ new messages?|(📷|🎥|🎤|🖼️?)?\s*(sent an? )?(photo|video|image|sticker|gif|voice message)"
+                        r"( was sent)?|📷|🎥)$", re.I)
+
+
+
+def _calendar_button(r: dict) -> tuple[str, str] | None:
+    """📅 Add to calendar, for a record with an event (its start, length and
+    place; the message itself as the description). Nothing is ever added
+    without this tap."""
+    e = r.get("event")
+    if not e:
+        return None
+    try:
+        begin = int(datetime.fromisoformat(e["start"]).timestamp() * 1000)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return ("📅 Add to calendar", android.cmd_calendar_insert(
+        e["title"], begin, begin + int(e.get("minutes") or 30) * 60_000, e.get("location", ""), r.get("text", "")))
+
+
+def _message_deadline(r: dict) -> datetime | None:
+    """Use a calendar start or a deadline stated in the message."""
+    event = r.get("event") or {}
+    start = reminders.local_time(event.get("start") or "")
+    written = reminders.local_time(r.get("at") or "") or datetime.now()
+    summary = r.get("summary") or r.get("line") or ""
+    return start or reminders.deadline_in(summary, written) or reminders.deadline_in(r.get("text", ""), written)
+
+
+
+SMS_APPS = ("com.samsung.android.messaging", "com.google.android.apps.messaging")
+
+
+
+TELEGRAM = "org.telegram.messenger"

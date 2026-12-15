@@ -91,7 +91,7 @@ class TriageTests(Base):
         with mock.patch.object(actions.secretary, "triage", return_value=[]), \
              mock.patch.object(el, "read", return_value=posts), \
              mock.patch.object(el, "mark_read", return_value=["1a1f54593dc43644"]) as mark, \
-             mock.patch.object(actions, "_own_card") as card, \
+             mock.patch.object(actions.cards, "_own_card") as card, \
              mock.patch.object(actions.android, "notifications", return_value=[]), \
              mock.patch.object(actions.summaries, "post", side_effect=lambda *a, **k: posted.update(lines=a[2])):
             state = {}

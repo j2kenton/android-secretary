@@ -15,7 +15,7 @@ CALS = {"Personal": 6, "Family": 4}
 class ChatCardTests(unittest.TestCase):
     def card(self, r):
         with mock.patch.object(actions, "_open_chat_button", return_value=("💬 Open chat", "open")), \
-             mock.patch.object(actions, "_card_with_reminders") as card:
+             mock.patch.object(actions.cards, "_card_with_reminders") as card:
             actions.chat_card(r, {"": ""}, {})
         return card.call_args
 
@@ -43,8 +43,8 @@ class GroupCardTests(unittest.TestCase):
         with mock.patch.object(actions.grp, "digest", return_value=out), \
              mock.patch.object(actions.android, "jid_for", return_value="1@g.us"), \
              mock.patch.object(actions.cal, "where", return_value=found), \
-             mock.patch.object(actions, "_card_with_reminders") as remind, \
-             mock.patch.object(actions, "_own_card") as own:
+             mock.patch.object(actions.cards, "_card_with_reminders") as remind, \
+             mock.patch.object(actions.cards, "_own_card") as own:
             actions.group_digest({}, groups={"profiles": {}}, calendars=CALS)
         return remind, own
 

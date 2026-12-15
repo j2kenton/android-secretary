@@ -55,7 +55,7 @@ class ForwardTests(unittest.TestCase):
                "line": "Bring a hat", "sender": "", "session": ""}
         with mock.patch.object(actions.mail_review, "scan", side_effect=lambda cfg, post, live, booked: post(row)), \
              mock.patch.object(actions.android, "notifications", return_value=[]), \
-             mock.patch.object(actions, "_approval_button", return_value=None), \
+             mock.patch.object(actions.cards, "_approval_button", return_value=None), \
              mock.patch.object(actions.forward, "target", return_value="Dana"), \
              mock.patch.object(actions.forward, "_number", return_value="+972501234567"), \
              mock.patch.object(actions.android, "notify") as notify:

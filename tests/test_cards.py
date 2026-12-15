@@ -67,7 +67,7 @@ class SchoolForwardTests(unittest.TestCase):
         self.assertEqual(school.forward_text({**r, "line": "maths test"}, "Grade 10 (Ofek)", date(2026, 11, 13)),
                          "Reminder: maths test today\n(Grade 10 (Ofek))\n\nאין צורך להביא ארוחת בוקר")
         with mock.patch.object(actions.android, "notify") as notify, \
-             mock.patch.object(actions, "_number", return_value="054-1234567"):
+             mock.patch.object(actions.cards, "_number", return_value="054-1234567"):
             actions._school_card(r, forward_to="Dana")
         _, kw = notify.call_args
         labels = [b[0] for b in kw["buttons"]]
@@ -76,7 +76,7 @@ class SchoolForwardTests(unittest.TestCase):
         self.assertIn("wa.me/972541234567", kw["buttons"][0][1])
 
     def test_forward_to_a_contact_with_its_own_label(self):
-        with mock.patch.object(actions, "_number", return_value="0521234567"):
+        with mock.patch.object(actions.cards, "_number", return_value="0521234567"):
             label, cmd = actions._forward_button({"contact": "Ari Cohen Mb", "label": "Ari"}, "Reminder: x")
         self.assertEqual(label, "↪ Forward to Ari")
         self.assertIn("wa.me/972521234567?text=Reminder", cmd)
@@ -131,7 +131,7 @@ class ApprovalButtonTests(unittest.TestCase):
         rec = {"kind": "act_now", "app": "Gmail", "package": "com.google.android.gm", "summary": "Parent approval: trip",
                "suggestion": "Sign it", "title": "מורים/x",
                "text": 'מורים/x (אולפנת אופק): אישור הורים לפעילות חדש פורסם: "טיול שכבה ז\'"'}
-        with mock.patch.object(actions, "_own_card") as card, \
+        with mock.patch.object(actions.cards, "_own_card") as card, \
              mock.patch.object(actions.android, "cmd_open_app", side_effect=lambda p: f"open {p}"):
             actions.secretary_card(rec, {}, self.SCHOOL)
             self.assertEqual(own_buttons(card), [("📲 Approve in Mashov", "open com.mashov.main")])
@@ -144,7 +144,7 @@ class ApprovalButtonTests(unittest.TestCase):
         from automations import actions
         r = {"date": "2026-11-16", "line": "Parental approval needed: grade 7 trip", "group": "Ofek 7",
              "from": "", "text": "אישור הורים לטיול", "kind": "act"}
-        with mock.patch.object(actions, "_own_card") as card, \
+        with mock.patch.object(actions.cards, "_own_card") as card, \
              mock.patch.object(actions.android, "cmd_open_app", side_effect=lambda p: f"open {p}"):
             actions._school_card(r, forward_to="Dana", school={"approval": {**self.SCHOOL["approval"], "match": ["Ofek"]}})
         self.assertEqual(card.call_args.args[3][0], ("📲 Approve in Mashov", "open com.mashov.main"))
@@ -157,7 +157,7 @@ class ApprovalButtonTests(unittest.TestCase):
         r = {"date": "2026-11-15", "line": "Shira: late to Science, lesson 3", "group": "Mashov", "from": "",
              "text": "הערת התנהגות: הוזן לנועה איחור במדע", "kind": "action",
              "key": "0|com.mashov.main|0|FCM-Notification:1|10509", "package": "com.mashov.main"}
-        with mock.patch.object(actions, "_own_card") as card, mock.patch.object(actions, "_clear") as clear, \
+        with mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions, "_clear") as clear, \
              mock.patch.object(actions.android, "cmd_open_app", side_effect=lambda p: f"open {p}"):
             actions._school_card(r, forward_to="Dana", school={"apps": {"com.mashov.main": "Mashov"}})
         self.assertEqual(card.call_args.args[3][0], ("📲 Open Mashov", "open com.mashov.main"))
@@ -188,7 +188,7 @@ class EmailStaysEmailTests(unittest.TestCase):
              mock.patch.object(actions.android, "cmd_open_app", side_effect=lambda p: f"open {p}"), \
              mock.patch.object(actions.android, "cmd_calendar_insert", return_value="cal"), \
              mock.patch.object(actions.summaries, "post"), \
-             mock.patch.object(actions, "_own_card") as card:
+             mock.patch.object(actions.cards, "_own_card") as card:
             actions.secretary_triage({}, school=self.SCHOOL, _state={})
         dismiss.assert_not_called()                                    # Gmail's notifications stay
         buttons = [[b for b in c.args[3] if not b[0].startswith("⏰")] for c in card.call_args_list]
@@ -223,7 +223,7 @@ class EmailStaysEmailTests(unittest.TestCase):
 
     def test_morning_email_is_a_line_unless_it_needs_an_approval(self):
         from automations import actions
-        with mock.patch.object(actions, "_own_card") as card, \
+        with mock.patch.object(actions.cards, "_own_card") as card, \
              mock.patch.object(actions.android, "cmd_open_app", side_effect=lambda p: f"open {p}"):
             self.assertFalse(actions._email_card({"thread": "1a2b3c4d", "line": "Acme: meeting moved to 11:00"}, self.SCHOOL))
             card.assert_not_called()
@@ -252,7 +252,7 @@ class MorningCardTests(unittest.TestCase):
              mock.patch.object(actions.android, "media_keys", return_value={"k3"}), \
              mock.patch.object(actions.secretary, "recent", return_value=[rec]), \
              mock.patch.object(actions.ensemble, "state", return_value={"kind": "stopped", "title": "", "detail": "x"}), \
-             mock.patch.object(actions, "DIGESTS", d), \
+             mock.patch.object(actions.cards, "DIGESTS", d), \
              mock.patch.object(actions, "news_roundup") as roundup, \
              mock.patch.object(actions.summaries, "post") as post:
             actions.notification_digest({}, noise={"packages": ["com.termux.api"], "patterns": [r'^\n?\d+ new messages?\n?$']},
@@ -276,7 +276,7 @@ class MorningWeatherTests(unittest.TestCase):
              mock.patch.object(actions.secretary, "recent", return_value=[]), \
              mock.patch.object(actions.wx, "check", return_value=res), \
              mock.patch.object(actions.sch, "due", return_value=[]), \
-             mock.patch.object(actions, "DIGESTS", Path(tempfile.mkdtemp())), \
+             mock.patch.object(actions.cards, "DIGESTS", Path(tempfile.mkdtemp())), \
              mock.patch.object(actions, "news_roundup"), \
              mock.patch.object(actions.summaries, "post") as post:
             actions.notification_digest({}, weather={"lat": 1, "lon": 2}, school={"forward_to": "Dana"})

@@ -146,7 +146,7 @@ class Routing(unittest.TestCase):
         with patch.object(assistant, "settings", return_value=config), \
                 patch.object(actions.grp, "open_questions", return_value=[{"question": "Fictional question?"}]), \
                 patch.object(actions.grp, "questions_prompt", return_value="Fictional question?"), \
-                patch.object(actions, "_own_card") as card:
+                patch.object(actions.cards, "_own_card") as card:
             actions._questions_card()
         self.assertEqual(card.call_args.args[3][0][0], "🤖 Ask Codex")
         self.assertIn("send-keys -t =codex -l 'Fictional question?'", card.call_args.args[3][0][1])

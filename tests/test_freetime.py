@@ -58,7 +58,7 @@ class ButtonTests(unittest.TestCase):
     def test_asked_when_free_gets_offer_times_and_nothing_is_sent(self):
         r = {"title": "Dana", "text": "When are you free this week?", "summary": "Dana asks when you're free",
              "reply": "Let me check", "kind": "reply", "key": "k", "package": "com.whatsapp", "times": True}
-        with mock.patch.object(actions, "_card_with_reminders") as card, \
+        with mock.patch.object(actions.cards, "_card_with_reminders") as card, \
                 mock.patch.object(actions, "_chat_jid", return_value="972500000000@s.whatsapp.net"):
             actions.whatsapp_reply_card(r, {})
         buttons = card.call_args.args[3]
