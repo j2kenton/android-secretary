@@ -204,13 +204,16 @@ def _agy() -> None:
 
 # ---- the check ---------------------------------------------------------------
 
-def refresh(now: float | None = None) -> dict:
+def refresh(now: float | None = None, force: bool = False) -> dict:
+    """Read the allowances again: Antigravity each time; Codex and Claude (a small run each) every PROBE_HOURS,
+    or now with `force` (🔄 Refresh: owner, 2026-12-15, Codex shown "0% used" at 22:30 from a 22:00 reading,
+    when 40% had gone since)."""
     now = now or time.time()
     tools = _load().get("tools", {})
     _agy()
-    if now - tools.get("Codex", {}).get("at", 0) > PROBE_HOURS * 3600 and not _codex_refusing():
+    if (force or now - tools.get("Codex", {}).get("at", 0) > PROBE_HOURS * 3600) and not _codex_refusing():
         _codex_probe()
-    if now - tools.get("Claude Code", {}).get("at", 0) > PROBE_HOURS * 3600:
+    if force or now - tools.get("Claude Code", {}).get("at", 0) > PROBE_HOURS * 3600:
         _claude_probe()
     return _load()
 
@@ -286,17 +289,23 @@ WIN = {"5 hours": "5h", "week": "wk"}
 SNOOZE_HOURS = 0.5      # owner, 2026-12-15: 30 minutes, not 3 hours
 
 
-def card_body(d: dict) -> tuple[list[str], str]:
+STALE = 20 * 60          # a reading older than this says when it was taken
+
+
+def card_body(d: dict, now: float | None = None) -> tuple[list[str], str]:
     """The card, condensed to a line each (owner, 2026-12-14: it was cut off): (alert keys, text). The used-up
     windows first (the title says "used up:"), with when they reset; then "% left:" and one line per tool for
     the rest, low ones included ("Codex can be with the other Codex in a single line"), marked by its fuller
     window (mark). The share left, not used (owner, 2026-12-15: "0%" read as nothing left)."""
-    keys, top, rest, worst = [], [], {}, {}
+    now = time.time() if now is None else now
+    keys, top, rest, worst, at = [], [], {}, {}, {}
     if until := _codex_refusing():
         keys.append(f"Codex|limit|{int(until)}|out")
         top.append(f"⛔ Codex: back {_soon(until)}")
     for tool, t in sorted(d.get("tools", {}).items()):
         name = SHORT.get(tool, tool)
+        if now - float(t.get("at") or now) > STALE:
+            at[name] = f" (as of {_when(t['at'])})"
         for r in sorted(t.get("rows", []), key=lambda r: r["window"] != "5 hours"):    # always 5h, then wk
             used, win = r.get("used", 0), WIN.get(r["window"], r["window"])
             level = "out" if used >= 0.995 else "warn" if used >= WARN else ""
@@ -308,7 +317,7 @@ def card_body(d: dict) -> tuple[list[str], str]:
                 continue
             rest.setdefault(name, []).append(f"{round((1 - used) * 100)}% ({win})")
             worst[name] = max(worst.get(name, 0), used)
-    lines_ = top + (["% left:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}"
+    lines_ = top + (["% left:"] if top and rest else []) + [f"{mark(worst[n])} {n}: {' · '.join(v)}{at.get(n, '')}"
                                                                      for n, v in rest.items()]
     return keys, "\n".join(lines_)
 
@@ -319,7 +328,7 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
     SNOOZE_HOURS), which a 🔀 Switch replaces when the secretary's own allowance is the low one: Antigravity <->
     Codex, failing that Claude Code. Each button is (label, the automations command to run)."""
     models = models or {}
-    d = refresh()
+    d = refresh(force=force)
     keys, body = card_body(d)
     told = set(d.get("told", []))
     new = [k for k in keys if k not in told]

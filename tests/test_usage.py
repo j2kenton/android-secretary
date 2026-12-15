@@ -99,6 +99,20 @@ class UsageTests(unittest.TestCase):
         usage._put("Codex", [{"window": "week", "used": 0.2, "resets": time.time() + 86400}])
         self.assertEqual(usage.switch_target("agy", {}, usage._load()), "codex")
 
+    def test_refresh_reads_codex_and_claude_again_and_an_old_reading_says_when(self):
+        """Owner, 2026-12-15: Codex "0% used" at 22:30 from a 22:00 reading; 40% had gone since."""
+        usage._put("Codex", [{"window": "5 hours", "used": 0.0, "resets": 1}])
+        usage._put("Claude Code", [{"window": "5 hours", "used": 0.1, "resets": 1}])
+        usage.check(lambda *a: None)
+        usage._codex_probe.assert_not_called()                          # read just now: not again
+        usage.check(lambda *a: None, force=True)                        # 🔄 Refresh
+        usage._codex_probe.assert_called_once()
+        usage._claude_probe.assert_called_once()
+        d = usage._load()
+        later = d["tools"]["Codex"]["at"] + 30 * 60
+        self.assertRegex(usage.card_body(d, later)[1], r"Codex: 100% \(5h\) \(as of \d\d:\d\d\)")
+        self.assertNotIn("as of", usage.card_body(d, d["tools"]["Codex"]["at"] + 60)[1])
+
     def test_switch_changes_only_the_provider_line(self):
         root = Path(tempfile.mkdtemp())
         (root / "private.toml").write_text('[assistant]\nprovider = "agy"\nconnector_provider = "claude"\n\n'
