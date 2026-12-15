@@ -39,7 +39,9 @@ it, and say what changed in a line or two. Setting up from scratch is in
   from Ubuntu.
 - `rules.toml`: the rules (sources → rules → actions), plus the `[noise]` and
   `[clear]` tables of known noise. Field reference: `automations/rules.py`;
-  actions: `ACTIONS` in `automations/actions.py`.
+  actions: `ACTIONS` in `automations/actions/__init__.py`, each in the file
+  for its kind there. Tests patch a name in the file it lives in
+  (`actions.cards._own_card`), not on the package.
 - `private.toml`: people, groups, decisions, settings
   (`private.example.toml` documents every table).
 - `[assistant] provider` in `private.toml` chooses `claude`, `codex`, or `agy`.

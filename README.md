@@ -520,9 +520,10 @@ which appends the link to `var/shared.tsv` and shows a toast. It opens nothing.
 
 - **New trigger:** subclass `Source` in `automations/sources.py`, register it
   in `SOURCES`. The first poll only sets a baseline, so old items never fire.
-- **New action:** a function `(event, **opts)` in `automations/actions.py`,
-  registered in `ACTIONS`. Text options may use `{field}` placeholders from
-  the event.
+- **New action:** a function `(event, **opts)` in the file for its kind in
+  `automations/actions/` (its docstring lists them), registered in `ACTIONS`
+  in `automations/actions/__init__.py`. Text options may use `{field}`
+  placeholders from the event.
 - **Android access:** add wrappers to `automations/android.py` (Termux:API
   and `am`), always with a timeout.
 

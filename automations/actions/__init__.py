@@ -1,10 +1,19 @@
 """Actions a rule can run. Each takes the triggering event plus the action's
 own options from rules.toml.
 
-To add an action: write a function `(event, **opts)` and register it in ACTIONS.
-Text options may use {placeholders} from the event, e.g. "{contact}: {body}".
-Actions also receive `_state`, a dict of their own that persists across
-restarts (e.g. to remember what was already offered); ignore it via **_.
+To add an action: write a function `(event, **opts)` in the file for its kind
+(below), import it here and register it in ACTIONS. Text options may use
+{placeholders} from the event, e.g. "{contact}: {body}". Actions also receive
+`_state`, a dict of their own that persists across restarts (e.g. to remember
+what was already offered); ignore it via **_.
+
+The files: cards.py (pieces every card is built from), basic.py (simple
+actions), chat_cards.py (chat cards and clearing), group_cards.py (group and
+school chats), plans.py (calendar copies, proposals, the brief, sessions),
+triage.py (the secretary) and mail_cards.py (mail and the digests). They use
+each other through the file, cards._own_card(...), so a patch on
+cards._own_card reaches every caller: patch a name in the file it lives in.
+This package hands out every name too, so actions.X still works.
 """
 
 from __future__ import annotations
@@ -19,6 +28,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+# Kept so actions.android, actions.grp and the rest still name these modules.
 from .. import owner
 from .. import paths
 from ..paths import VAR, write_atomic
