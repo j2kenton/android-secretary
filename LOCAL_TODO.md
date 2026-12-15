@@ -41,11 +41,11 @@ Tick them off, or delete this file once they're done.
 
 ## Family Link screen-time requests (research, nothing built)
 
-- [ ] When your son next asks for more time, run `termux-notification-list` (or
+- [ ] When a child next asks for more time, run `termux-notification-list` (or
       `adb shell dumpsys notification --noredact`) and look at the Family Link notification:
       its package, its text and whether it has an action button ("Approve", "Add time").
 - [ ] If you want a card for these, say so: a rule can catch the Family Link notification,
-      or an SMS or WhatsApp from him that asks for time, and post a card that opens Family
+      or an SMS or WhatsApp from the child that asks for time, and post a card that opens Family
       Link straight away.
 - [ ] Auto-approving within set hours only makes sense if that notification has its own
       approve button. Then Tasker + AutoNotification could press it, like Mark as read does.
