@@ -21,7 +21,7 @@ class Wrapper(unittest.TestCase):
 
     def test_every_button_command_is_a_subcommand(self):
         used = set()
-        for f in (ROOT / "automations").glob("*.py"):
+        for f in (ROOT / "automations").rglob("*.py"):
             text = f.read_text()
             used.update(re.findall(r"\{run\} ([a-z-]+)", text))
             used.update(re.findall(r"'automations'\)\)\}\s+([a-z-]+)", text))

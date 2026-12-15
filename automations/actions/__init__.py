@@ -19,44 +19,44 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import owner
-from . import paths
-from .paths import VAR, write_atomic
-from . import android
-from . import assistant
-from . import claude
-from . import jobmail
-from . import digest as dg
-from . import ensemble
-from . import groups as grp
-from . import school as sch
-from . import secretary
-from . import memory
-from . import forward
-from . import weather as wx
-from . import quiet
-from . import sessions as sess
-from . import edits
-from . import shabbat
-from . import summaries
-from . import newsletters as newsl
-from . import mail_review
-from . import proposals
-from . import calls
-from . import freetime
-from . import waiting
-from . import script
+from .. import owner
+from .. import paths
+from ..paths import VAR, write_atomic
+from .. import android
+from .. import assistant
+from .. import claude
+from .. import jobmail
+from .. import digest as dg
+from .. import ensemble
+from .. import groups as grp
+from .. import school as sch
+from .. import secretary
+from .. import memory
+from .. import forward
+from .. import weather as wx
+from .. import quiet
+from .. import sessions as sess
+from .. import edits
+from .. import shabbat
+from .. import summaries
+from .. import newsletters as newsl
+from .. import mail_review
+from .. import proposals
+from .. import calls
+from .. import freetime
+from .. import waiting
+from .. import script
 import subprocess
-from . import reminders
-from . import extract as ext
-from . import urgent as urg
-from . import calendars as cal
-from . import parcels
-from . import ideas
-from . import calendar_copy as calcopy
-from . import email_list as elist
-from . import meta_templates
-from . import backup
+from .. import reminders
+from .. import extract as ext
+from .. import urgent as urg
+from .. import calendars as cal
+from .. import parcels
+from .. import ideas
+from .. import calendar_copy as calcopy
+from .. import email_list as elist
+from .. import meta_templates
+from .. import backup
 
 log = logging.getLogger("automations")
 
