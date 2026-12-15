@@ -22,7 +22,7 @@ import time
 from datetime import datetime
 
 from . import paths
-from .paths import VAR
+from .paths import VAR, write_atomic
 
 log = logging.getLogger("automations")
 
@@ -50,7 +50,7 @@ def _load() -> dict:
 
 def _save(d: dict) -> None:
     STORE.parent.mkdir(parents=True, exist_ok=True)
-    STORE.write_text(json.dumps(d, indent=1))
+    write_atomic(STORE, json.dumps(d, indent=1))
 
 
 def _put(tool: str, rows: list[dict]) -> None:

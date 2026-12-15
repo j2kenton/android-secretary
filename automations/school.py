@@ -23,7 +23,7 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .paths import VAR
+from .paths import VAR, write_atomic
 from . import owner
 from . import claude, reminders
 from .redact import redact
@@ -93,7 +93,7 @@ def _read(path: Path) -> list[dict]:
 
 def _write(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
 
 
 def collect(title: str, text: str, groups: list[str], messages: Path | None = None) -> bool:

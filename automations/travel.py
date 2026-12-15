@@ -32,7 +32,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 from . import android, paths
-from .paths import VAR
+from .paths import VAR, write_atomic
 
 log = logging.getLogger("automations")
 
@@ -457,7 +457,7 @@ def stop_code(spec: dict, get=_get) -> tuple[str, list | None]:
         code = str(near[0]["code"])
     if code:
         stops[where] = code
-        STOPS.write_text(json.dumps(stops))
+        write_atomic(STOPS, json.dumps(stops))
     return code, found
 
 

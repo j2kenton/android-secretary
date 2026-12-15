@@ -41,3 +41,23 @@ TEST_TZ = "IST-2IDT,M3.4.4/26,M10.5.0"          # Israel time, as a POSIX TZ str
 if TESTING and hasattr(time, "tzset"):
     os.environ["TZ"] = TEST_TZ
     time.tzset()
+
+
+def write_atomic(path: str | os.PathLike, text: str) -> None:
+    """Write `text` to `path` so that a crash, a kill or a full disk mid-write leaves the old copy
+    whole, never half a file: write a temporary file beside it, then swap it in. The new file is
+    readable by this user only (what's kept here is personal)."""
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise

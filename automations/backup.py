@@ -33,7 +33,7 @@ import subprocess
 import tarfile
 from datetime import datetime
 from pathlib import Path
-from .paths import VAR
+from .paths import VAR, write_atomic
 
 log = logging.getLogger("automations.backup")
 
@@ -153,6 +153,6 @@ def run(event=None, push: bool = True, **_) -> str:
     st.update(sha256=digest, pushed=result == "pushed", at=datetime.now().isoformat(timespec="minutes"),
               files=len(files), size=len(enc))
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, indent=1), encoding="utf-8")
+    write_atomic(STATE, json.dumps(st, indent=1))
     log.info("backup: %s (%d files, %d KB)", result, len(files), len(enc) // 1024)
     return result

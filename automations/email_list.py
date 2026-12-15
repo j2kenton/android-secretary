@@ -25,7 +25,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .paths import VAR
+from .paths import VAR, write_atomic
 from . import owner
 from . import claude
 from . import groups as grp
@@ -82,7 +82,7 @@ def _load() -> dict:
 
 def _save(st: dict) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(STATE, json.dumps(st, ensure_ascii=False, indent=1))
 
 
 def list_of(event: dict, lists: dict) -> str | None:

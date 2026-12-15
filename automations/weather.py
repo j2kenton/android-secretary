@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from datetime import date, datetime
 from pathlib import Path
-from .paths import VAR
+from .paths import VAR, write_atomic
 
 STATE = VAR / "weather.json"
 API = "https://api.open-meteo.com/v1/forecast"
@@ -112,7 +112,7 @@ def shown(day: str) -> set[str]:
 
 def mark_shown(day: str, keys) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps({"date": day, "shown": sorted(shown(day) | set(keys))}), encoding="utf-8")
+    write_atomic(STATE, json.dumps({"date": day, "shown": sorted(shown(day) | set(keys))}))
 
 
 def check(lat: float, lon: float, now: datetime | None = None, morning: bool = False, **limits) -> dict:

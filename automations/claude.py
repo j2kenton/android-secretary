@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import logging
 
 from . import assistant
-from .paths import VAR
+from .paths import VAR, write_atomic
 
 CLAUDE = "/root/.local/bin/claude"
 DISTRO = assistant.DISTRO
@@ -72,8 +72,7 @@ def _set_blocked(detail: str, now: float | None = None) -> dict:
                            notif_id="claude-blocked", priority="default")
         except Exception:                       # the warning is a nicety; never fail the caller on it
             pass
-    with open(BLOCK_FILE, "w", encoding="utf-8") as f:
-        json.dump(st, f)
+    write_atomic(BLOCK_FILE, json.dumps(st))
     return st
 
 

@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import owner
+from .paths import write_atomic
 from . import paths
 from . import claude
 from . import secretary
@@ -61,7 +62,7 @@ def _load() -> dict:
 
 def _save(st: dict) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(STATE, json.dumps(st, ensure_ascii=False, indent=1))
 
 
 def week_ideas(days: float = 7, now: datetime | None = None) -> list[str]:

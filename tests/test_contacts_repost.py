@@ -28,6 +28,7 @@ class ContactsRepostTests(unittest.TestCase):
              mock.patch.object(secretary, "_contacts", return_value={"dana"}), \
              mock.patch.object(secretary.claude, "ask", side_effect=ask), \
              mock.patch.object(secretary, "QUEUE"), mock.patch.object(secretary, "TRIAGED"), \
+             mock.patch.object(secretary, "write_atomic"), \
              mock.patch("builtins.open", mock.mock_open()):
             secretary.triage([])
         rows = seen["p"].splitlines()

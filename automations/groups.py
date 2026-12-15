@@ -22,7 +22,7 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from .paths import VAR
+from .paths import VAR, write_atomic
 from . import claude
 from . import script
 from . import owner
@@ -135,7 +135,7 @@ def assign(group: str, profile: str, by: str = "owner", note: str = "") -> None:
     a[clean(group)] = {"profile": profile, "by": by, "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
                        **({"note": note} if note else {})}
     DIR.mkdir(parents=True, exist_ok=True)
-    ASSIGN.write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(ASSIGN, json.dumps(a, ensure_ascii=False, indent=1))
     log("assigned", group=group, profile=profile, by=by, line=note)
 
 
@@ -206,13 +206,13 @@ def hold(group: str, key: str) -> None:
     h = held()
     h[group] = key
     DIR.mkdir(parents=True, exist_ok=True)
-    HELD.write_text(json.dumps(h, ensure_ascii=False), encoding="utf-8")
+    write_atomic(HELD, json.dumps(h, ensure_ascii=False))
 
 
 def unhold(group: str) -> None:
     h = held()
     if h.pop(group, None) is not None:
-        HELD.write_text(json.dumps(h, ensure_ascii=False), encoding="utf-8")
+        write_atomic(HELD, json.dumps(h, ensure_ascii=False))
 
 
 # ---- collecting --------------------------------------------------------------
@@ -471,7 +471,7 @@ def _remember_offer(o: dict, before_id: str, m: dict, do: str, offers: dict) -> 
     for k in [k for k, v in offers.items() if v.get("last", "") < cut]:
         del offers[k]
     DIR.mkdir(parents=True, exist_ok=True)
-    OFFERS.write_text(json.dumps(offers, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(OFFERS, json.dumps(offers, ensure_ascii=False, indent=1))
     log("offer", group=m["group"], line=f"{o['name'][:60]}: {do}{' (heard before)' if before_id else ''}")
 
 
@@ -851,7 +851,7 @@ def release(now: datetime | None = None) -> None:
     not time-sensitive waits for it): "daily" lines up to
     now go on the summary card."""
     DIR.mkdir(parents=True, exist_ok=True)
-    ROUNDUP.write_text(json.dumps({"released": (now or datetime.now()).strftime("%Y-%m-%d %H:%M")}), encoding="utf-8")
+    write_atomic(ROUNDUP, json.dumps({"released": (now or datetime.now()).strftime("%Y-%m-%d %H:%M")}))
 
 
 def released() -> str:

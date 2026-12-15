@@ -17,7 +17,7 @@ import threading
 import time
 import logging
 
-from .paths import VAR, TESTING
+from .paths import VAR, TESTING, write_atomic
 
 log = logging.getLogger(__name__)
 
@@ -534,8 +534,7 @@ def installed_packages(max_age: float = 86400) -> list[str]:
         out = ""
     names = sorted(l.split(":", 1)[1].strip() for l in (out or "").splitlines() if l.startswith("package:"))
     if names:
-        with open(PACKAGES_FILE, "w", encoding="utf-8") as f:
-            json.dump(names, f)
+        write_atomic(PACKAGES_FILE, json.dumps(names))
     return names
 
 
@@ -556,8 +555,7 @@ def launcher(package: str) -> str | None:
         if "/" not in last[0]:
             return None                           # not resolvable now; don't cache a miss
         cache[package] = last[0].strip()
-        with open(LAUNCHERS_FILE, "w", encoding="utf-8") as f:
-            json.dump(cache, f)
+        write_atomic(LAUNCHERS_FILE, json.dumps(cache))
     return cache[package]
 
 
@@ -739,8 +737,7 @@ def whatsapp_jids(refresh: bool = False) -> dict[str, str]:
                 name = re.sub(r"\s*\(\d+ (?:new )?messages?\)$", "", name)
                 if name and name != "WhatsApp":         # the app's summary copy names no chat
                     known[name] = jid
-        with open(JIDS_FILE, "w", encoding="utf-8") as f:
-            json.dump(known, f, ensure_ascii=False, indent=1)
+        write_atomic(JIDS_FILE, json.dumps(known, ensure_ascii=False, indent=1))
     return known
 
 

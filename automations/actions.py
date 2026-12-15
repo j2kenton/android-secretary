@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import owner
 from . import paths
-from .paths import VAR
+from .paths import VAR, write_atomic
 from . import android
 from . import assistant
 from . import claude
@@ -2611,7 +2611,7 @@ def retry_later(key: str) -> None:
         pending = {}
     pending.setdefault(key, time.time())
     VAR.mkdir(parents=True, exist_ok=True)
-    RETRY_FILE.write_text(json.dumps(pending), encoding="utf-8")
+    write_atomic(RETRY_FILE, json.dumps(pending))
 
 
 def retry_clears(event, max_age_hours: float = 24, **_):
@@ -2630,7 +2630,7 @@ def retry_clears(event, max_age_hours: float = 24, **_):
         elif android.snooze(key):
             log.info("cleared once adb was back: %s", key)
             del pending[key]
-    RETRY_FILE.write_text(json.dumps(pending), encoding="utf-8")
+    write_atomic(RETRY_FILE, json.dumps(pending))
 
 
 def clear_noise_sweep(event, clear: dict | None = None, **_):

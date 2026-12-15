@@ -22,7 +22,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from .paths import VAR
+from .paths import VAR, write_atomic
 from . import owner
 from . import claude
 from . import script
@@ -489,7 +489,7 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
     for it in skipped:
         it["tries"] = it.get("tries", 0) + 1
     left = items[len(batch):] + [it for it in skipped if it["tries"] < 3]
-    QUEUE.write_text("".join(json.dumps(it, ensure_ascii=False) + "\n" for it in left), encoding="utf-8")
+    write_atomic(QUEUE, "".join(json.dumps(it, ensure_ascii=False) + "\n" for it in left))
     return records
 
 

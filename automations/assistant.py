@@ -12,6 +12,7 @@ import tomllib
 from dataclasses import dataclass, replace
 
 from . import paths
+from .paths import write_atomic
 
 PROOT_DISTRO = os.environ.get("PREFIX", "/data/data/com.termux/files/usr") + "/bin/proot-distro"
 DISTRO = "ubuntu"
@@ -302,7 +303,7 @@ def codex_limited_until() -> float:
 
 def _note_limit(until: float) -> None:
     try:
-        LIMIT_FILE.write_text(json.dumps({"until": until, "noted": time.time()}), encoding="utf-8")
+        write_atomic(LIMIT_FILE, json.dumps({"until": until, "noted": time.time()}))
     except OSError:
         pass
 

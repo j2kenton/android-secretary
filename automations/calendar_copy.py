@@ -25,7 +25,7 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from .paths import VAR
+from .paths import VAR, write_atomic
 from . import android
 from . import assistant
 from . import calendars as cal
@@ -189,7 +189,7 @@ def _load() -> dict:
 
 def _save(st: dict) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(STATE, json.dumps(st, ensure_ascii=False, indent=1))
 
 
 def due(items: list[dict], now: datetime | None = None) -> list[dict]:

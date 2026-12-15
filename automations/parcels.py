@@ -21,7 +21,7 @@ import json
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from .paths import VAR
+from .paths import VAR, write_atomic
 
 ROOT = Path(__file__).resolve().parent.parent
 STATE = VAR / "parcels.json"
@@ -88,7 +88,7 @@ def seen(p: dict, today: date | None = None) -> dict:
     rec.update(branch=p["branch"], address=p["address"], id=p["id"])
     st[key] = rec
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(STATE, json.dumps(st, ensure_ascii=False, indent=1))
     return rec
 
 

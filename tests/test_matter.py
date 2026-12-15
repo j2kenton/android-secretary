@@ -61,6 +61,7 @@ class MatterTests(unittest.TestCase):
              mock.patch.object(secretary, "_contacts", return_value=set()), \
              mock.patch.object(secretary.claude, "ask", return_value=secretary.claude.Answer(ans, [], "")), \
              mock.patch.object(secretary, "QUEUE"), mock.patch.object(secretary, "TRIAGED"), \
+             mock.patch.object(secretary, "write_atomic"), \
              mock.patch("builtins.open", mock.mock_open()):
             [r] = secretary.triage([])
         self.assertNotIn("url", r)

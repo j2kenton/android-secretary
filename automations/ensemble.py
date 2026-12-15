@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 
-from .paths import VAR
+from .paths import VAR, write_atomic
 
 HOST = "ensemble-devbox"
 SNOOZE = VAR / "ensemble-snooze"        # the time the card's 💤 button keeps it quiet until
@@ -22,7 +22,7 @@ def snooze(minutes: float) -> float:
     import time
     until = time.time() + minutes * 60
     VAR.mkdir(parents=True, exist_ok=True)
-    SNOOZE.write_text(str(until))
+    write_atomic(SNOOZE, str(until))
     return until
 
 

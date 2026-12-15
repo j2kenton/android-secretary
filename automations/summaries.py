@@ -22,7 +22,7 @@ import shlex
 from contextlib import contextmanager
 from pathlib import Path
 
-from .paths import VAR
+from .paths import VAR, write_atomic
 from . import android
 from . import digest as dg
 from . import forward
@@ -46,7 +46,7 @@ def _load(name: str) -> dict:
 
 def _save(name: str, st: dict) -> None:
     DIR.mkdir(parents=True, exist_ok=True)
-    _path(name).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+    write_atomic(_path(name), json.dumps(st, ensure_ascii=False))
 
 
 @contextmanager

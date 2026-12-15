@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import android
+from .paths import write_atomic
 from .actions import ACTIONS, FAILED
 from .rules import Rule
 from .sources import SOURCES
@@ -23,7 +24,7 @@ class Engine:
         self.rules = rules
         self.state_path = state_path
         self.dry_run = dry_run
-        self.state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        self.state = self._load(state_path)
         self.last_fired: dict[str, float] = {}
         needed = {r.source for r in rules if r.enabled}
         self.sources = [SOURCES[name](self.state) for name in sorted(needed)]
@@ -31,10 +32,29 @@ class Engine:
         self.soon_paused: dict[str, float] = {}
         self.in_use_check = android.in_use      # replaced in tests
 
+    @staticmethod
+    def _load(state_path: Path) -> dict:
+        """The saved state; if it can't be read (a damaged file), start afresh rather than not start:
+        each source then takes a new baseline and fires nothing for what's already there. The damaged
+        copy is kept beside it (.damaged) to look at."""
+        if not state_path.exists():
+            return {}
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(state, dict):
+                return state
+            raise ValueError("not a JSON object")
+        except (OSError, ValueError) as e:
+            log.warning("state %s unreadable (%s): starting afresh, kept as %s.damaged", state_path.name, e,
+                        state_path.name)
+            try:
+                state_path.replace(state_path.with_name(state_path.name + ".damaged"))
+            except OSError:
+                pass
+            return {}
+
     def save(self) -> None:
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state))
-        tmp.replace(self.state_path)
+        write_atomic(self.state_path, json.dumps(self.state))
 
     def handle(self, event: dict) -> list[str]:
         fired = []
