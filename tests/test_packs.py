@@ -1,7 +1,6 @@
 """A fresh install starts from the core rules (rules.example.toml) and switches packs on by name
 (packs/*.toml). The owner's own rules.toml, with no packs line, loads exactly as before."""
 
-import logging
 import tempfile
 import tomllib
 import unittest
