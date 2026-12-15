@@ -3,7 +3,7 @@
 # the daemon always runs natively in Termux, in a tmux session of its own,
 # so it keeps running when the shell or Claude session that started it ends.
 #
-#   bin/automations start | stop | restart | status | logs | doctor | validate | replay | fire RULE | groups | assign | resolve
+#   bin/automations start | stop | restart | status | serve | logs | doctor | validate | replay | fire RULE | groups | assign | resolve
 #   bin/automations adb                 # after a reboot: reconnect adb (once Wireless debugging is on)
 #   bin/automations adb-wait [MINUTES]  # the same in the background, with a card saying what to turn on
 #   bin/automations termux COMMAND...   # run COMMAND natively in Termux (from Ubuntu too) and wait for it
@@ -58,7 +58,7 @@ termux_server() {
   echo "Termux's tmux isn't running. Open a new Termux session and run: $ROOT/bin/automations ${*:-start}" >&2
   return 1
 }
-CMD="cd '$ROOT' && $PREFIX/bin/termux-wake-lock; exec env PREFIX=$PREFIX PATH=$PREFIX/bin:\$PATH $PY -m automations run"
+CMD="cd '$ROOT' && $PREFIX/bin/termux-wake-lock; exec '$ROOT/bin/automations' serve"
 
 assistant_session() {
   local mode=${1:-attach} provider
@@ -106,6 +106,19 @@ case "${1:-status}" in
     tm new-session -d -s "$SESSION" "$CMD"
     sleep 2; running && echo "started" || { echo "failed to start; see var/automations.log"; exit 1; }
     ;;
+  serve)    # what the tmux session runs: the daemon, started again if it ever stops
+    # Exit 2 is a config error and 3 a refusal to start (in proot): starting again won't help.
+    # Waits 10 s after a crash, up to a minute; a run of an hour or more resets the count.
+    crashes=0
+    while true; do
+      started=$(date +%s); rc=0
+      py run --after-crash "$crashes" || rc=$?
+      case "$rc" in 0|2|3) exit "$rc" ;; esac
+      if [ $(( $(date +%s) - started )) -ge 3600 ]; then crashes=0; fi
+      crashes=$(( crashes + 1 ))
+      echo "$(date '+%F %T') daemon exited with $rc; starting again (crash $crashes)" >> "$ROOT/var/automations.log"
+      sleep $(( crashes < 6 ? crashes * 10 : 60 ))
+    done ;;
   stop)     running && tm kill-session -t "$SESSION" && echo "stopped" || echo "not running" ;;
   restart)
     # In place, in the same tmux server: stopping first could leave no session, and
@@ -131,5 +144,5 @@ case "${1:-status}" in
     tm new-session -d -s adb-wait "exec '$ROOT/bin/automations' adb --wait ${2:-240}"
     echo "waiting for Wireless debugging in the background (tmux session adb-wait)" ;;
   validate|replay|fire|groups|assign|resolve|seen|remind|sms|idea|calcopy|propose|edit-watch|chat-read|habit|assistant-switch|usage-card|usage-snooze|travel-left|travel-card|offer-times|ensemble-snooze|claude-last|assistant-provider|memory) shift_cmd=$1; shift; py "$shift_cmd" "$@" ;;
-  *) echo "usage: $0 start|stop|restart|status|logs|doctor|assistant [attach|start|status]|assistant-check|usage|adb|adb-wait [MINUTES]|termux COMMAND...|validate|replay|fire RULE|groups|assign GROUP PROFILE|resolve N|seen|remind NID WHEN|sms NUMBER TEXT|idea yes|no NID|calcopy yes|no ID|propose do|no|undo|start ID|edit-watch TOKEN|chat-read TOKEN|habit yes|no ID|assistant-switch agy|codex|claude|usage-card|usage-snooze [HOURS]|travel-left KEY|travel-card KEY WHICH|offer-times [--show]|ensemble-snooze [MINUTES]|claude-last|memory [forget NAME]"; exit 2 ;;
+  *) echo "usage: $0 start|stop|restart|status|serve|logs|doctor|assistant [attach|start|status]|assistant-check|usage|adb|adb-wait [MINUTES]|termux COMMAND...|validate|replay|fire RULE|groups|assign GROUP PROFILE|resolve N|seen|remind NID WHEN|sms NUMBER TEXT|idea yes|no NID|calcopy yes|no ID|propose do|no|undo|start ID|edit-watch TOKEN|chat-read TOKEN|habit yes|no ID|assistant-switch agy|codex|claude|usage-card|usage-snooze [HOURS]|travel-left KEY|travel-card KEY WHICH|offer-times [--show]|ensemble-snooze [MINUTES]|claude-last|memory [forget NAME]"; exit 2 ;;
 esac

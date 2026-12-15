@@ -35,6 +35,8 @@ it, and say what changed in a line or two. Setting up from scratch is in
 
 - The daemon runs **natively in Termux**, in a tmux session named
   `automations`, not in Ubuntu: it keeps running when Claude Code exits.
+  The session runs `bin/automations serve`, which starts the daemon again
+  (with a ⚠️ card) if Python stops; a failed tick is logged and skipped.
   `bin/automations start|stop|restart|status|logs|doctor` works from Termux and
   from Ubuntu.
 - `rules.toml`: the rules (sources → rules → actions), plus the `[noise]` and

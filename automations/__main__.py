@@ -52,10 +52,28 @@ def under_proot() -> bool:
         return False
 
 
+CRASH_CARD = "automations-crash"
+
+
+def crash_card(times: int) -> None:
+    """After bin/automations serve started the daemon again: say so, once, on one card."""
+    log = logging.getLogger("automations")
+    log.warning("started again after it stopped unexpectedly (%d in a row)", times)
+    again = "" if times == 1 else f" ({times} times in a row)"
+    try:
+        android.notify("⚠️ Automations restarted", f"The daemon stopped unexpectedly and started again{again}. "
+                       "The reason is in var/automations.log (bin/automations logs).",
+                       notif_id=CRASH_CARD, priority="default")
+    except Exception as e:                  # the card is a courtesy: never stop the start for it
+        log.warning("crash card not posted: %s", e)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="automations")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("run")
+    rn = sub.add_parser("run")
+    rn.add_argument("--after-crash", type=int, default=0, metavar="N",
+                    help="set by bin/automations serve: the daemon stopped N times in a row; post a card")
     sub.add_parser("validate")
     sub.add_parser("doctor", help="is everything in place? read-only checks, each with what to do")
     sub.add_parser("assistant-provider", help="print the configured assistant CLI name")
@@ -135,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         logging.getLogger("automations").error(msg)
         from . import android
         android.notify("⚠️ Automations not started", msg, notif_id="automations-proot", priority="default")
-        return 1
+        return 3                                # bin/automations serve: don't start it again
     if a.cmd == "doctor":                      # works before anything is set up
         from . import doctor
         return 1 if doctor.run() else 0
@@ -350,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     VAR.mkdir(exist_ok=True)
+    if a.after_crash:
+        crash_card(a.after_crash)
     Engine(rules, VAR / "state.json").run(settings["poll_seconds"], settings.get("in_use_poll_seconds"))
     return 0
 

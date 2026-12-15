@@ -127,8 +127,18 @@ class Engine:
         """Poll every `poll_seconds`, or every `in_use_seconds` while the phone is in use."""
         log.info("started: %d rule(s), sources %s, every %ss (%ss while the phone is in use)",
                  len(self.rules), [s.name for s in self.sources], poll_seconds, in_use_seconds or poll_seconds)
+        failures = 0
         while True:
             started = time.monotonic()
-            self.tick()
+            try:
+                self.tick()
+                failures = 0
+            except Exception:
+                # One bad event or file must not stop every other rule: log it and go on,
+                # waiting a little longer each time it fails in a row (up to a minute).
+                failures += 1
+                log.exception("tick failed (%d in a row); carrying on", failures)
+                time.sleep(min(60.0, 5.0 * failures))
+                continue
             wait = in_use_seconds if self.in_use and in_use_seconds else poll_seconds
             time.sleep(max(1.0, wait - (time.monotonic() - started)))

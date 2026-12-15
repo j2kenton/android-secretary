@@ -308,6 +308,10 @@ phone reboot it starts by itself if the Termux:Boot app is installed and was
 opened once (`bin/setup` installs its script); otherwise `bin/automations start`.
 All of these work from Ubuntu too, except starting it while Termux's tmux isn't
 running (the daemon needs native Termux to launch the assistant), which is refused.
+If the daemon itself stops unexpectedly, the tmux session starts it again
+(`bin/automations serve`, after 10 seconds, waiting longer if it keeps stopping,
+up to a minute) and posts a ⚠️ Automations restarted card; the reason is in
+`bin/automations logs`. A config error isn't retried: fix `rules.toml` and start it.
 
 **Something stopped?** `bin/restart-all` brings everything back: it restarts
 the daemon, starts the selected assistant if it isn't running, reconnects adb
