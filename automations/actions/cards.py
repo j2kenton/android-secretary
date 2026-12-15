@@ -68,7 +68,8 @@ def _sides(buttons) -> list[tuple[str, str]]:
 
 
 def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = (),
-              priority: str = "high", on_tap: str | None = None, opens: tuple[str, str] | None = None) -> None:
+              priority: str = "high", on_tap: str | None = None, opens: tuple[str, str] | None = None,
+              alert_once: bool = False) -> None:
     """One item, one card. Each button also removes the card. No "hide" button:
     a swipe does the same. Tapping opens the most useful place: a chat card its chat, like the app's own
     notification, else what a button that only opens something opens (_opens), and the card goes; that button
@@ -87,7 +88,8 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
     if len(buttons) >= 3:                       # three share the width: about 9 characters each show
         buttons = [(_short(label), cmd) for label, cmd in buttons]
     buttons = [(label, f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}") for label, cmd in buttons]
-    android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap)
+    android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap,
+                   alert_once=alert_once)
 
 
 _OPENS = re.compile(r"(^|\s)Open\b|^(🗺|👁|📧|🔗)|\bView\b|\bRoutes\b", re.I)
@@ -192,7 +194,8 @@ def _without_times(text: str) -> str:
 def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[str, str]],
                          priority: str = "high", day=None, which=("evening", "morning"),
                          about: str | None = None, opens: tuple[str, str] | None = None,
-                         deadline: datetime | None = None, on_tap: str | None = None) -> None:
+                         deadline: datetime | None = None, on_tap: str | None = None,
+                         alert_once: bool = False) -> None:
     """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
     many as fit in three: a reminder never pushes out the card's own button).
     A reminder takes the card away and brings it back then, with the same
@@ -202,8 +205,10 @@ def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[st
     if deadline is None:
         deadline = reminders.deadline_in(about if about is not None else _without_times(f"{title}\n{text}"), now, day)
     reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline, opens=opens)
-    extra = reminders.buttons(nid, now, day, which, deadline=deadline)
-    _own_card(nid, title, text, (list(buttons) + extra)[:3], priority=priority, opens=opens, on_tap=on_tap)
+    shown = (list(buttons) + reminders.buttons(nid, now, day, which, deadline=deadline))[:3]
+    gone = [t for label, cmd in shown if label.startswith("⏰") and (t := reminders.expires(cmd, now))]
+    reminders.set_check(nid, min(gone, default=None))     # then offer times that still work (pop_stale)
+    _own_card(nid, title, text, shown, priority=priority, opens=opens, on_tap=on_tap, alert_once=alert_once)
 
 
 # Cards for one person, one thing to do or one email can be snoozed (owner, 2026-12-11:

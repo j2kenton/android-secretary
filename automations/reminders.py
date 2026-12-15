@@ -5,7 +5,9 @@ A card offered with reminders is saved here (title, text, its own buttons).
 Its ⏰ buttons ("In an hour", "At 13:15", "Remind me tonight", "Remind me
 tomorrow", "Sun eve": which ones depends on when the item is about, see
 buttons()) remove it and set when it comes back; the reminders rule posts it
-again then, with all its buttons. "Tonight" is 19:30 and "tomorrow" is 06:10
+again then, with all its buttons. A card still up once its earliest ⏰ time has
+passed is put up again, quietly and in place, with times that still work
+(pop_stale), or with none when it's too late to snooze before the event. "Tonight" is 19:30 and "tomorrow" is 06:10
 (with the morning summary). Nothing lands in a quiet time (quiet.py; Shabbat: from Friday
 afternoon until it's out): it moves to just after it ends.
 """
@@ -241,6 +243,41 @@ def schedule(nid: str, due: datetime) -> bool:
     cards[nid]["due"] = outside_quiet(due).isoformat(timespec="minutes")
     _save(cards)
     return True
+
+
+def expires(cmd: str, shown: datetime) -> datetime | None:
+    """When a ⏰ button's tap stops working (snooze() then does nothing): its own
+    time for a dated one ("…T07:21"), tonight's or tomorrow morning's time for
+    "evening" / "morning", worked out from when the card was shown."""
+    which = cmd.rsplit(" ", 1)[-1].strip("'")
+    if re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", which):
+        return local_time(which)
+    if which in ("evening", "morning"):
+        return target(which, shown)
+    return None
+
+
+def set_check(nid: str, when: datetime | None) -> None:
+    """Look at a card again at `when`: its earliest ⏰ time is then gone (pop_stale)."""
+    cards = _load()
+    if nid in cards:
+        cards[nid]["check"] = when.isoformat(timespec="minutes") if when else None
+        _save(cards)
+
+
+def pop_stale(now: datetime | None = None) -> list[dict]:
+    """Cards still waiting (no reminder set) whose earliest ⏰ time has passed, each once:
+    an "⏰ At 07:21" still showing at 07:33 does nothing when tapped (owner, 2026-12-15),
+    so the card is put up again with times that still work."""
+    now = now or datetime.now()
+    cards = _load()
+    stale = [{"nid": k, **v} for k, v in cards.items()
+             if not v.get("due") and v.get("check") and v["check"] <= now.isoformat()]
+    if stale:
+        for c in stale:
+            cards[c["nid"]]["check"] = None
+        _save(cards)
+    return stale
 
 
 def pop_due(now: datetime | None = None) -> list[dict]:

@@ -36,26 +36,41 @@ log = logging.getLogger("automations")
 
 
 def reminders_due(event, **_):
-    """Cards whose reminder time has come: posted again, marked ⏰."""
+    """Cards whose reminder time has come: posted again, marked ⏰. And cards still up
+    whose ⏰ times have passed (owner, 2026-12-15: "⏰ At 07:21" still showing at 07:33):
+    put up again in place, without a sound, with times that still work, or with none
+    once it's too late to snooze before the event."""
     due = reminders.pop_due()
-    live = {n.get("tag") for n in android.notifications() if n.get("packageName") == "com.termux.api"} if due else set()
+    stale = reminders.pop_stale()
+    shown = {n.get("tag"): n for n in android.notifications()
+             if n.get("packageName") == "com.termux.api"} if due or stale else {}
     for c in due:
-        if c["nid"] in live:                        # a chat's newer card is up: it already brings the chat back
+        if c["nid"] in shown:                       # a chat's newer card is up: it already brings the chat back
             continue
-        day = date.fromisoformat(c["day"]) if c.get("day") else None
-        title = c["title"] if c["title"].startswith("⏰") else f"⏰ {c['title']}"
-        written, today = _written(c), date.today()   # its "today" / "tomorrow" were true then
-        if day:                                     # "Tomorrow: …" said yesterday is "Today: …" now
-            title = re.sub(r"^(⏰ )?(\S+ )(Today|Tomorrow|\w{3} \d\d/\d\d): ",
-                           lambda m: f"⏰ {m[2]}{sch.label(day.isoformat())}: ", title)
-        else:
-            title = reminders.redate(title, written, today)
-        buttons = [(label, reminders.redate_button(cmd, written, today) if label.startswith(("↪", "📋")) else cmd)
-                   for label, cmd in c["buttons"]]
-        cards._card_with_reminders(c["nid"], title, reminders.redate(c["text"], written, today), buttons, c["priority"], day,
-                             c.get("which", ("evening", "morning")),
-                             deadline=reminders.local_time(c.get("deadline") or ""),
-                             opens=tuple(c["opens"]) if c.get("opens") else None)
+        _bring_back(c, mark=True)
+    for c in stale:
+        up = shown.get(c["nid"])
+        if not up or (up.get("title") or "").strip() != c["title"].strip():
+            continue                                # swiped, tapped, or another card in its place
+        _bring_back(c, mark=False, alert_once=True)
+
+
+def _bring_back(c: dict, mark: bool, alert_once: bool = False) -> None:
+    """Post a saved card again, with fresh ⏰ times and its words true today."""
+    day = date.fromisoformat(c["day"]) if c.get("day") else None
+    title = f"⏰ {c['title']}" if mark and not c["title"].startswith("⏰") else c["title"]
+    written, today = _written(c), date.today()       # its "today" / "tomorrow" were true then
+    if day:                                         # "Tomorrow: …" said yesterday is "Today: …" now
+        title = re.sub(r"^(⏰ )?(\S+ )(Today|Tomorrow|\w{3} \d\d/\d\d): ",
+                       lambda m: f"{m[1] or ''}{m[2]}{sch.label(day.isoformat())}: ", title)
+    else:
+        title = reminders.redate(title, written, today)
+    buttons = [(label, reminders.redate_button(cmd, written, today) if label.startswith(("↪", "📋")) else cmd)
+               for label, cmd in c["buttons"]]
+    cards._card_with_reminders(c["nid"], title, reminders.redate(c["text"], written, today), buttons, c["priority"], day,
+                               c.get("which", ("evening", "morning")),
+                               deadline=reminders.local_time(c.get("deadline") or ""),
+                               opens=tuple(c["opens"]) if c.get("opens") else None, alert_once=alert_once)
 
 
 def _written(c: dict) -> date:

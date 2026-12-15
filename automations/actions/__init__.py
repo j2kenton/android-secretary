@@ -247,6 +247,7 @@ from .triage import (  # noqa: F401
 from .mail_cards import (  # noqa: F401
     reminders_due,
     _written,
+    _bring_back,
     _email_card,
     ai_newsletter_priority,
     gmail_review,
