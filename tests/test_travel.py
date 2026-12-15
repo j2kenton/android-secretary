@@ -30,6 +30,7 @@ class TravelTests(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         self.enterContext(mock.patch.object(travel, "STORE", d / "t.json"))
         self.enterContext(mock.patch.object(travel, "STOPS", d / "stops.json"))
+        self.enterContext(mock.patch.object(travel, "MAILED", d / "mail.json"))
 
     def test_calendar_rows_with_their_location(self):
         out = ("Row: 0 event_id=61, title=D: DENTIST: CENTRE, begin=1797256800000, end=1797260400000, allDay=0, "
@@ -204,3 +205,90 @@ class TravelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+UNSURE_EV = {"key": "80@1797256800", "title": "Appointment with Dr Levi", "begin": datetime(2026, 12, 14, 12, 0),
+             "location": "", "notes": ""}
+
+
+class NotEnoughOnItsOwnTests(unittest.TestCase):
+    """Owner, 2026-12-15: an event that doesn't say enough on its own: "maybe we have stored the information
+    somewhere, or maybe we can just check my emails about it"."""
+
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        self.enterContext(mock.patch.object(travel, "STORE", d / "t.json"))
+        self.enterContext(mock.patch.object(travel, "STOPS", d / "stops.json"))
+        self.enterContext(mock.patch.object(travel, "MAILED", d / "mail.json"))
+
+    def test_the_event_notes_are_read_without_googles_fences(self):
+        out = ("Row: 0 _id=7240, description=-::~:~::~:~:~::~:~::-\nJoin with Google Meet: https://meet.google.com/x"
+               "\n\nPlease do not edit this section.\n-::~:~::~:~::-\n")
+        with mock.patch.object(travel.android, "adb_output", return_value=out) as adb:
+            self.assertEqual(travel.notes("7240@1797400800"),
+                             "Join with Google Meet: https://meet.google.com/x\nPlease do not edit this section.")
+        self.assertIn('"_id=7240"', adb.call_args[0][0])
+        with mock.patch.object(travel.android, "adb_output", return_value="Row: 0 _id=1, description=NULL\n"):
+            self.assertEqual(travel.notes("1@1"), "")
+        with mock.patch.object(travel.android, "adb_output", return_value=None):
+            self.assertEqual(travel.notes("1@1"), "")
+
+    def test_the_judge_sees_the_notes_and_where_earlier_events_like_it_were(self):
+        d = {"trips": {"9@1": {"title": "Appointment with Dr Levi", "where": "Herzl St 5, Haifa", "sure": True},
+                       "8@1": {"title": "Haircut", "where": "Elsewhere 1"}}}
+        before = travel.earlier("Dr Levi appointment", d)
+        self.assertEqual(before, ["Appointment with Dr Levi -> Herzl St 5, Haifa"])
+        ask = ask_trip()
+        travel.judge({**UNSURE_EV, "notes": "Bring your ID card"}, {}, ask, before)
+        self.assertIn("Notes (the event's description): Bring your ID card", ask.calls[0])
+        self.assertIn("Herzl St 5, Haifa", ask.calls[0])
+        self.assertEqual(travel.judge(UNSURE_EV, {}, lambda p: '{"trip": false, "sure": false}'),
+                         {"trip": False, "sure": False})
+
+    def test_unsure_looks_in_the_mail_once_and_the_trip_is_planned_again_from_it(self):
+        posted, looks = [], []
+
+        def mail(ev, cfg, before):
+            looks.append(ev["key"])
+            travel.look_in_mail(ev, cfg, before, ask=lambda p: (
+                '{"trip": true, "where": "Herzl St 5, Haifa", "label": "Dr Levi", "minutes": 30, "sure": true, '
+                '"found": "booking confirmation: Herzl St 5, Haifa", "thread": "19b2c3d4e5f60718"}'))
+        post = lambda which, t: posted.append(t)                                   # noqa: E731
+        travel.watch(post, NOW, {6}, {}, rows=[UNSURE_EV], ask=ask_trip(sure=False), mail=mail)
+        self.assertEqual(looks, [UNSURE_EV["key"]])
+        self.assertEqual(travel._load()["trips"][UNSURE_EV["key"]]["where"], "City Centre, Haifa")   # meanwhile
+        travel.watch(post, NOW + timedelta(minutes=5), {6}, {}, rows=[UNSURE_EV], ask=ask_trip(sure=False),
+                     mail=mail)
+        trip = travel._load()["trips"][UNSURE_EV["key"]]
+        self.assertEqual((trip["where"], trip["sure"], trip["leave"]), ("Herzl St 5, Haifa", True, "2026-12-14T11:00"))
+        travel.watch(post, NOW + timedelta(minutes=10), {6}, {}, rows=[UNSURE_EV], ask=ask_trip(sure=False),
+                     mail=mail)
+        self.assertEqual(looks, [UNSURE_EV["key"]])                                 # once
+        _, text = travel.card("ahead", {**trip, "key": UNSURE_EV["key"]}, datetime(2026, 12, 14, 10, 45))
+        self.assertIn("📧 From your email: booking confirmation: Herzl St 5, Haifa", text)
+        self.assertNotIn("Not sure", text)
+
+    def test_mail_that_says_nothing_leaves_the_verdict_and_isnt_asked_again(self):
+        looks = []
+
+        def mail(ev, cfg, before):
+            looks.append(1)
+            travel.look_in_mail(ev, cfg, before, ask=lambda p: '{"trip": true, "where": "x", "sure": false, "found": ""}')
+        for minutes in (0, 5, 10):
+            travel.watch(lambda w, t: None, NOW + timedelta(minutes=minutes), {6}, {}, rows=[UNSURE_EV],
+                         ask=ask_trip(sure=False), mail=mail)
+        self.assertEqual(len(looks), 1)
+        trip = travel._load()["trips"][UNSURE_EV["key"]]
+        self.assertEqual((trip["where"], trip["sure"]), ("City Centre, Haifa", False))
+
+    def test_a_sure_verdict_never_looks_in_the_mail_and_a_busy_look_is_tried_later(self):
+        looks = []
+        travel.watch(lambda w, t: None, NOW, {6}, {}, rows=[UNSURE_EV], ask=ask_trip(),
+                     mail=lambda *a: looks.append(1))
+        self.assertEqual(looks, [])
+        other = {**UNSURE_EV, "key": "81@1797256800"}
+        travel.watch(lambda w, t: None, NOW, {6}, {}, rows=[other], ask=ask_trip(sure=False),
+                     mail=lambda *a: looks.append(1) and False or False)      # busy
+        self.assertNotIn("asked_mail", travel._load()["seen"][other["key"]])
+        self.assertEqual(travel.mail_query("Appointment with Dr Levi (#71869)"),
+                         'newer_than:60d -in:sent -in:drafts "71869" "appointment" "levi"')

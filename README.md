@@ -123,8 +123,10 @@ a rule needs a judgement.
   messages, and for a suggested reply the last few lines of that chat;
 - your `[owner] about` line, so it knows a little about you;
 - with the packs you turn on: the silent groups' messages it reads (`groups`,
-  `school`), the transcript of a recorded call, never the audio (`calls`), and
-  what the assistant's own Gmail and Calendar connectors find (`google`).
+  `school`), the transcript of a recorded call, never the audio (`calls`),
+  what the assistant's own Gmail and Calendar connectors find (`google`), and
+  for the bus times (`israel`) each coming event's title, place and notes, and
+  for one that doesn't say enough, the Gmail about it (read-only).
 
 **Stays on the phone**: `private.toml` and `rules.toml`, everything in `var/`
 (the logs, the chat memory, which buttons you tapped and which cards you

@@ -33,7 +33,8 @@ source = "notification"
 type = "parcel_watch"
 
 # When to leave for an appointment away from home: a 🚌 card before a cautious leave time and a 🚶 one at
-# it, with 🗺 Routes and ✓ Leaving (travel.py; private.toml [travel]).
+# it, with 🗺 Routes and ✓ Leaving (travel.py; private.toml [travel]). An event that doesn't say where on its own:
+# its notes and earlier trips like it, then the Gmail about it (read-only), are looked at.
 [[rule]]
 name = "travel-watch"
 source = "clock"

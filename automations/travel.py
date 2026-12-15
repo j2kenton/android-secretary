@@ -15,6 +15,12 @@ get that far. For each one that's a trip:
   transport) and ✓ Leaving (kept, with the time: what the next estimates learn from).
 
 Places the owner goes often: [travel.places] {"words in the title" = "address", or a table {address, minutes}}.
+
+An event that doesn't say enough on its own (owner, 2026-12-15: "maybe we have stored the information somewhere, or
+maybe we can just check my emails about it"): the judge also sees the event's notes (the description) and where
+earlier events like it were; if it's still unsure, the assistant searches and reads Gmail (read-only) for the
+booking or invitation, in the background, once per event, and the trip is planned again from what it found.
+
 Nothing here writes to a calendar or sends anything. var/travel.json keeps each event's verdict and each trip.
 """
 
@@ -25,6 +31,7 @@ import logging
 import math
 import re
 import shlex
+import threading
 import tomllib
 import urllib.error
 import urllib.parse
@@ -38,6 +45,9 @@ log = logging.getLogger("automations")
 
 STORE = VAR / "travel.json"
 STOPS = VAR / "travel-stops.json"        # stop position -> its code, for live arrivals
+MAILED = VAR / "travel-mail.json"        # what the mail said about unclear events, from the background look
+NOTES_MAX = 600                          # characters of an event's description shown to the judge
+_MAIL_BUSY = threading.Lock()            # one mail look at a time
 LOOK_EVERY = timedelta(minutes=5)
 SPAN = timedelta(hours=26)
 AHEAD = timedelta(minutes=20)       # the 🚌 card, this long before the leave time
@@ -73,17 +83,32 @@ don't drive. An event from their calendar:
 Title: {title}
 When: {when}
 Location field: {location}
+Notes (the event's description): {notes}
 Places they go to (words in a title -> address): {places}
+Earlier events like this one (title -> where they went): {earlier}
 
 Do they have to travel somewhere in person for it, away from home? Online calls, interviews, coaching \
 sessions with a video link, reminders, deadlines, work blocks and anything in their own building are not trips.
 If it is a trip, say where, as you'd type it into a map (an address if the title or location gives one, else \
 the neighbourhood or place and the city: "City Centre, Haifa"), a short label for a card ("Dentist, centre"), and \
 a cautious door-to-door estimate in minutes by bus or light rail from home, at that time of day: walking, \
-waiting and changes included, not the optimistic app figure. If unsure where it is, say so (sure: false).
+waiting and changes included, not the optimistic app figure. A video link added to an event by the calendar \
+doesn't by itself make it online. If unsure where it is, or whether it's in person at all, say so (sure: false).
 
 Answer with one line of JSON and nothing else:
 {{"trip": true or false, "where": "...", "label": "...", "minutes": 45, "sure": true or false}}"""
+
+MAIL = """Step 1: call ToolSearch with query "select:mcp__claude_ai_Gmail__search_threads,mcp__claude_ai_Gmail__get_thread".
+You may only search and read Gmail: never send, reply, draft, label, archive or delete.
+The event below doesn't say clearly enough where it is or whether the owner goes there in person. Search Gmail for \
+the email about it: a booking, confirmation, invitation, reminder or change. Start with this query: {query}
+You may try up to two other searches (the business, the person, the place). Read the likely matches in full with \
+get_thread, forwarded and quoted parts too. Then answer from what the mail says; where it says nothing, from the \
+event alone. Never make up an address.
+
+{judge}
+Add two fields to the JSON: "found": what the email says about where it is or how it's held, in a few words \
+("" if no email is about it), and "thread": the id of that email's thread ("" if none)."""
 
 
 # --- settings, store --------------------------------------------------------------------------------------
@@ -136,6 +161,20 @@ def parse_rows(out: str, ids: set[int], now: datetime) -> list[dict]:
     return sorted(rows, key=lambda r: r["begin"])
 
 
+def notes(key: str) -> str:
+    """The event's description (often where the address or the video link is); "" if none or unreadable."""
+    try:
+        event_id = int(key.split("@")[0])
+    except ValueError:
+        return ""
+    out = android.adb_output("content query --uri content://com.android.calendar/events "
+                             f"--projection _id:description --where \"_id={event_id}\"", timeout=15) or ""
+    m = re.search(r"description=(.*)", out, re.S)
+    text = m[1].strip() if m else ""
+    text = re.sub(r"-::~[:~]*-", "", "" if text == "NULL" else text)        # Google's "do not edit" fences
+    return re.sub(r"\n\s*\n+", "\n", text).strip()[:NOTES_MAX]
+
+
 # --- is it a trip, and where ------------------------------------------------------------------------------
 
 def places(cfg: dict) -> dict[str, dict]:
@@ -156,9 +195,48 @@ def known_place(title: str, cfg: dict) -> dict | None:
     return None
 
 
-def judge(ev: dict, cfg: dict, ask=None) -> dict | None:
+def earlier(title: str, d: dict, key: str = "") -> list[str]:
+    """Where earlier events like this one were, from the trips kept (30 days): "title -> where", surest first."""
+    from . import calendars
+    out = []
+    for k, t in sorted(d.get("trips", {}).items(), key=lambda kt: not kt[1].get("sure", True)):
+        if k != key and t.get("where") and calendars.same(title, t.get("title", "")):
+            line = f"{t['title']} -> {t['where']}" + ("" if t.get("sure", True) else " (not sure)")
+            if line not in out:
+                out.append(line)
+    return out[:3]
+
+
+def _prompt(ev: dict, cfg: dict, before: list[str] | None = None) -> str:
+    places_ = "; ".join(f"{k} -> {v['address']}" for k, v in places(cfg).items()) or "none yet"
+    return JUDGE.format(home=cfg.get("home") or "(not given: assume the city the place is in)", title=ev["title"],
+                        location=ev["location"] or "(empty)", notes=ev.get("notes") or "(none)",
+                        when=ev["begin"].strftime("%A %d %b %H:%M"), places=places_,
+                        earlier="; ".join(before or []) or "none")
+
+
+def _verdict(text: str) -> dict | None:
+    for line in reversed(str(text).strip().splitlines()):
+        try:
+            d = json.loads(line.strip().strip("`"))
+        except ValueError:
+            continue
+        if isinstance(d, dict) and "trip" in d:
+            found = str(d.get("found") or "").strip()[:100]
+            thread = str(d.get("thread") or "").strip()
+            extra = {"found": found, **({"thread": thread} if re.fullmatch(r"[0-9a-f]{12,24}", thread) else {})} \
+                if found else {}
+            if not d.get("trip"):
+                return {"trip": False, "sure": d.get("sure") is not False, **extra}
+            return {"trip": True, "where": str(d.get("where") or "").strip()[:120],
+                    "label": str(d.get("label") or "").strip()[:40],
+                    "minutes": max(0, int(d.get("minutes") or 0)), "sure": bool(d.get("sure")), **extra}
+    return None
+
+
+def judge(ev: dict, cfg: dict, ask=None, before: list[str] | None = None) -> dict | None:
     """The verdict on one event: {trip, where, label, minutes, sure}; None if the assistant couldn't say
-    (asked again next time)."""
+    (asked again next time). `before`: where earlier events like it were (earlier())."""
     if ONLINE.search(ev["location"]):
         return {"trip": False}
     if found := known_place(ev["title"], cfg):
@@ -168,26 +246,76 @@ def judge(ev: dict, cfg: dict, ask=None) -> dict | None:
 
         def ask(p):
             return assistant.ask(assistant.settings(), p, timeout=120)
-    places_ = "; ".join(f"{k} -> {v['address']}" for k, v in places(cfg).items()) or "none yet"
     try:
-        text = ask(JUDGE.format(home=cfg.get("home") or "(not given: assume the city the place is in)", title=ev["title"], location=ev["location"] or "(empty)",
-                                when=ev["begin"].strftime("%A %d %b %H:%M"), places=places_))
+        text = ask(_prompt(ev, cfg, before))
     except Exception as e:                       # noqa: BLE001 - any failure: try again on the next look
         log.warning("travel: couldn't judge %r (%s)", ev["title"], e)
         return None
-    for line in reversed(str(text).strip().splitlines()):
-        try:
-            d = json.loads(line.strip().strip("`"))
-        except ValueError:
-            continue
-        if isinstance(d, dict) and "trip" in d:
-            if not d.get("trip"):
-                return {"trip": False}
-            return {"trip": True, "where": str(d.get("where") or "").strip()[:120],
-                    "label": str(d.get("label") or ev["title"]).strip()[:40],
-                    "minutes": max(0, int(d.get("minutes") or 0)), "sure": bool(d.get("sure"))}
-    log.warning("travel: no verdict on %r", ev["title"])
-    return None
+    v = _verdict(text)
+    if v is None:
+        log.warning("travel: no verdict on %r", ev["title"])
+    elif v.get("trip") and not v["label"]:
+        v["label"] = ev["title"][:40]
+    return v
+
+
+def unclear(v: dict) -> bool:
+    """A verdict worth checking the mail for: the assistant wasn't sure (a known place or an online link is)."""
+    return v.get("sure", True) is False and not v.get("known")
+
+
+def mail_query(title: str) -> str:
+    from . import calendars
+    words = sorted(calendars.words(title), key=lambda w: (not w.isdigit(), w))[:4]  # a booking number first
+    return "newer_than:60d -in:sent -in:drafts " + " ".join(f'"{w}"' for w in words) if words else ""
+
+
+def mail_judge(ev: dict, cfg: dict, before: list[str] | None = None, ask=None) -> dict | None:
+    """The verdict again, after the assistant has read the mail about the event (Gmail, read-only)."""
+    query = mail_query(ev["title"])
+    if not query:
+        return None
+    if ask is None:
+        from . import claude, digest
+
+        def ask(p):
+            return claude.ask(p, ["ToolSearch", *digest.GMAIL_READ_TOOLS], model="sonnet", timeout=180,
+                              attempts=1, require_tool=digest.GMAIL_READ_TOOLS[0]).text
+    try:
+        v = _verdict(ask(MAIL.format(query=query, judge=_prompt(ev, cfg, before))))
+    except Exception as e:                       # noqa: BLE001 - no mail look: the first verdict stands
+        log.warning("travel: couldn't read the mail about %r (%s)", ev["title"], e)
+        return None
+    if v and v.get("trip") and not v["label"]:
+        v["label"] = ev["title"][:40]
+    return v
+
+
+def _mailed() -> dict:
+    try:
+        return json.loads(MAILED.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def look_in_mail(ev: dict, cfg: dict, before: list[str] | None = None, ask=None) -> None:
+    """mail_judge() for one event, its answer kept in MAILED for the next watch() ({} when the mail said nothing)."""
+    with _MAIL_BUSY:
+        v = mail_judge(ev, cfg, before, ask)
+        d = _mailed()
+        d[ev["key"]] = v if v and v.get("found") else {}
+        cutoff = (datetime.now() - timedelta(days=2)).timestamp()
+        d = {k: x for k, x in d.items() if int(k.split("@")[1]) >= cutoff}
+        write_atomic(MAILED, json.dumps(d, ensure_ascii=False))
+    log.info("travel: mail about %r: %s", ev["title"], (v or {}).get("found") or "nothing")
+
+
+def _look_in_background(ev: dict, cfg: dict, before: list[str]) -> bool:
+    """Start look_in_mail() on its own thread (it takes a minute or two); False if one is still running."""
+    if _MAIL_BUSY.locked() or android.TESTING:  # tests pass their own `mail`: never the real Gmail
+        return False
+    threading.Thread(target=look_in_mail, args=(dict(ev), cfg, before), name="travel-mail", daemon=True).start()
+    return True
 
 
 # --- when to leave ----------------------------------------------------------------------------------------
@@ -503,15 +631,19 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
         lines = [t.get("how") or ""] + ([t["backup"]] if t.get("backup") else [])
         if not t.get("sure", True):
             lines.append(f"Not sure exactly where: I took {t['where']}.")
+        if t.get("found"):
+            lines.append(f"📧 From your email: {t['found']}")
     if live:
         lines.append(live(spec))
     return title, "\n".join(x for x in lines if x)
 
 
 def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: dict | None = None,
-          rows=None, ask=None, routes=None) -> list[str]:
+          rows=None, ask=None, routes=None, mail=None) -> list[str]:
     """One tick (every minute): every LOOK_EVERY the calendar is read and new events judged and planned; then
-    any card whose time has come is posted, `post(which, trip)`. The keys of the cards posted."""
+    any card whose time has come is posted, `post(which, trip)`. An unclear verdict starts one look in the
+    mail, `mail(ev, cfg, before)` (default: on its own thread), and its answer replaces the verdict on a later
+    look. The keys of the cards posted."""
     now = now or datetime.now()
     cfg = config() if cfg is None else cfg
     d = _load()
@@ -524,13 +656,25 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
             for k in [k for k, t in trips.items() if k not in keys and t["begin"] > now.isoformat()
                       and not t.get("told_ahead") and not t.get("told_now")]:
                 del trips[k]                     # moved (a new key) or gone: its plan goes too
+            mailed = _mailed()
             for ev in rows:
                 if ev["key"] not in seen:
-                    v = judge(ev, cfg, ask)
+                    ev = {**ev, "notes": ev["notes"] if "notes" in ev else notes(ev["key"])}
+                    v = judge(ev, cfg, ask, earlier(ev["title"], d, ev["key"]))
                     if v is None:
                         continue
-                    seen[ev["key"]] = {**v, "title": ev["title"]}
+                    seen[ev["key"]] = {**v, "title": ev["title"], "notes": ev["notes"]}
                 v = seen[ev["key"]]
+                if unclear(v) and not v.get("mailed") and ev["key"] in mailed:
+                    found = mailed[ev["key"]]
+                    v = seen[ev["key"]] = {**(found or v), "title": ev["title"], "mailed": True}
+                    if found and ev["key"] in trips and not trips[ev["key"]].get("told_ahead") \
+                            and not trips[ev["key"]].get("told_now"):
+                        del trips[ev["key"]]     # planned again from what the mail said
+                elif unclear(v) and not v.get("asked_mail"):
+                    if (mail or _look_in_background)({**ev, "notes": v.get("notes", "")}, cfg,
+                                                     earlier(ev["title"], d, ev["key"])) is not False:
+                        v["asked_mail"] = now.isoformat(timespec="minutes")
                 if not v.get("trip") or ev["key"] in trips and trips[ev["key"]].get("planned_at", "") > \
                         (now - timedelta(hours=1)).isoformat():
                     continue
@@ -541,7 +685,7 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
                                     "where": v.get("where", ""), "sure": v.get("sure", True),
                                     "minutes": v.get("minutes", 0), "begin": ev["begin"].isoformat(),
                                     "leave": p["leave"].isoformat(timespec="minutes"), "how": p["how"],
-                                    "backup": p["backup"], "live": p.get("live"),
+                                    "backup": p["backup"], "live": p.get("live"), "found": v.get("found", ""),
                                     "planned_at": now.isoformat(timespec="minutes")}
                 log.info("travel: %s at %s: leave %s (%s)", trips[ev["key"]]["label"], ev["begin"].strftime("%H:%M"),
                          p["leave"].strftime("%H:%M"), p["how"])
