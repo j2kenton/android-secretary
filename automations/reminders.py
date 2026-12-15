@@ -280,6 +280,11 @@ def pop_stale(now: datetime | None = None) -> list[dict]:
     return stale
 
 
+def snoozed(nid: str) -> bool:
+    """A ⏰ was tapped (the card is away until its time)."""
+    return bool(_load().get(nid, {}).get("due"))
+
+
 def pop_due(now: datetime | None = None) -> list[dict]:
     """Cards whose time has come ({nid, title, text, buttons, priority, day}), each once."""
     now = now or datetime.now()

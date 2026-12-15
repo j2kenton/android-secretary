@@ -91,6 +91,21 @@ class CheckBack(unittest.TestCase):
                 actions.reminders_due({})
             self.notify.assert_not_called()
 
+    def test_a_tap_meanwhile_wins(self):
+        self.post(NINE)
+        self.notify.reset_mock()
+        _Now.at = datetime(2026, 12, 15, 10, 0)
+        up = [{"packageName": "com.termux.api", "tag": "person-1", "title": "💬 Dana"}]
+
+        def tapped():
+            reminders.snooze("person-1", "2026-12-15T11:00", _Now.at)       # "⏰ At 11:00" tapped at that moment
+            return up
+        with mock.patch.object(reminders, "datetime", _Now), \
+             mock.patch.object(actions.android, "notifications", side_effect=tapped):
+            actions.reminders_due({})
+        self.notify.assert_not_called()
+        self.assertEqual(reminders._load()["person-1"]["due"], "2026-12-15T11:00")
+
     def test_tonight_and_tomorrow_run_out_at_their_times(self):
         cmd = "bin/automations remind person-1"
         self.assertEqual(reminders.expires(f"{cmd} 2026-12-15T07:21", NINE), datetime(2026, 12, 15, 7, 21))

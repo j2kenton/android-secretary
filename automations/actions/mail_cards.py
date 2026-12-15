@@ -52,6 +52,8 @@ def reminders_due(event, **_):
         up = shown.get(c["nid"])
         if not up or (up.get("title") or "").strip() != c["title"].strip():
             continue                                # swiped, tapped, or another card in its place
+        if reminders.snoozed(c["nid"]):             # a ⏰ tapped just now: it's away until then
+            continue
         _bring_back(c, mark=False, alert_once=True)
 
 
