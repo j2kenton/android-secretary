@@ -76,6 +76,11 @@ What counts:
   began was too late). "when" leaves time to act and is in the daytime (08:00-21:00): at least 3 hours before
   anything at a set time (a fast starting 20:40: by 17:00); the day before for anything needing preparation,
   shopping or documents; a day or two before a deadline days away.
+  Prep for an interview, a coaching or mentoring session, or a meeting or call that matters, in the next two
+  days (owner, 2026-12-15: "suggestions to help me prepare ... handy, but not crucial"): only when an earlier
+  session's notes, a message, an email or the event itself says what to prepare or practise. The title names the
+  steps ("Before Thu's 8:00 session: finish the diagram, read up on sharding"), "due" its start, "when" the
+  evening before or a few hours ahead. At most one per event, and nothing generic.
   Also what an event's own notes ask for beforehand (a fast before a blood test, documents or a referral to
   bring, arriving early, something to prepare): work out the exact time it starts or is due and say it
   (e.g. "12-hour fast before Sunday's 08:40 test: no food after 20:40 Saturday"), reminding in good time.

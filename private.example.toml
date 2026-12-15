@@ -50,6 +50,8 @@ lon = 34.78
 # Google Maps Platform key with the Routes API on (real buses and times; without one, a padded estimate).
 [travel]
 home = "Neighbourhood, City"
+# home_address = "Street 1, City"  # your street address: 🗺 Routes home goes there (else Maps' saved "Home"),
+                                   # and the way home ends there. Stays on the phone.
 calendars = ["Personal", "Family"]      # an event in both (a copy) counts once
 # home_stop = "32.0853, 34.7818"   # your nearest stop or corner ("lat,lon"): routes start there, not the
 # home_walk = 2                    # neighbourhood's middle; and the minutes on foot to it
@@ -126,7 +128,7 @@ news = "Partner"
 [secretary]
 decided = ["Calendar: nothing is ever added by itself; things to schedule are checked against the calendars and offered on a card."]
 greetings_only = ["Aunt Vera"]
-summary_max = ["KIDZONE"]
+summary_max = ["KIDZONE", "Blind"]   # senders, or apps by name: a line on 🗂 at most, never a card
 
 # Details a message may ask for (a clinic or a school asking for full name, date of birth, ID number,
 # address, email, phone, health fund): its card gets a "📋 Fill: <label>" button for the first two people

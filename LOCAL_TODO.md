@@ -33,6 +33,22 @@ Tick them off, or delete this file once they're done.
 - [ ] Watch the next in-person event: the first card should come at least an hour before it.
       An event with no clear place should get a ⏰ card an hour before.
 
+## Blind on the summary only
+
+- [ ] Add "Blind" to `summary_max` under `[secretary]` in private.toml (as in private.example.toml).
+      Its posts then get a line on 🗂 at most, never a card of their own.
+
+## The way home and late buses
+
+- [ ] Add your street address as `home_address` under `[travel]` in private.toml. 🗺 Routes home
+      then opens directions there, and the way home is worked out to your door. Without it, Maps
+      gets "Home": check that it opens your saved Home in Google Maps.
+- [ ] Check `google_key` is set under `[travel]`. Without it the 🏠 card can't show the bus home,
+      and now says so. If it's set and the card still has no bus, look in `var/automations.log`
+      for "no Google route home".
+- [ ] Try "⏰ 30 min" on a 🏠 card: it should come back half an hour later with the bus then.
+- [ ] The ⚠️ late-bus warning needs the live feed for your stop; watch for it on the next trip.
+
 ## Filled-in replies to requests for details
 
 - [ ] Add your details to private.toml under `[details.people.me]` (see private.example.toml),

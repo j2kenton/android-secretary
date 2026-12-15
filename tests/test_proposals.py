@@ -106,6 +106,7 @@ class NoticingTests(unittest.TestCase):
         self.assertEqual(one(start="2026-12-13T06:00", end="2026-12-13T07:00"), [])  # too early
         self.assertEqual(one(start="2026-12-13T12:00", end="2026-12-13T17:00"), [])  # too long
         self.assertIn("homework", proposals.NOTICE)
+        self.assertIn("Prep for an interview", proposals.NOTICE)          # prep steps before a session
 
     def test_raised_once_whatever_the_answer_or_wording(self):
         ask = mock.Mock(return_value=Answer(CHANGE, [], ""))

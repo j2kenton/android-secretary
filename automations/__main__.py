@@ -108,7 +108,10 @@ def main(argv: list[str] | None = None) -> int:
     tl.add_argument("key")
     tc = sub.add_parser("travel-card", help="from a 🚌 / 🏠 card's 🔄 Live: post it again with the live arrivals")
     tc.add_argument("key")
-    tc.add_argument("which", choices=("ahead", "now", "home"))
+    tc.add_argument("which", choices=("ahead", "now", "home", "delay"))
+    ts = sub.add_parser("travel-snooze", help="from a 🏠 card's ⏰ 30 min: that card again then, with the bus then")
+    ts.add_argument("key")
+    ts.add_argument("minutes", nargs="?", type=int, default=30)
     ot = sub.add_parser("offer-times", help="from a card's 📅 Offer times: the free times into the chat (nothing sent)")
     ot.add_argument("--to", default="")
     ot.add_argument("--jid", default="")
@@ -205,6 +208,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import edits
         edits.watch(a.token)
         return 0
+    if a.cmd == "travel-snooze":               # from a tap: no config needed
+        from . import travel
+        return 0 if travel.snooze(a.key, a.minutes) else 1
     if a.cmd == "travel-card":                 # from a tap
         from . import actions
         return actions.travel_card(a.key, a.which)

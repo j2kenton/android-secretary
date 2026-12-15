@@ -487,6 +487,19 @@ class NeverSnoozeChatsTests(unittest.TestCase):
         actions._cap_to_summary(recs, ["KIDZONE"])
         self.assertEqual([r["kind"] for r in recs], ["later", "ignore", "reply"])
 
+    def test_an_app_in_summary_max_is_a_line_at_most(self):
+        """Owner, 2026-12-15: all Blind notifications on the summary at best, never a card."""
+        from automations import actions
+        recs = [{"kind": "later", "app": "Blind", "package": "com.teamblind.blind", "title": "Hot post",
+                 "judged": True, "keep": "card"},
+                {"kind": "later", "app": "Blind", "package": "com.teamblind.blind", "title": "Ad",
+                 "judged": True, "keep": "clear"},
+                {"kind": "act_now", "app": "Blind", "package": "com.teamblind.blind", "title": "Someone"},
+                {"kind": "act_now", "app": "WhatsApp", "package": "com.whatsapp", "title": "Dana"}]
+        actions._cap_to_summary(recs, ["Blind"])
+        self.assertEqual([r.get("keep") for r in recs[:2]], ["summary", "clear"])
+        self.assertEqual([r["kind"] for r in recs[2:]], ["later", "act_now"])
+
     def test_telegram_summary_is_left_alone(self):
         """Telegram's summary (id 1) carries a chat's title; swiping it took the
         chat's own notification along, unread (2026-11-15)."""

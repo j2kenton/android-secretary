@@ -415,7 +415,13 @@ def start(cfg: dict) -> tuple[str, int]:
     stop = str(cfg.get("home_stop") or "").strip()
     if stop:
         return stop, max(0, int(cfg.get("home_walk", 0) or 0))
-    return cfg.get("home", HOME), 0
+    return cfg.get("home_address") or cfg.get("home", HOME), 0
+
+
+def maps_home(cfg: dict) -> str:
+    """Where 🗺 Routes home goes: the street address when it's kept, else Google Maps' own saved "Home" (the
+    neighbourhood alone would be its middle; owner, 2026-12-15: "home is normally what I search for")."""
+    return str(cfg.get("home_address") or "").strip() or "Home"
 
 
 def google_routes(origin: str, dest: str, when: datetime, key: str, opener=urllib.request.urlopen,
@@ -486,7 +492,7 @@ def live_spec(r: dict, pool) -> dict | None:
     if first.get("lat") is None or first.get("rail"):
         return None
     return {"lines": [first["line"], *alternatives(r, pool)], "lat": first["lat"], "lon": first["lon"],
-            "stop": first.get("from", "")}
+            "stop": first.get("from", ""), "dep": first.get("dep", "")}
 
 
 def describe(r: dict, pool) -> str:
@@ -549,6 +555,10 @@ def cards_due(d: dict, now: datetime) -> list[tuple[str, dict]]:
             if leave <= now < begin and not t.get("told_now") and not t.get("left"):
                 out.append(("now", {**t, "key": key}))
             continue
+        if t.get("home_again"):                 # ⏰ 30 min on the way-home card: again then, looked up afresh
+            if now >= datetime.fromisoformat(t["home_again"]):
+                out.append(("home", {**t, "key": key}))
+            continue
         if begin + HOME_AFTER <= now < begin + HOME_UNTIL and not t.get("told_home"):
             out.append(("home", {**t, "key": key}))
             continue
@@ -583,7 +593,7 @@ def home_route(t: dict, cfg: dict, now: datetime, routes=None) -> dict | None:
                 - HOME_ALT_BONUS * min(3, len(alternatives(r, pool))))
     best = min(pool, key=cost)
     later = sorted((r for r in pool if r["depart"] > best["depart"]), key=cost)
-    return {"how": describe(best, pool), "first": best["legs"].split(" → ")[0],
+    return {"how": describe(best, pool), "first": best["legs"].split(" → ")[0], "leave": best["leave"],
             "arrive": best["arrive"] + timedelta(minutes=walk),
             "backup": f"or later: {later[0]['legs'].split(' → ')[0]}" if later else "", "live": live_spec(best, pool)}
 
@@ -676,9 +686,18 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
     if which == "home":
         r = home_route(t, cfg or {}, now, routes)
         spec = r and r["live"]
-        title = f"🏠 Home from {t['label']}" + (f": {r['first'].split(' from ')[0]}" if r else "")
-        lines = [r["how"], r["backup"], f"Home about {r['arrive']:%H:%M}"] if r else \
-            ["When you're ready: 🗺 Routes home"]
+        if r:                                    # when to leave and which bus (owner, 2026-12-15: "it was handy
+            title = f"🏠 Leave {r['leave']:%H:%M} for home: {r['first'].split(' from ')[0]}"   # when it did give
+            lines = [f"From {t['label']}: {r['how']}", r["backup"], f"Home about {r['arrive']:%H:%M}"]  # me an idea")
+        else:
+            title = f"🏠 Home from {t['label']}"
+            lines = ["When you're ready: 🗺 Routes home" if start(cfg or {})[0] and (cfg or {}).get("google_key")
+                     else "Add home (and google_key) under [travel] in private.toml to see the bus home here."]
+    elif which == "delay":
+        late = t.get("late") or {}
+        title = f"⚠️ {late.get('line', 'Your bus')} about {late.get('minutes', '?')} min late: {t['label']} at {begin:%H:%M}"
+        lines = [f"Planned {late.get('planned', '')} from {spec.get('stop', '') if spec else ''}, now about "
+                 f"{late.get('now', '')}.", t.get("backup") or ""]
     elif t.get("heads_up"):
         title = f"⏰ {t['label']} at {begin:%H:%M}"
         lines = ["Heads-up an hour before, in case it's in person: I couldn't tell where it is."]
@@ -701,7 +720,7 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
 
 
 def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: dict | None = None,
-          rows=None, ask=None, routes=None, mail=None) -> list[str]:
+          rows=None, ask=None, routes=None, mail=None, late=None) -> list[str]:
     """One tick (every minute): every LOOK_EVERY the calendar is read and new events judged and planned; then
     any card whose time has come is posted, `post(which, trip)`. An unclear verdict starts one look in the
     mail, `mail(ev, cfg, before)` (default: on its own thread), and its answer replaces the verdict on a later
@@ -773,7 +792,17 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
     for which, t in cards_due(d, now):
         post(which, t)
         trips[t["key"]][f"told_{which}"] = now.isoformat(timespec="minutes")
+        trips[t["key"]].pop("home_again", None) if which == "home" else None
         posted.append(t["key"])
+    for k, t in trips.items():                  # the bus to it running late: a warning, once
+        if delay_due(t, now):
+            t["delay_checked"] = now.isoformat(timespec="minutes")
+            found = (late or lateness)(t["live"], now)
+            if found and found["minutes"] >= DELAY_WARN:
+                t["late"] = found
+                t["told_delay"] = now.isoformat(timespec="minutes")
+                post("delay", {**t, "key": k})
+                posted.append(k)
     month_ago = (now - timedelta(days=30)).isoformat()
     for k in [k for k, t in trips.items() if t["begin"] < month_ago]:
         del trips[k]
@@ -781,6 +810,57 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
         del seen[k]
     _save(d)
     return posted
+
+
+DELAY_WARN = 5                      # minutes late before the bus to an appointment is worth a warning
+DELAY_FROM = timedelta(minutes=45)  # checked from this long before leaving ...
+DELAY_EVERY = timedelta(minutes=5)  # ... this often (the feed limits requests), until the bus is due
+
+
+def delay_due(t: dict, now: datetime) -> bool:
+    """Time to check whether the bus to it is late (owner, 2026-12-15: "a heads-up if there are delays to my
+    route"): a planned bus with a live feed, from DELAY_FROM before leaving until its planned time, not yet
+    warned, not left."""
+    spec = t.get("live") or {}
+    if not spec.get("dep") or t.get("told_delay") or t.get("left") or t.get("heads_up"):
+        return False
+    leave, dep = datetime.fromisoformat(t["leave"]), datetime.fromisoformat(spec["dep"])
+    if not (leave - DELAY_FROM <= now <= dep):
+        return False
+    last = t.get("delay_checked")
+    return not last or now - datetime.fromisoformat(last) >= DELAY_EVERY
+
+
+def lateness(spec: dict, now: datetime, get=_get) -> dict | None:
+    """How late the planned bus is: the live arrival of its line at the stop nearest its planned time (from a
+    few minutes before it). None if the feed can't tell."""
+    try:
+        code, got = stop_code(spec, get)
+        if not code:
+            return None
+        got = got if got is not None else arrivals(code, get)
+    except Exception as e:                       # noqa: BLE001 - a bonus: nothing, quietly
+        log.warning("travel: no live arrivals for the delay check (%s)", e)
+        return None
+    dep, line = datetime.fromisoformat(spec["dep"]), spec["lines"][0]
+    etas = [eta for ln, eta in got if ln == line and eta >= dep - timedelta(minutes=3)]
+    if not etas:
+        return None
+    eta = min(etas)
+    return {"line": line, "minutes": round((eta - dep).total_seconds() / 60),
+            "planned": f"{dep:%H:%M}", "now": f"{eta:%H:%M}"}
+
+
+def snooze(key: str, minutes: int = 30, now: datetime | None = None) -> bool:
+    """⏰ 30 min on the way-home card: the card again in `minutes`, with the bus looked up then."""
+    now = now or datetime.now()
+    d = _load()
+    t = d.get("trips", {}).get(key)
+    if not t:
+        return False
+    t["home_again"] = (now + timedelta(minutes=minutes)).isoformat(timespec="minutes")
+    _save(d)
+    return True
 
 
 def left(key: str, now: datetime | None = None) -> bool:
@@ -801,8 +881,9 @@ def buttons(t: dict, which: str = "now", cfg: dict | None = None) -> list[tuple[
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     key = shlex.quote(t["key"])
     again = ("🔄 Live", f"(nohup sh -c 'sleep 2; {run} travel-card {key} {which}' >/dev/null 2>&1 &)")
-    if which == "home":
-        return [("🗺 Routes home", android.cmd_open_url(maps_url((cfg or {}).get("home") or "home"))), again]
+    if which == "home":                          # Maps from where the phone is to home; the saved "Home" without one
+        later = ("⏰ 30 min", f"{run} travel-snooze {key}")
+        return [("🗺 Routes home", android.cmd_open_url(maps_url(maps_home(cfg or {})))), later, again]
     out = [("🗺 Routes", android.cmd_open_url(maps_url(t["where"] or t["label"])))]   # from where the phone is
     if t.get("live"):
         out.append(again)

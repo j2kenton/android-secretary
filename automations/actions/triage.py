@@ -196,6 +196,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     listed = _email_lists(email_lists or {}, groups or {}, secretary_cfg or {}, state)
     if not records and not listed:
         return
+    _cap_to_summary(records, (secretary_cfg or {}).get("summary_max", []))
     for r in records:                            # judged apps (Blind): clear / summary / leave
         if r.get("judged"):
             done = r["keep"] == "card" or (bool(r.get("key")) and android.snooze(r["key"]))
@@ -206,7 +207,6 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     plans._session_news(records, soon)
     records = _jobs(records, state)
     _mark_jobs_read(state)
-    _cap_to_summary(records, (secretary_cfg or {}).get("summary_max", []))
     _big_transactions(records)
     _check_calendars(records, calendars or {})
     _hold_booked(records, state)
@@ -510,13 +510,20 @@ def _email_extra(r: dict, school: dict | None) -> bool:
 
 
 def _cap_to_summary(records: list[dict], senders) -> None:
-    """Senders the owner never wants a card from (private.toml [secretary]
-    summary_max, e.g. a programme's marketing SMS): at most a line on 🗂, so a
-    card-worthy verdict becomes "later". Another app's copy of the same
-    message (Truecaller's spam warning) is swiped without a line."""
+    """Senders or apps the owner never wants a card from (private.toml [secretary]
+    summary_max, e.g. a programme's marketing SMS, or an app by name: "Blind", owner,
+    2026-12-15: "all Blind notifications should be in summary at best"): at most a
+    line on 🗂, so a card-worthy verdict becomes "later", and a judged app's "card"
+    (left in the shade) becomes "summary". Another app's copy of the same message
+    (Truecaller's spam warning) is swiped without a line."""
     names = {sch.clean(x).lower() for x in senders}
     for r in records:
-        if sch.clean(r.get("title", "")).lower() not in names:
+        app = sch.clean(r.get("app", "")).lower()
+        if app in names and r.get("judged"):
+            if r.get("keep") == "card":
+                r["keep"] = "summary"
+            continue
+        if sch.clean(r.get("title", "")).lower() not in names and app not in names:
             continue
         if r.get("package") == "com.truecaller" or cards.EMPTY_POST.match((r.get("text") or "").strip()):
             r["kind"] = "ignore"               # Truecaller's copy, or "2 new messages" / "📷 Sent a photo": no line

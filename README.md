@@ -64,7 +64,8 @@ What it does, in short:
   minutes, a meeting moved by email but not in the calendar, homework a coach
   set. When homework or practice is due before a session, it offers a block of
   free daytime before it to do it ("Block Thu 17:00–19:00 to practise?"),
-  always asked first. Each card says what it noticed and where, with "✓ Do it" (that one
+  always asked first, and a reminder of the prep steps when notes or mail say
+  what to prepare before an interview, session or call. Each card says what it noticed and where, with "✓ Do it" (that one
   change, with "↩ Undo") and "✋ No". Something settled beyond doubt (both sides
   agreed the exact day and time) is done straight away and you're told, with
   "👁 View" and "↩ Undo". Calendar changes never email anyone and never touch
@@ -414,7 +415,12 @@ informational lists share one card (the ☀️ overview, 🏫 Coming up, 📰 Ne
 Anything in the calendar you go to in person gets its first card at least an
 hour before it starts, or earlier when the trip needs it. Only something
 clearly a short walk from home, or online, gets none; when it's unclear where
-it is, a ⏰ heads-up card comes an hour before.
+it is, a ⏰ heads-up card comes an hour before. If the bus you planned to take
+runs five minutes or more late, a ⚠️ card says so before you leave (from the
+live feed). Half an hour in, the 🏠 card says when to leave for home and which
+bus, with the live arrivals; "⏰ 30 min" puts it up again then, looked up
+afresh, and 🗺 Routes home opens Google Maps to `home_address` under `[travel]`
+(or Maps' own saved Home).
 
 ## Morning summary
 
@@ -569,6 +575,7 @@ notifications are swiped; Gmail's stay, except an unlikely one's once it's read.
 Every verdict is in `var/secretary/triaged.jsonl`. Tapping a job opens it: the
 posting's own link if the notification had one, else LinkedIn's job search for
 the company and role in the LinkedIn app, or the email itself in Gmail.
+An app named in `summary_max` (say "Blind") is a line on 🗂 at most, never a card.
 
 An email the secretary showed a card for is then marked read in Gmail and
 Gmail's own notification goes, so only the secretary's card is left. Not for

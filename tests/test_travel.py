@@ -165,11 +165,15 @@ class TravelTests(unittest.TestCase):
              "begin": "2026-12-14T12:00"}
         title, text = travel.card("home", t, d(12, 30), {"google_key": "k", "home": "Home"},
                                   live=lambda spec: f"live {spec['lines']}", routes=lambda *a, **k: pool)
-        self.assertEqual(title, "🏠 Home from Dentist, centre: 🚌 9 12:40")
-        self.assertEqual(text.splitlines(), ["🚌 9 12:40 from A (direct)", "or later: 🚌 9 12:50 from A",
-                                             "Home about 13:05", "live ['9']"])
+        self.assertEqual(title, "🏠 Leave 12:40 for home: 🚌 9 12:40")     # when to leave, which bus
+        self.assertEqual(text.splitlines(), ["From Dentist, centre: 🚌 9 12:40 from A (direct)",
+                                             "or later: 🚌 9 12:50 from A", "Home about 13:05", "live ['9']"])
         title, text = travel.card("home", t, d(12, 30), {}, live=lambda spec: "")
-        self.assertEqual((title, text), ("🏠 Home from Dentist, centre", "When you're ready: 🗺 Routes home"))
+        self.assertEqual(title, "🏠 Home from Dentist, centre")
+        self.assertIn("Add home", text)                                    # says why there's no bus
+        title, text = travel.card("home", t, d(12, 30), {"google_key": "k", "home": "Home"}, live=lambda spec: "",
+                                  routes=lambda *a, **k: [])
+        self.assertEqual(text, "When you're ready: 🗺 Routes home")
 
     def test_live_arrivals_at_the_stop_found_by_position(self):
         now = datetime(2026, 12, 14, 11, 0)
@@ -201,6 +205,73 @@ class TravelTests(unittest.TestCase):
         self.assertIn("destination=City+Centre%2C+Haifa", url)
         labels = [b[0] for b in travel.buttons({"key": "61@1", "where": "City Centre, Haifa", "label": "x"})]
         self.assertEqual(labels, ["🗺 Routes"])         # no ✓ Leaving (owner, 2026-12-15)
+
+
+class HomeCardTests(unittest.TestCase):
+    """Owner, 2026-12-15: the way-home card gets "⏰ 30 min", and a warning when the bus to an appointment is late."""
+
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        self.enterContext(mock.patch.object(travel, "STORE", d / "t.json"))
+        self.enterContext(mock.patch.object(travel, "STOPS", d / "stops.json"))
+        self.enterContext(mock.patch.object(travel, "MAILED", d / "mail.json"))
+
+    def test_the_home_card_has_a_30_minute_snooze_and_maps_to_home(self):
+        b = dict(travel.buttons({"key": "61@1", "where": "x", "label": "x"}, "home", {}))
+        self.assertIn("travel-snooze", b["⏰ 30 min"])
+        self.assertIn("destination=Home", b["🗺 Routes home"])           # the saved Home without an address
+        b = dict(travel.buttons({"key": "61@1", "where": "x", "label": "x"}, "home", {"home": "Area, Town"}))
+        self.assertIn("destination=Home", b["🗺 Routes home"])           # not the neighbourhood's middle
+        b = dict(travel.buttons({"key": "61@1", "where": "x", "label": "x"}, "home",
+                                {"home": "Area, Town", "home_address": "Some St 1, Town"}))
+        self.assertIn("destination=Some+St+1%2C+Town", b["🗺 Routes home"])
+
+    def test_snoozed_the_card_comes_again_in_30_minutes_and_once(self):
+        posted = []
+        post = lambda which, t: posted.append((which, t["key"]))           # noqa: E731
+        travel.watch(post, NOW, {6}, {}, rows=[DENTIST_EV], ask=ask_trip())
+        posted.clear()
+        travel.watch(post, datetime(2026, 12, 14, 12, 30), {6}, {}, rows=[], ask=ask_trip())
+        self.assertEqual(posted, [("home", DENTIST_EV["key"])])
+        travel.snooze(DENTIST_EV["key"], 30, datetime(2026, 12, 14, 12, 31))
+        travel.watch(post, datetime(2026, 12, 14, 13, 0), {6}, {}, rows=[], ask=ask_trip())
+        self.assertEqual(len(posted), 1)                                    # not yet
+        travel.watch(post, datetime(2026, 12, 14, 13, 1), {6}, {}, rows=[], ask=ask_trip())
+        travel.watch(post, datetime(2026, 12, 14, 13, 2), {6}, {}, rows=[], ask=ask_trip())
+        self.assertEqual(posted, [("home", DENTIST_EV["key"])] * 2)
+
+    def test_a_late_bus_to_an_appointment_is_warned_about_once(self):
+        trip = {"label": "Dentist", "begin": "2026-12-14T12:00", "leave": "2026-12-14T11:00", "how": "", "backup": "",
+                "live": {"lines": ["9"], "lat": 31.7, "lon": 35.2, "stop": "A", "dep": "2026-12-14T11:10"},
+                "where": "x", "told_ahead": "2026-12-14T10:00"}
+        travel._save({"trips": {"k": trip}})
+        posted, calls = [], []
+
+        def late(spec, now):
+            calls.append(now)
+            return {"line": "9", "minutes": 3 if len(calls) == 1 else 8, "planned": "11:10", "now": "11:18"}
+        post = lambda which, t: posted.append((which, t))                  # noqa: E731
+        for m in (10, 12, 16, 22):
+            travel.watch(post, datetime(2026, 12, 14, 10, m), set(), {}, late=late)
+        self.assertEqual(len(calls), 2)                                     # every 5 minutes, then once warned
+        self.assertEqual([w for w, _ in posted], ["delay"])
+        title, text = travel.card("delay", posted[0][1], datetime(2026, 12, 14, 10, 16))
+        self.assertEqual(title, "⚠️ 9 about 8 min late: Dentist at 12:00")
+        self.assertIn("Planned 11:10 from A, now about 11:18.", text)
+        self.assertFalse(travel.delay_due(trip, datetime(2026, 12, 14, 9, 0)))        # too early to look
+
+    def test_lateness_from_the_live_feed(self):
+        now = datetime(2026, 12, 14, 11, 0)
+        eta = lambda m: (now + timedelta(minutes=m)).astimezone().isoformat()   # noqa: E731
+
+        def get(url):
+            if "nearby" in url:
+                return [{"code": "111", "distance": 40}]
+            return {"visits": {"111": [{"line_name": "9", "eta": eta(16)}, {"line_name": "5", "eta": eta(2)}]}}
+        spec = {"lines": ["9"], "lat": 31.7, "lon": 35.2, "stop": "A", "dep": "2026-12-14T11:10"}
+        self.assertEqual(travel.lateness(spec, now, get),
+                         {"line": "9", "minutes": 6, "planned": "11:10", "now": "11:16"})
+        self.assertIsNone(travel.lateness(spec, now, lambda url: 1 / 0))
 
 
 if __name__ == "__main__":
