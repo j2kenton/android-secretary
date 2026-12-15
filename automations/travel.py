@@ -11,8 +11,9 @@ get that far. For each one that's a trip:
   SLACK_EARLY minutes early, the one before the last (the plan), with the last named as the backup;
   without one, the estimate padded (x PAD + EARLY), and never less than FLOOR minutes ("if it seems to be
   somewhere in [the city], just remind me an hour in advance");
-- a 🚌 card AHEAD minutes before it, and a 🚶 "leave now" card at it, each with 🗺 Routes (Google Maps, by public
-  transport) and ✓ Leaving (kept, with the time: what the next estimates learn from).
+- a 🚌 card AHEAD minutes before it, and a 🚶 "leave now" card at it, each with the bus (line, time, stop) and
+  🗺 Routes (Google Maps, by public transport). No ✓ Leaving button (owner, 2026-12-15: "I don't know why we
+  need the button"): a swipe does as much.
 
 Anything in person gets its first card at least HEADS_UP (an hour) before it starts (owner, 2026-12-15), unless
 it's clearly a short walk from home; an event that may or may not be in person (the judge isn't sure, and the mail
@@ -664,7 +665,9 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
             mins = max(1, round((leave - now).total_seconds() / 60))
             title = f"🚌 Leave at {leave:%H:%M} (in {mins} min): {t['label']} at {begin:%H:%M}"
         lines = [t.get("how") or ""] + ([t["backup"]] if t.get("backup") else [])
-        if not t.get("sure", True):
+        if not t.get("where"):
+            lines.append("I couldn't tell where it is from the calendar: I'm looking in your email.")
+        elif not t.get("sure", True):
             lines.append(f"Not sure exactly where: I took {t['where']}.")
         if t.get("found"):
             lines.append(f"📧 From your email: {t['found']}")
@@ -683,7 +686,10 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
     cfg = config() if cfg is None else cfg
     d = _load()
     trips, seen = d.setdefault("trips", {}), d.setdefault("seen", {})
-    if ids and (rows is not None or now.isoformat() >= d.get("next_look", "")):
+    answered = [k for k in _mailed() if k in seen and unclear(seen[k]) and not seen[k].get("mailed")
+                and int(k.split("@")[1]) > now.timestamp()]       # the mail's answer: looked at now, not in 5 min
+    again: dict[str, dict] = {}                  # trips whose card is out, planned again from the mail
+    if ids and (rows is not None or answered or now.isoformat() >= d.get("next_look", "")):
         rows = rows if rows is not None else events(now, ids)
         if rows is not None:
             d["next_look"] = (now + LOOK_EVERY).isoformat(timespec="seconds")
@@ -703,9 +709,9 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
                 if unclear(v) and not v.get("mailed") and ev["key"] in mailed:
                     found = mailed[ev["key"]]
                     v = seen[ev["key"]] = {**(found or v), "title": ev["title"], "mailed": True}
-                    if found and ev["key"] in trips and not trips[ev["key"]].get("told_ahead") \
-                            and not trips[ev["key"]].get("told_now"):
-                        del trips[ev["key"]]     # planned again from what the mail said
+                    if found and ev["key"] in trips and not trips[ev["key"]].get("heads_up"):
+                        old = trips.pop(ev["key"])  # planned again from what the mail said; a card that's
+                        again[ev["key"]] = {k: old[k] for k in ("told_ahead", "told_now") if old.get(k)}  # out: again
                 elif unclear(v) and not v.get("asked_mail"):
                     if (mail or _look_in_background)({**ev, "notes": v.get("notes", "")}, cfg,
                                                      earlier(ev["title"], d, ev["key"])) is not False:
@@ -732,9 +738,14 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
                                     "leave": p["leave"].isoformat(timespec="minutes"), "how": p["how"],
                                     "backup": p["backup"], "live": p.get("live"), "found": v.get("found", ""),
                                     "planned_at": now.isoformat(timespec="minutes")}
+                trips[ev["key"]].update(again.get(ev["key"], {}))
                 log.info("travel: %s at %s: leave %s (%s)", trips[ev["key"]]["label"], ev["begin"].strftime("%H:%M"),
                          p["leave"].strftime("%H:%M"), p["how"])
     posted = []
+    for k, told in again.items():               # the card that's up, put up again with the bus and the place
+        if told and k in trips and trips[k]["begin"] > now.isoformat():
+            post("now" if told.get("told_now") else "ahead", {**trips[k], "key": k})
+            posted.append(k)
     for which, t in cards_due(d, now):
         post(which, t)
         trips[t["key"]][f"told_{which}"] = now.isoformat(timespec="minutes")
@@ -771,7 +782,7 @@ def buttons(t: dict, which: str = "now", cfg: dict | None = None) -> list[tuple[
     out = [("🗺 Routes", android.cmd_open_url(maps_url(t["where"] or t["label"])))]   # from where the phone is
     if t.get("live"):
         out.append(again)
-    return out + [("✓ Leaving", f"{run} travel-left {key}")]
+    return out
 
 
 def trip(key: str) -> dict | None:

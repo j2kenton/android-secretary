@@ -535,7 +535,7 @@ def session_watch(event=None, calendars: dict | None = None, sessions_cfg: dict 
 
 def travel_watch(event=None, calendars: dict | None = None, **_) -> None:
     """Every minute: when to leave for an appointment by bus, allowing plenty of time, and half an hour in, the
-    way home (travel.py; owner, 2026-12-14). Cards with 🗺 Routes, 🔄 Live and ✓ Leaving."""
+    way home (travel.py; owner, 2026-12-14). Cards with the bus, 🗺 Routes and 🔄 Live."""
     from .. import travel
     cfg = travel.config()
     ids = cal.own_ids(calendars or {}, cfg.get("calendars"))     # default: Personal and Family

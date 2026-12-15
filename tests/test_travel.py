@@ -200,7 +200,7 @@ class TravelTests(unittest.TestCase):
         self.assertIn("travelmode=transit", url)
         self.assertIn("destination=City+Centre%2C+Haifa", url)
         labels = [b[0] for b in travel.buttons({"key": "61@1", "where": "City Centre, Haifa", "label": "x"})]
-        self.assertEqual(labels, ["🗺 Routes", "✓ Leaving"])
+        self.assertEqual(labels, ["🗺 Routes"])         # no ✓ Leaving (owner, 2026-12-15)
 
 
 if __name__ == "__main__":
@@ -357,6 +357,32 @@ class HeadsUpTests(unittest.TestCase):
 
     def test_the_judge_is_told_that_in_doubt_in_person_is_a_trip(self):
         self.assertIn("when in doubt, it's a trip", travel.JUDGE.replace("\\\n", ""))
+
+    def test_a_card_already_out_is_put_up_again_once_the_mail_says_where(self):
+        """Owner, 2026-12-15: the 🚶 card said "I took ." and no bus: the mail's answer came 24s after it."""
+        posted, answer = [], {}
+
+        def mail(ev, cfg, before):
+            answer.update(ev=ev, cfg=cfg, before=before)
+        late = {**UNSURE_EV, "begin": NOW + timedelta(minutes=30)}
+        ask = lambda p: '{"trip": true, "where": "", "label": "Meeting", "minutes": 35, "sure": false}'   # noqa: E731
+        travel.watch(lambda w, t: posted.append((w, t)), NOW, {6}, {}, rows=[late], ask=ask, mail=mail)
+        self.assertEqual([w for w, _ in posted], ["now"])
+        _, text = travel.card("now", posted[0][1], NOW)
+        self.assertIn("I couldn't tell where it is from the calendar", text)
+        self.assertNotIn("I took .", text)
+        travel.look_in_mail(answer["ev"], answer["cfg"], answer["before"], ask=lambda p: (
+            '{"trip": true, "where": "Oak School, Haifa", "label": "Meeting", "minutes": 35, "sure": true, '
+            '"found": "the school\'s email: Oak School"}'))
+        travel.watch(lambda w, t: posted.append((w, t)), NOW + timedelta(minutes=1), {6}, {}, rows=[late], ask=ask,
+                     mail=mail)                                     # a minute later, not at the 5-minute look
+        self.assertEqual([w for w, _ in posted], ["now", "now"])
+        self.assertEqual(posted[1][1]["where"], "Oak School, Haifa")
+        _, text = travel.card("now", posted[1][1], NOW + timedelta(minutes=1))
+        self.assertIn("📧 From your email: the school's email: Oak School", text)
+        travel.watch(lambda w, t: posted.append((w, t)), NOW + timedelta(minutes=2), {6}, {}, rows=[late], ask=ask,
+                     mail=mail)
+        self.assertEqual(len(posted), 2)                            # once
 
 
 class FamilyCalendarTooTests(unittest.TestCase):
