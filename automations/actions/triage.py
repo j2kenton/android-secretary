@@ -187,7 +187,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     if state.get("stripped") != date.today().isoformat():     # once a day: old messages' words go
         state["stripped"] = date.today().isoformat()
         try:
-            n = secretary.strip_old_text() + grp.strip_old_text()
+            n = secretary.strip_old_text() + secretary.strip_old_judged() + grp.strip_old_text()
             if n:
                 log.info("secretary: removed the words of %d messages older than %d days", n, secretary.TEXT_DAYS)
         except OSError as e:

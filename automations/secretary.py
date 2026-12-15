@@ -379,9 +379,23 @@ def strip_old_text(days: int = TEXT_DAYS, now: datetime | None = None, path: Pat
                 r.pop(k, None)
             n += 1
     if n:
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-        tmp.replace(path)
+        write_atomic(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    return n
+
+
+def strip_old_judged(days: int = TEXT_DAYS, now: datetime | None = None) -> int:
+    """The same for judged.jsonl (the review of judged apps): after `days`, a
+    notification's own words go; what was decided and its summary stay."""
+    from datetime import timedelta
+    rows = _read(JUDGED)
+    since = ((now or datetime.now()) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
+    n = 0
+    for r in rows:
+        if r.get("at", "") < since and r.get("text"):
+            r["text"] = ""
+            n += 1
+    if n:
+        write_atomic(JUDGED, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     return n
 
 
@@ -504,23 +518,50 @@ OWN_CARD = ("act_now", "reply", "schedule")      # these get a card each, with b
 
 
 def recent(days: float = 2) -> list[dict]:
-    """Triaged records of the last `days` days (oldest first)."""
-    import json
-    from datetime import datetime, timedelta
-    since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
+    """Triaged records of the last `days` days (oldest first). Read from the end of
+    triaged.jsonl, which only grows: rows are appended about in time order (a row's
+    time is when it was collected, and triage can come a while later), so reading
+    stops a day past `days`."""
+    from datetime import timedelta
+    now = datetime.now()
+    since = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
+    stop = (now - timedelta(days=days + 1)).strftime("%Y-%m-%d %H:%M")
     out = []
     try:
-        with open(TRIAGED, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                if r.get("at", "") >= since:
-                    out.append(r)
+        for line in _lines_from_end(TRIAGED):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            at = r.get("at", "") if isinstance(r, dict) else ""
+            if not at:
+                continue
+            if at >= since:
+                out.append(r)
+            elif at < stop:
+                break
     except OSError:
         pass
+    out.reverse()
     return out
+
+
+def _lines_from_end(path: Path, block: int = 65536):
+    """A file's lines, last first, read a block at a time."""
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        pos, rest = f.tell(), b""
+        while pos > 0:
+            step = min(block, pos)
+            pos -= step
+            f.seek(pos)
+            lines = (f.read(step) + rest).split(b"\n")
+            rest = lines[0]                      # may be the end of a line from the block before
+            for line in reversed(lines[1:]):
+                if line.strip():
+                    yield line.decode("utf-8", "replace")
+        if rest.strip():
+            yield rest.decode("utf-8", "replace")
 
 
 def item_id(r: dict) -> str:

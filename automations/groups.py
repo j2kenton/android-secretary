@@ -826,8 +826,8 @@ def _msg_key(m: dict) -> tuple:
 
 def strip_old_text(days: int = 30, now: datetime | None = None) -> int:
     """The words of group messages handled more than `days` ago leave
-    messages.jsonl (the chat memory keeps what's useful, judged and redacted).
-    Returns how many were stripped."""
+    messages.jsonl (the chat memory keeps what's useful, judged and redacted),
+    and surfaced.jsonl and log.jsonl. Returns how many rows were changed."""
     msgs = _read(MESSAGES)
     since = ((now or datetime.now()) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
     n = 0
@@ -838,7 +838,32 @@ def strip_old_text(days: int = 30, now: datetime | None = None) -> int:
             n += 1
     if n:
         _write(MESSAGES, msgs)
+    return n + _strip_old_surfaced(since) + _trim_log(since)
+
+
+def _strip_old_surfaced(since: str) -> int:
+    """surfaced.jsonl keeps a whole message for a card's forward: after the same
+    days, its words go (the line shown for it stays)."""
+    rows = _read(SURFACED)
+    n = 0
+    for r in rows:
+        if r.get("at", "") < since and r.get("text"):
+            r["text"] = ""
+            n += 1
+    if n:
+        _write(SURFACED, rows)
     return n
+
+
+def _trim_log(since: str) -> int:
+    """log.jsonl (what was decided for each message, for `groups --log`): older
+    entries go, words and all."""
+    path = DIR / LOG.name                    # DIR at call time, as log() writes it
+    rows = _read(path)
+    kept = [r for r in rows if r.get("at", "") >= since]
+    if len(kept) < len(rows):
+        _write(path, kept)
+    return len(rows) - len(kept)
 
 
 def remembered(group: str) -> bool:

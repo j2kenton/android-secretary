@@ -51,6 +51,9 @@ What it does, in short:
   60 days with any sensitive part redacted, then condensed into a short note
   per chat. When only you know the answer, a card offers two replies to pick
   from. `bin/automations memory` shows what's kept; `memory forget NAME` deletes a chat.
+  The logs keep messages' own words 30 days: after that chat messages'
+  words leave `var/secretary/triaged.jsonl` and `judged.jsonl`, and group
+  messages' leave `var/groups/` (summaries and decisions stay).
 - **✨ Proposals**: three times a day the assistant looks over the coming week
   of your calendar next to what came in lately, and raises what a good
   secretary would: a session booked for an hour that was agreed to run 90
