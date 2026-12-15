@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from automations import actions, claude, ideas, secretary
+from automations import actions, claude, ideas, secretary, taps
 
 
 class IdeasTests(unittest.TestCase):
@@ -15,6 +15,7 @@ class IdeasTests(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         mock.patch.object(ideas, "STATE", d / "ideas.json").start()
         mock.patch.object(secretary, "TRIAGED", d / "t.jsonl").start()
+        mock.patch.object(taps, "LOG", d / "taps.log").start()
         now = datetime.now().strftime("%Y-%m-%d %H:%M")
         rows = [{"at": now, "app": "Gmail", "rule_idea": "Add coaching sessions to the calendar"}] * 3
         (d / "t.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))

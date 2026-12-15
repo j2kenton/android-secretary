@@ -62,7 +62,7 @@ class TapsTests(unittest.TestCase):
         self.note("old", "Old card", "swipe", ago_days=40, times=9)  # outside the four weeks
         got = taps.review()
         self.assertEqual(len(got), 2, got)
-        self.assertTrue(any('"Shop: offers": swiped away 5 times' in g for g in got))
+        self.assertTrue(any('"Shop: offers": cleared 5 times' in g for g in got))
         self.assertTrue(any('"Rina": "↪ To Mum" pressed 5 of 6' in g for g in got))
 
     def test_old_lines_go(self):
@@ -70,6 +70,8 @@ class TapsTests(unittest.TestCase):
         self.note("b", "B", "open")
         with taps.LOG.open("a") as f:
             f.write("not a line\n")
+            f.write(f"{int(time.time())} [1, 2]\n{int(time.time())} {{\"nid\": 5, \"what\": \"open\"}}\n")
+        self.assertEqual([r["nid"] for r in taps.read()], ["b"])     # lines not written by us are skipped
         self.assertEqual(taps.trim(), 4)
         self.assertEqual([r["nid"] for r in taps.read()], ["b"])
 

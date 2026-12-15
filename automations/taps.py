@@ -51,9 +51,10 @@ def read(days: float = 28, now: float | None = None) -> list[dict]:
         at, _, raw = line.partition(" ")
         try:
             row = {**json.loads(raw), "at": int(at)}
-        except ValueError:
+        except (ValueError, TypeError):            # not a line of ours: skipped
             continue
-        if isinstance(row, dict) and row["at"] >= since and row.get("what") in ("open", "button", "swipe"):
+        if row["at"] >= since and row.get("what") in ("open", "button", "swipe") \
+                and all(isinstance(row.get(k, ""), str) for k in ("nid", "card", "label")):
             out.append(row)
     return out
 
@@ -96,8 +97,8 @@ def review(days: float = 28, times: int = 4, share: float = 0.8, now: float | No
         swipes = sum(r["what"] == "swipe" for r in rs)
         used = [r for r in rs if r["what"] != "swipe"]
         if swipes >= times and not used:
-            out.append(f"Cards \"{card}\": swiped away {swipes} times in {weeks} weeks and never opened. "
-                       "Stop showing them, or move them onto a summary card")
+            out.append(f"Cards \"{card}\": cleared {swipes} times in {weeks} weeks, never opened and no button "
+                       "pressed (maybe only read in the shade). A line on a summary card instead, or not at all")
             said.add(card)
             continue
         buttons = defaultdict(int)

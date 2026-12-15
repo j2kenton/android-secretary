@@ -250,7 +250,7 @@ def _calendar_text(rows: list[dict]) -> str:
                      + (f" | notes: {r['notes']}" if r.get("notes") else "") for r in rows) or "(nothing)"
 
 
-ZOHO = "com.zoho.mail"
+ZOHO = apps.package("zoho_mail")
 GMAIL = apps.package("gmail")
 
 

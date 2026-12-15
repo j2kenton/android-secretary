@@ -74,12 +74,20 @@ class AppRules(unittest.TestCase):
                          'actions = [{ type = "log" }]\n')
         self.assertTrue(r.matches({"source": "notification", "package": "org.telegram.messenger"}))
         self.assertFalse(r.matches({"source": "notification", "package": "com.whatsapp"}))
+        [r] = self._load('[[rule]]\nname = "chats"\nsource = "notification"\napp = ["telegram", "whatsapp_business"]\n'
+                         'actions = [{ type = "log" }]\n')
+        self.assertTrue(r.matches({"source": "notification", "package": "com.whatsapp.w4b"}))
+        self.assertFalse(r.matches({"source": "notification", "package": "com.whatsapp"}))
+        self.assertFalse(r.matches({"source": "notification"}))
 
     def test_an_unknown_app_or_a_non_notification_rule_is_refused(self):
         with self.assertRaisesRegex(ConfigError, "unknown app 'signal'"):
             self._load('[[rule]]\nname = "x"\nsource = "notification"\napp = "signal"\nactions = []\n')
         with self.assertRaisesRegex(ConfigError, "app is for notification rules"):
             self._load('[[rule]]\nname = "x"\nsource = "sms"\napp = "whatsapp"\nactions = []\n')
+        for bad in ('["whatsapp", "signal"]', '3'):
+            with self.assertRaisesRegex(ConfigError, "unknown app"):
+                self._load(f'[[rule]]\nname = "x"\nsource = "notification"\napp = {bad}\nactions = []\n')
 
     def test_rule_without_app_matches_as_before(self):
         r = Rule(name="any", source="notification", actions=[])

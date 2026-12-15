@@ -16,7 +16,9 @@ from __future__ import annotations
 import hashlib
 import re
 
-ZOHO = "com.zoho.mail"
+from . import apps
+
+ZOHO = apps.package("zoho_mail")
 SUPPORT_HOME = "https://business.facebook.com/business-support-home/"
 SENDERS = re.compile(r"facebookmail\.com|business\.whatsapp\.com|email\.meta\.com", re.I)   # the Zoho card's title is the sender
 TEMPLATE = re.compile(r"templates?|תבנית", re.I)

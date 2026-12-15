@@ -8,7 +8,7 @@ A rule:
     from = ["@child"]            # optional: numbers, or @aliases from private.toml [contacts]
     package = "com.whatsapp"     # optional: notification source only
     app = "whatsapp"             # optional: notification source only, any of the app's packages
-                                 # (the file names in automations/apps/)
+                                 # (the file names in automations/apps/); or a list: ["whatsapp", "telegram"]
     contains_any = ["time"]      # optional: case-insensitive, matched against title + body
     regex = "..."                # optional
     cooldown_seconds = 60        # optional: don't fire again within this window
@@ -45,7 +45,7 @@ class Rule:
     enabled: bool = True
     numbers: set[str] = field(default_factory=set)
     package: str | None = None
-    app: str | None = None    # an app's key (automations/apps/): any of its packages
+    app: tuple[str, ...] = ()  # apps' keys (automations/apps/): any of their packages
     contains_any: list[str] = field(default_factory=list)
     regex: re.Pattern | None = None
     cooldown_seconds: float = 0
@@ -69,7 +69,7 @@ class Rule:
                 return False
         if self.package and event.get("package") != self.package:
             return False
-        if self.app and apps.key_of(event.get("package", "")) != self.app:
+        if self.app and apps.key_of(event.get("package", "")) not in self.app:
             return False
         text = f"{event.get('title', '')}\n{event.get('body', '')}"
         if self.contains_any and not any(w.lower() in text.lower() for w in self.contains_any):
@@ -124,9 +124,11 @@ def load(rules_path: Path, private_path: Path) -> tuple[dict, list[Rule]]:
         at = raw.get("at", [])
         at = [at] if isinstance(at, str) else at
         days = [d.lower()[:3] for d in raw.get("days", [])]
-        if raw.get("app") is not None and raw.get("app") not in apps.APPS:
+        app = raw.get("app", ())
+        app = (app,) if isinstance(app, str) else app
+        if not isinstance(app, (list, tuple)) or (bad := [a for a in app if a not in apps.APPS]):
             raise ConfigError(f"{name}: unknown app {raw.get('app')!r} (have {sorted(apps.APPS)})")
-        if raw.get("app") and raw.get("source") != "notification":
+        if app and raw.get("source") != "notification":
             raise ConfigError(f"{name}: app is for notification rules")
         if raw.get("soon") and raw.get("source") != "clock":
             raise ConfigError(f"{name}: soon = true is for clock rules (they run on a schedule)")
@@ -145,7 +147,7 @@ def load(rules_path: Path, private_path: Path) -> tuple[dict, list[Rule]]:
                 numbers.add(_digits(f))
         rules.append(Rule(
             name=name, source=raw["source"], actions=raw.get("actions", []),
-            enabled=raw.get("enabled", True), numbers=numbers, package=raw.get("package"), app=raw.get("app"),
+            enabled=raw.get("enabled", True), numbers=numbers, package=raw.get("package"), app=tuple(app),
             contains_any=raw.get("contains_any", []),
             regex=re.compile(raw["regex"], re.I) if raw.get("regex") else None,
             cooldown_seconds=raw.get("cooldown_seconds", 0), at=at, days=days,

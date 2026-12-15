@@ -36,7 +36,9 @@ Group the ideas that mean the same thing. Leave out any idea that goes against t
 decisions or that they already turned down (lists below), and ideas for something already
 handled. Of the rest, pick at most {max} that came up at least twice and would save the owner
 the most bother, most useful first. A pattern from the owner's taps (last list) counts as
-having come up more than once, since each one is already repeated.
+having come up more than once, since each one is already repeated. A card cleared without a tap
+may still have been read in the shade: suggest dropping it only if it looks like noise, else
+folding it into a summary.
 
 Output one JSON object per line, no other text:
 {{"title": "<the idea, under 45 chars>", "idea": "<what the automation would do, 1-2 short sentences>",
