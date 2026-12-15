@@ -53,7 +53,7 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(title, "🔋 AI allowance running low")
         self.assertEqual(text.splitlines(), ["✅ Claude: 89% (5h) · 70% (wk)", "🔺 Codex: 90% (5h) · 18% (wk)",
                                              "Secretary: Antigravity (AGY Gemini)"])
-        self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 3h", "usage-snooze 3")])
+        self.assertEqual(buttons, [("🔄 Refresh", "usage-card"), ("💤 30 min", "usage-snooze 0.5")])
         usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
         self.assertEqual(len(usage.check(notify)), 1)                  # used up: a new card
         self.assertEqual(cards[-1][0], "🔋 AI allowance used up:")

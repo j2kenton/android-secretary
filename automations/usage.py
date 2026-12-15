@@ -283,7 +283,7 @@ def switch_target(provider: str, models: dict[str, str], d: dict) -> str:
 
 SHORT = {"Antigravity Gemini": "AGY Gemini", "Antigravity Claude and GPT": "AGY 3rd-pty", "Claude Code": "Claude"}
 WIN = {"5 hours": "5h", "week": "wk"}
-SNOOZE_HOURS = 3
+SNOOZE_HOURS = 0.5      # owner, 2026-12-15: 30 minutes, not 3 hours
 
 
 def card_body(d: dict) -> tuple[list[str], str]:
@@ -338,7 +338,7 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
             body += f": low, switch to {NAMES[to]}?"
             buttons.append((f"🔀 Switch to {NAMES[to]}", f"assistant-switch {to}"))
     if len(buttons) == 1:
-        buttons.append((f"💤 {SNOOZE_HOURS}h", f"usage-snooze {SNOOZE_HOURS}"))
+        buttons.append(("💤 30 min" if SNOOZE_HOURS == 0.5 else f"💤 {SNOOZE_HOURS:g}h", f"usage-snooze {SNOOZE_HOURS:g}"))
     title = "🔋 AI allowance used up:" if any(k.endswith("|out") for k in keys) else \
         "🔋 AI allowance running low" if keys else "🔋 AI allowance"
     notify(title, body, buttons)

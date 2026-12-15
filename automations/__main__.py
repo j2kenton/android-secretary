@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("usage", help="how much of each AI allowance is used (Claude Code, Codex, Antigravity)")
     sub.add_parser("usage-card", help="from the 🔋 card's 🔄: refresh the figures and post the card again")
     sn = sub.add_parser("usage-snooze", help="from the 🔋 card's 💤: no 🔋 card for N hours")
-    sn.add_argument("hours", type=float, nargs="?", default=3)
+    sn.add_argument("hours", type=float, nargs="?", default=0.5)
     sw = sub.add_parser("assistant-switch", help="from a 🔋 card: run the secretary on agy, codex or claude")
     sw.add_argument("provider", choices=["agy", "codex", "claude"])
     cr = sub.add_parser("chat-read", help="after 💬 Open chat: read that chat once, for the chat memory")
