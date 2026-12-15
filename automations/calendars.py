@@ -46,6 +46,30 @@ def words(title: str) -> set[str]:
     return out
 
 
+# The owner's own events are in Personal and Family both (owner, 2026-12-15: "family calendar too as a
+# general rule"; the journey planner read only Personal and missed two Family appointments), and many
+# Personal ones have a copy in Family (calendar_copy.py).
+OWN = ["Personal", "Family"]
+
+
+def own_ids(calendars: dict, names=None) -> list[int]:
+    """The ids of the calendars named (default OWN), in that order: the first one is preferred."""
+    return [int(calendars[n]) for n in (names or OWN) if n in calendars]
+
+
+def one_each(rows: list[dict], order) -> list[dict]:
+    """One row per event that's in several of the calendars (the same title and start, e.g. a Personal
+    event and its Family copy): the one in the calendar earliest in `order` is kept, the rest dropped."""
+    rank = {int(c): i for i, c in enumerate(order)}
+    best: dict[tuple, dict] = {}
+    for r in rows:
+        k = (" ".join(r["title"].casefold().split()), r["begin"])
+        if k not in best or rank.get(int(r["calendar_id"]), 99) < rank.get(int(best[k]["calendar_id"]), 99):
+            best[k] = r
+    keep = {id(r) for r in best.values()}
+    return [r for r in rows if id(r) in keep]
+
+
 def _alike(x: str, y: str) -> bool:
     """The same name spelt two ways: 'Kohen' and 'Cohen' (a Hebrew name in
     English letters has no one spelling)."""

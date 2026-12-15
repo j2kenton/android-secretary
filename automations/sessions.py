@@ -55,8 +55,9 @@ def events(now: datetime, ids, span: timedelta) -> list[dict] | None:
     for r in rows:
         if r["calendar_id"] in ids and not r["all_day"] and not r["declined"] and not r["free"]:
             out.append({"key": _key(r), "event_id": r["event_id"], "title": r["title"].strip(),
-                        "begin": datetime.fromtimestamp(r["begin"] / 1000),
+                        "begin": datetime.fromtimestamp(r["begin"] / 1000), "calendar_id": r["calendar_id"],
                         "end": datetime.fromtimestamp(r["end"] / 1000), "cancelled": r["cancelled"]})
+    out = calendars.one_each(out, ids if isinstance(ids, (list, tuple)) else sorted(ids))   # a copy: once
     return sorted(out, key=lambda e: e["begin"])
 
 

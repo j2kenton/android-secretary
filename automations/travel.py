@@ -2,8 +2,8 @@
 normally do it, if you're super optimistic... a realistic, allowing plenty of time"; "best effort, and if in
 doubt, let's be cautious, allow extra time... we can learn from that and improve as we go").
 
-Every few minutes the next day of the calendars in private.toml [travel] calendars (default: Personal) is read
-from the phone, with each event's location. A new event is looked at once by the assistant: in person, away
+Every few minutes the next day of the calendars in private.toml [travel] calendars (default: Personal and
+Family, an event in both counted once) is read from the phone, with each event's location. A new event is looked at once by the assistant: in person, away
 from home? Where, and roughly how long by public transport, cautiously? Online events (a link for a place) never
 get that far. For each one that's a trip:
 
@@ -145,7 +145,7 @@ def _save(d: dict) -> None:
 
 # --- the calendar -----------------------------------------------------------------------------------------
 
-def events(now: datetime, ids: set[int]) -> list[dict] | None:
+def events(now: datetime, ids) -> list[dict] | None:
     """Timed events starting in the next SPAN in calendars `ids`: [{key, title, begin, location}]; None if
     the phone can't be read."""
     b, e = int(now.timestamp() * 1000), int((now + SPAN).timestamp() * 1000)
@@ -156,7 +156,9 @@ def events(now: datetime, ids: set[int]) -> list[dict] | None:
     return parse_rows(out, ids, now)
 
 
-def parse_rows(out: str, ids: set[int], now: datetime) -> list[dict]:
+def parse_rows(out: str, ids, now: datetime) -> list[dict]:
+    """The timed events to come in calendars `ids` (in order of preference: an event in two is kept once)."""
+    from . import calendars
     rows = []
     for line in out.splitlines():
         m = ROW.search(line)
@@ -167,7 +169,8 @@ def parse_rows(out: str, ids: set[int], now: datetime) -> list[dict]:
             continue
         loc = "" if m["loc"] == "NULL" else m["loc"].strip()
         rows.append({"key": f"{m['event']}@{int(m['begin']) // 1000}", "title": m["title"].strip(),
-                     "begin": begin, "location": loc})
+                     "begin": begin, "location": loc, "calendar_id": int(m["cal"])})
+    rows = calendars.one_each(rows, ids if isinstance(ids, (list, tuple)) else sorted(ids))
     return sorted(rows, key=lambda r: r["begin"])
 
 

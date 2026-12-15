@@ -357,3 +357,39 @@ class HeadsUpTests(unittest.TestCase):
 
     def test_the_judge_is_told_that_in_doubt_in_person_is_a_trip(self):
         self.assertIn("when in doubt, it's a trip", travel.JUDGE.replace("\\\n", ""))
+
+
+class FamilyCalendarTooTests(unittest.TestCase):
+    """Owner, 2026-12-15: two Family-calendar appointments were missed ("Journey Planner, you let me down!"):
+    "yes family calendar too as a general rule"."""
+
+    OUT = ("Row: 0 event_id=6924, title=Speech therapist, begin=1797336900000, end=1797340500000, allDay=0, "
+           "calendar_id=4, eventLocation=, selfAttendeeStatus=0, eventStatus=1\n"
+           "Row: 1 event_id=7212, title=Coaching session (#72694), begin=1797314400000, end=1797318000000, allDay=0, "
+           "calendar_id=4, eventLocation=, selfAttendeeStatus=0, eventStatus=1\n"
+           "Row: 2 event_id=7211, title=Coaching  session (#72694), begin=1797314400000, end=1797318000000, "
+           "allDay=0, calendar_id=6, eventLocation=, selfAttendeeStatus=1, eventStatus=1\n")
+
+    def test_both_calendars_are_read_and_a_copy_counts_once_the_personal_one_kept(self):
+        from automations import calendars
+        ids = calendars.own_ids({"Personal": 6, "Family": 4, "Other": 9})
+        self.assertEqual(ids, [6, 4])
+        rows = travel.parse_rows(self.OUT, ids, datetime.fromtimestamp(1797300000))
+        self.assertEqual([(r["key"], r["calendar_id"]) for r in rows],
+                         [("7211@1797314400", 6), ("6924@1797336900", 4)])
+
+    def test_the_watch_reads_personal_and_family_by_default(self):
+        from automations import actions
+        with mock.patch.object(travel, "config", return_value={}), \
+             mock.patch.object(travel, "watch") as watch:
+            actions.travel_watch(calendars={"Personal": 6, "Family": 4})
+        self.assertEqual(watch.call_args.kwargs["ids"], [6, 4])
+
+    def test_sessions_count_a_copy_once(self):
+        from automations import sessions
+        row = {"event_id": 1, "title": "Coaching", "begin": 1797314400000, "end": 1797318000000, "rrule": "",
+               "original": "", "all_day": False, "declined": False, "free": False, "cancelled": False}
+        rows = [{**row, "calendar_id": 4, "event_id": 2}, {**row, "calendar_id": 6}]
+        with mock.patch.object(sessions.calendar_copy, "instances", return_value=rows):
+            got = sessions.events(datetime.fromtimestamp(1797300000), [6, 4], timedelta(days=1))
+        self.assertEqual([(e["event_id"], e["calendar_id"]) for e in got], [(1, 6)])

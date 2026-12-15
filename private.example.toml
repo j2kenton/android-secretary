@@ -50,7 +50,7 @@ lon = 34.78
 # Google Maps Platform key with the Routes API on (real buses and times; without one, a padded estimate).
 [travel]
 home = "Neighbourhood, City"
-calendars = ["Personal"]
+calendars = ["Personal", "Family"]      # an event in both (a copy) counts once
 # google_key = "..."
 # [travel.places]
 # "physio" = "Street 1, City"

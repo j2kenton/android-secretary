@@ -130,13 +130,14 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
 
     def already_booked(row):
         event = secretary._event(row.get("event"))
-        if not event or not calendars or not calendars.get("Personal"):
+        mine = cal.own_ids(calendars or {})                 # Personal or Family (owner, 2026-12-15)
+        if not event or not mine:
             return False
         start = reminders.local_time(event["start"])
         if start is None:
             return False
         hits = cal.events(start - timedelta(minutes=1), start + timedelta(minutes=1))
-        return any(e["calendar_id"] == calendars["Personal"] and e["begin"] == start
+        return any(e["calendar_id"] in mine and e["begin"] == start
                    and e["title"].strip().casefold() == event["title"].strip().casefold()
                    for e in hits or [])
 

@@ -212,8 +212,9 @@ class EmailStaysEmailTests(unittest.TestCase):
         with mock.patch.object(actions.android, "notify") as notify, \
              mock.patch.object(actions.android, "cmd_calendar_insert", return_value="cal"), \
              mock.patch.object(actions.chat_cards, "_open_chat_button", return_value=("💬 Open chat", "open")), \
-             mock.patch.object(actions.triage, "datetime", wraps=real) as dt:
-            dt.now.return_value = real(2026, 11, 17, 12, 0)
+             mock.patch.object(actions.triage, "datetime", wraps=real) as dt, \
+             mock.patch.object(actions.cards, "datetime", wraps=real) as cdt:     # the ⏰ times: noon, not now
+            dt.now.return_value = cdt.now.return_value = real(2026, 11, 17, 12, 0)
             for r in recs:
                 actions.secretary_card(r, {"": ""})
         labels = [[b[0] for b in c.kwargs["buttons"]] for c in notify.call_args_list]

@@ -29,6 +29,7 @@ from .. import reminders
 from .. import urgent as urg
 from .. import ideas
 from .. import calendar_copy as calcopy
+from .. import calendars as cal
 from . import cards, chat_cards
 
 log = logging.getLogger("automations")
@@ -456,9 +457,10 @@ def _duration(minutes: int) -> str:
 
 
 def _session_ids(calendars: dict, cfg: dict | None) -> set[int]:
-    """The calendars whose sessions are watched ([sessions] calendars, labels from [calendars])."""
+    """The calendars whose sessions are watched ([sessions] calendars, labels from [calendars]; the first
+    is preferred for an event in two)."""
     names = (cfg or {}).get("calendars") or []
-    return {int(calendars[n]) for n in names if n in calendars}
+    return cal.own_ids(calendars, names) if names else []
 
 
 def _sessions_soon(calendars: dict, cfg: dict | None) -> list[dict]:
@@ -536,8 +538,7 @@ def travel_watch(event=None, calendars: dict | None = None, **_) -> None:
     way home (travel.py; owner, 2026-12-14). Cards with 🗺 Routes, 🔄 Live and ✓ Leaving."""
     from .. import travel
     cfg = travel.config()
-    names = cfg.get("calendars") or ["Personal"]
-    ids = {int((calendars or {})[n]) for n in names if n in (calendars or {})}
+    ids = cal.own_ids(calendars or {}, cfg.get("calendars"))     # default: Personal and Family
     travel.watch(lambda which, t: travel_card(t, which, cfg), ids=ids, cfg=cfg)
 
 
