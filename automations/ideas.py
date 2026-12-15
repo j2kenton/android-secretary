@@ -4,7 +4,9 @@ once a week (Friday midday).
 The secretary already notes a rule idea for many notifications
 (var/secretary/triaged.jsonl). Once a week Claude groups the week's ideas,
 drops what the owner already decided or turned down, and picks at most three
-that came up more than once. Each gets a card: "✅ Build it" types the idea
+that came up more than once. What the owner keeps doing with cards counts too
+(taps.py): a card always swiped away, or one whose same button is pressed nearly
+every time, is offered as an idea like the others. Each gets a card: "✅ Build it" types the idea
 into the Claude session on the phone (the owner reads it and presses Enter;
 nothing is built or switched on otherwise), "✋ No thanks" means it isn't
 suggested again.
@@ -22,6 +24,7 @@ from .paths import write_atomic
 from . import paths
 from . import claude
 from . import secretary
+from . import taps as taps_log
 
 STATE = secretary.DIR / "ideas.json"
 MAX = 3
@@ -32,7 +35,8 @@ notifications (one per notification, so the same idea repeats in different words
 Group the ideas that mean the same thing. Leave out any idea that goes against the owner's
 decisions or that they already turned down (lists below), and ideas for something already
 handled. Of the rest, pick at most {max} that came up at least twice and would save the owner
-the most bother, most useful first.
+the most bother, most useful first. A pattern from the owner's taps (last list) counts as
+having come up more than once, since each one is already repeated.
 
 Output one JSON object per line, no other text:
 {{"title": "<the idea, under 45 chars>", "idea": "<what the automation would do, 1-2 short sentences>",
@@ -50,7 +54,10 @@ groups already go to digests, WhatsApp's "N messages from N chats" is already hi
 {rules}
 
 This week's ideas (app | idea):
-{ideas}"""
+{ideas}
+
+What the owner kept doing with cards in the last 4 weeks:
+{taps}"""
 
 
 def _load() -> dict:
@@ -88,14 +95,16 @@ def _rules() -> str:
 
 def pick(decided: list[str] = (), model: str = "sonnet", ask=None) -> list[dict]:
     """This week's best ideas: [{id, title, idea, seen}]."""
-    notes = week_ideas()
-    if not notes:
+    notes, tapped = week_ideas(), taps_log.review()
+    taps_log.trim()
+    if not notes and not tapped:
         return []
     st = _load()
     declined = [f"- {d['title']}: {d['idea']}" for d in st.get("declined", [])]
     prompt = PROMPT.format(max=MAX, about=owner.about(), decided="\n".join(f"- {d}" for d in decided) or "(none)",
                            declined="\n".join(declined) or "(none)", rules=_rules(),
-                           ideas="\n".join(notes[-300:]))
+                           ideas="\n".join(notes[-300:]) or "(none)",
+                           taps="\n".join(f"- {t}" for t in tapped) or "(none)")
     ans = (ask or claude.ask)(prompt, [], model=model, connect_wait=0)
     out = []
     for line in ans.text.splitlines():

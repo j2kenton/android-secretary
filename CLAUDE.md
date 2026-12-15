@@ -61,6 +61,9 @@ it, and say what changed in a line or two. Setting up from scratch is in
   Codex's apps, restricted per run: `assistant.CODEX_TOOLS`); Antigravity has
   none and borrows Codex's (`connector_provider` can name `"claude"` instead).
 - `var/`: what it remembers (decisions, logs: `var/automations.log`).
+- `var/taps.log`: what the owner did with each card with an id (open, button,
+  swipe), written by the card's own shell commands (`automations/taps.py`). The
+  weekly 💡 Ideas card turns repeated patterns into suggestions; it only offers.
 - `var/assistant-notes.md` (private): the owner's standing instructions, shared
   by every assistant (Claude Code, Codex, Antigravity), since each keeps its own
   memory. Read it at the start; when the owner gives a lasting instruction

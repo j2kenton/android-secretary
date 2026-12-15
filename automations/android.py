@@ -18,7 +18,7 @@ import time
 import logging
 
 from .paths import VAR, TESTING, write_atomic
-from . import apps
+from . import apps, taps
 
 log = logging.getLogger(__name__)
 
@@ -131,6 +131,10 @@ def notify(title: str, content: str, *, notif_id: str | None = None,
     if not on_tap:
         log.info("card without a place to open, its text on a tap: %s %s", notif_id or "-", title[:50])
         on_tap = cmd_show_text(title, content)
+    if notif_id:                                 # what the owner does with it, for the weekly ideas (taps.py)
+        on_tap = taps.logged(on_tap, notif_id, title, "open")
+        buttons = [(label, taps.logged(command, notif_id, title, "button", label)) for label, command in buttons]
+        args += ["--on-delete", taps.logged(None, notif_id, title, "swipe")]
     args += ["--action", on_tap]
     if vibrate:
         args += ["--vibrate", vibrate]

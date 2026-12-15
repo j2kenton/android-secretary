@@ -447,6 +447,17 @@ card offers it: "Open with reply" opens the chat (looked up in contacts) with
 the reply typed in, for the owner to edit and send. It never sends anything
 or acts on a notification itself.
 
+On Fridays at midday (the `weekly-ideas` rule) up to three 💡 cards suggest new
+automations: rule ideas that came up more than once that week, and patterns in
+what you do with the cards. Every card with an id notes on the phone, in
+`var/taps.log`, when you open it, press a button or swipe it away (the card's
+title and the button, no message text; lines older than 90 days go). A card
+swiped away 4 times in 4 weeks and never opened, or one whose same button is
+pressed nearly every time, becomes an idea like "stop showing these" or "do
+that without the card". "✅ Build it" types the idea into the Claude session
+for you to read and send; "✋ No thanks" means it isn't offered again. Nothing
+changes by itself. See `automations/taps.py` and `automations/ideas.py`.
+
 Something significant gets a card of its own, however many notifications come
 about it: Claude names the matter each is about (a support case, a bill), and
 notifications on the same matter share one card, listed on it as they come
