@@ -33,6 +33,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 
 from .paths import VAR
+from . import apps
 from . import calendar_copy as calcopy
 from . import claude
 from . import memory
@@ -250,7 +251,7 @@ def _calendar_text(rows: list[dict]) -> str:
 
 
 ZOHO = "com.zoho.mail"
-GMAIL = "com.google.android.gm"
+GMAIL = apps.package("gmail")
 
 
 def _lately(now: datetime, refs: dict | None = None) -> str:

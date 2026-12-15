@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from . import android
+from . import android, apps
 
 
 class Source:
@@ -51,7 +51,8 @@ class SmsSource(Source):
 class NotificationSource(Source):
     """Newly posted notifications from any app (WhatsApp, Family Link, ...).
 
-    Fields: id, key (Android's notification key), package, title, body, when. Ongoing notifications and media players are skipped.
+    Fields: id, key (Android's notification key), package, app (its key in automations/apps/, or ""),
+    title, body, when. Ongoing notifications and media players are skipped.
     """
     name = "notification"
 
@@ -73,6 +74,7 @@ class NotificationSource(Source):
             "id": f"notification:{k}",
             "key": n.get("key", ""),
             "package": n.get("packageName", ""),
+            "app": apps.key_of(n.get("packageName", "")),
             "title": n.get("title", ""),
             "body": n.get("content", ""),
             "when": n.get("when", ""),
@@ -83,7 +85,7 @@ class NotificationSource(Source):
         """WhatsApp chats whose notification just left the shade (most often: the owner tapped it): the chat
         memory reads that chat if it's what's on screen (edits.opened)."""
         wa = {n.get("key", ""): n.get("title", "") for n in current
-              if n.get("packageName") == "com.whatsapp" and not n.get("ongoing")}
+              if n.get("packageName") == apps.package("whatsapp") and not n.get("ongoing")}
         if not current:                             # a failed read: keep what was there
             return
         before = self.state.get("whatsapp")

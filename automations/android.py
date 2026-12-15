@@ -18,6 +18,7 @@ import time
 import logging
 
 from .paths import VAR, TESTING, write_atomic
+from . import apps
 
 log = logging.getLogger(__name__)
 
@@ -342,9 +343,7 @@ def cmd_open_dev_settings() -> str:
 
 # Tasker profile "Intent Received: phoneautomations.MARK_READ" runs AutoNotification
 # Actions with Button Text Filter %button, Package Name Filter %app, Title Filter %chat.
-MARK_READ_BUTTON = {"com.whatsapp": "Mark as read", "org.telegram.messenger": "Mark as Read",
-                    "com.samsung.android.messaging": "Mark as read",
-                    "com.zoho.mail": "Mark as read"}     # pressed only when that email's notification has it
+MARK_READ_BUTTON = {p: a.mark_read for a in apps.APPS.values() if a.mark_read for p in a.packages}
 
 
 def chat_filter(title: str) -> str:
@@ -494,7 +493,7 @@ def mark_read_pinned(package: str, chat: str, key: str) -> bool:
 # Never snoozed: Android keeps a snoozed key snoozed when the app updates it,
 # and snoozing a group summary snoozes every notification under it, so a chat's
 # later messages would vanish unseen and stay unread (2026-11-14, twice).
-NEVER_SNOOZE = ("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger")
+NEVER_SNOOZE = apps.packages("snooze", False)
 
 
 def snooze(key: str, hours: float = 24 * 7) -> bool:
@@ -511,9 +510,8 @@ def snooze(key: str, hours: float = 24 * 7) -> bool:
 LAUNCHERS_FILE = os.path.join(os.path.dirname(ADB_SERIAL_FILE), "launchers.json")
 # Known launch screens; others are looked up once via adb and remembered.
 LAUNCHERS = {"com.anthropic.claude": "com.anthropic.claude/.mainactivity.MainActivity",
-             "com.whatsapp": "com.whatsapp/.Main",
-             "com.google.android.gm": "com.google.android.gm/.ConversationListActivityGmail",
-             "com.sec.android.daemonapp": "com.sec.android.daemonapp/com.samsung.android.weather.app.AppLauncherActivity"}
+             "com.sec.android.daemonapp": "com.sec.android.daemonapp/com.samsung.android.weather.app.AppLauncherActivity",
+             **{p: a.launcher for a in apps.APPS.values() if a.launcher for p in a.packages}}
 
 
 PACKAGES_FILE = os.path.join(os.path.dirname(ADB_SERIAL_FILE), "packages.json")

@@ -10,6 +10,7 @@ from datetime import datetime
 
 from ..paths import VAR
 from .. import android
+from .. import apps
 from .. import digest as dg
 from .. import school as sch
 from .. import reminders
@@ -217,8 +218,8 @@ FAILED = "failed"
 
 
 
-GMAIL = "com.google.android.gm"
-ZOHO = "com.zoho.mail"
+GMAIL = apps.package("gmail")
+ZOHO = apps.package("zoho_mail")
 
 
 
@@ -253,8 +254,8 @@ def _message_deadline(r: dict) -> datetime | None:
 
 
 
-SMS_APPS = ("com.samsung.android.messaging", "com.google.android.apps.messaging")
+SMS_APPS = apps.packages("kind", "sms")
 
 
 
-TELEGRAM = "org.telegram.messenger"
+TELEGRAM = apps.package("telegram")

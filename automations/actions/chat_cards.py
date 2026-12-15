@@ -16,6 +16,7 @@ from datetime import datetime
 from .. import paths
 from ..paths import VAR, write_atomic
 from .. import android
+from .. import apps
 from .. import digest as dg
 from .. import groups as grp
 from .. import school as sch
@@ -42,8 +43,7 @@ def _source_opener(r: dict) -> str | None:
 
 
 
-CHAT_APPS = ("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger",
-             "com.samsung.android.messaging", "com.google.android.apps.messaging")
+CHAT_APPS = apps.packages("chat_card")      # one card per chat or person (automations/apps/)
 
 
 CALL_APPS = ("com.truecaller",)         # its "Missed call" notification names the caller
@@ -181,7 +181,7 @@ def _open_chat_button(r: dict, book: dict) -> tuple[str, str]:
             cmd = android.cmd_open_whatsapp_number(_contacts(book).get(sch.clean(r["title"]), ""))
             if cmd:
                 return ("💬 Open chat", cmd + look)
-    if r.get("package") in ("com.samsung.android.messaging", "com.google.android.apps.messaging"):
+    if r.get("package") in cards.SMS_APPS:
         number = _contacts(book).get(sch.clean(r["title"]), "") or (sch.clean(r["title"]) if re.fullmatch(r"\+?[\d -]{7,}", sch.clean(r["title"])) else "")
         if number:
             return ("💬 Open chat", android.cmd_open_sms_thread(number))

@@ -33,12 +33,13 @@ import time
 from datetime import datetime, timedelta
 
 from . import android
+from . import apps
 from . import claude
 from . import quiet
 
 log = logging.getLogger("automations")
 
-APPS = ("com.whatsapp", "com.samsung.android.messaging", "com.google.android.apps.messaging")
+APPS = apps.packages("urgent")         # the apps whose files say the urgent watch reads them
 COOLDOWN = 300                          # seconds: one alarm and one chat opening per burst
 UNLOCK_WAIT = 20 * 60                   # locked: open the chat when unlocked within this long
 

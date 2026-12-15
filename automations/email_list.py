@@ -26,13 +26,14 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .paths import VAR, write_atomic
+from . import apps
 from . import owner
 from . import claude
 from . import groups as grp
 from .school import clean
 
 STATE = VAR / "email-lists.json"
-GMAIL = "com.google.android.gm"
+GMAIL = apps.package("gmail")
 LINE_MAX = 170
 
 READ_TOOLS = ["ToolSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread"]

@@ -44,6 +44,9 @@ it, and say what changed in a line or two. Setting up from scratch is in
   that wait (see `secretary.triage` and `groups.digest`).
   `bin/automations start|stop|restart|status|logs|doctor` works from Termux and
   from Ubuntu.
+- `automations/apps/`: one file per app the secretary reads (WhatsApp, Telegram,
+  SMS, Gmail, ...), one shape (`App`). The package lists elsewhere come from these
+  files; a test refuses a new list of apps' packages outside them.
 - `rules.toml`: the rules (sources → rules → actions), plus the `[noise]` and
   `[clear]` tables of known noise. Field reference: `automations/rules.py`;
   actions: `ACTIONS` in `automations/actions/__init__.py`, each in the file

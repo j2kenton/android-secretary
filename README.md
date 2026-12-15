@@ -527,6 +527,11 @@ which appends the link to `var/shared.tsv` and shows a toast. It opens nothing.
 
 - **New trigger:** subclass `Source` in `automations/sources.py`, register it
   in `SOURCES`. The first poll only sets a baseline, so old items never fire.
+- **New app** (another messenger or mail app): one file in `automations/apps/`,
+  copied from a close one (`telegram.py`, `gmail.py`): its name, package names and
+  what it is (a chat app gets one card per chat, the chat memory and the 30-day
+  history rule; `urgent`, `snooze`, `mark_read` and `launcher` are there too). It's
+  found by itself, and a rule can name it: `app = "telegram"`.
 - **New action:** a function `(event, **opts)` in the file for its kind in
   `automations/actions/` (its docstring lists them), registered in `ACTIONS`
   in `automations/actions/__init__.py`. Text options may use `{field}`

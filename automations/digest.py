@@ -10,15 +10,14 @@ from __future__ import annotations
 
 import re
 
+from . import apps
+
 from . import owner
 from collections import Counter
 
-# Friendly names for common packages; anything else shows its last segment.
+# Friendly names for other common packages; the messaging apps' come from their files in
+# automations/apps/. Anything else shows its last segment.
 APP_NAMES = {
-    "com.whatsapp": "WhatsApp",
-    "com.google.android.gm": "Gmail",
-    "com.samsung.android.messaging": "Messages",
-    "com.google.android.apps.messaging": "Messages",
     "com.android.phone": "Phone",
     "com.samsung.android.dialer": "Phone",
     "io.heckel.ntfy": "Ensemble (ntfy)",
@@ -27,17 +26,13 @@ APP_NAMES = {
     "com.red.alert": "Red Alert",
     "com.alert.meserhadash": "Home Front alerts",
     "com.wispr.flowapp": "Wispr Flow",
-    "org.telegram.messenger": "Telegram",
     "com.facebook.orca": "Messenger",
     "com.facebook.katana": "Facebook",
     "com.instagram.android": "Instagram",
-    "com.linkedin.android": "LinkedIn",
     "com.google.android.youtube": "YouTube",
     "com.microsoft.emmx": "Edge",
-    "com.zoho.mail": "Zoho Mail",
     "com.android.chrome": "Chrome",
-    "com.microsoft.emmx": "Edge",
-    "com.android.chrome": "Chrome",
+    **apps.names(),
 }
 
 

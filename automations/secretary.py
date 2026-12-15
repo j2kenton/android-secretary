@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .paths import VAR, write_atomic
+from . import apps
 from . import owner
 from . import claude
 from . import script
@@ -578,8 +579,7 @@ def card_lines(records: list[dict], max_lines: int = 6) -> list[str]:
     return lines[:max_lines] + ([f"+{more} more"] if more > 0 else [])
 
 
-CHAT_APPS = ("com.whatsapp", "org.telegram.messenger", "com.samsung.android.messaging",
-             "com.google.android.apps.messaging", "com.linkedin.android")
+CHAT_APPS = apps.packages("chat_words")     # people talking: their words leave after TEXT_DAYS
 
 
 def line(r: dict, today: str | None = None) -> str:
