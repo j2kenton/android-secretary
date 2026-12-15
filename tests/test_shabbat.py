@@ -39,11 +39,11 @@ class ShabbatEnd(unittest.TestCase):
 
     def test_runs_once_after_shabbat(self):
         state = {}
-        with mock.patch.object(actions, "notification_digest") as dig, \
+        with mock.patch.object(actions.mail_cards, "notification_digest") as dig, \
              mock.patch.object(actions.quiet.location, "get", return_value=PLACE), \
              mock.patch.object(actions.quiet.owner, "setting", side_effect=lambda t, k, d=None: (t, k) == ("quiet", "shabbat") or d), \
              mock.patch.object(actions.shabbat, "end", return_value=datetime(2026, 11, 14, 17, 18)), \
-             mock.patch.object(actions, "datetime") as dt:
+             mock.patch.object(actions.mail_cards, "datetime") as dt:
             for t in ((17, 16), (17, 18), (17, 20)):
                 dt.now.return_value = datetime(2026, 11, 14, *t)
                 actions.ACTIONS["after_shabbat"]({}, _state=state, email=True)   # the old name still works
