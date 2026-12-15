@@ -30,6 +30,8 @@ class AndroidError(RuntimeError):
 
 
 def _run(args: list[str], timeout: float = 30) -> str:
+    if TESTING:                            # tests never reach the live phone: they patch what they need
+        raise AndroidError(f"{args[0]}: not run under tests")
     try:
         out = subprocess.run(
             [os.path.join(BIN, args[0]), *args[1:]],
@@ -164,7 +166,11 @@ def adb_shell(command: str, timeout: float = 30) -> bool:
 
 
 def adb_output(command: str, timeout: float = 30) -> str | None:
-    """Like adb_shell, but returns the command's output (None if adb isn't reachable or it failed)."""
+    """Like adb_shell, but returns the command's output (None if adb isn't reachable or it failed).
+    Under tests adb is never reachable, so they never reach the live phone; tests that need an
+    answer patch this function."""
+    if TESTING:
+        return None
     first = "adb devices | awk 'NR>1 && $2==\"device\" {print $1; exit}'"
     script = f"""
 S=$({first})
@@ -245,6 +251,8 @@ ADB_FIXED = "127.0.0.1:5555"
 
 def _proot_bash(script: str, timeout: float) -> str | None:
     """Run `script` with bash in the proot distro (where adb lives); its stdout, or None."""
+    if TESTING:                            # never the live phone's adb from the tests
+        return None
     try:
         out = subprocess.run([PROOT_DISTRO, "login", "ubuntu", "--", "bash", "-c", script],
                              capture_output=True, text=True, timeout=timeout)

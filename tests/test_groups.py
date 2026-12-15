@@ -418,6 +418,7 @@ class GroupTests(unittest.TestCase):
                                return_value=Answer('{"profile": "news", "sure": true, "why": "news channel"}', [], "")), \
              mock.patch.object(actions.android, "mark_read", return_value=False), \
              mock.patch.object(actions.android, "dismiss", return_value=False), \
+             mock.patch.object(actions.android, "notifications", return_value=[]), \
              mock.patch.object(actions.android, "snooze", return_value=True) as snooze:
             actions.group_collect({"package": "org.telegram.messenger", "title": "World News in English",
                                    "body": "📹 Trump: Iran", "key": "t1"}, groups={"profiles": {"news": ".."}}, _state={})

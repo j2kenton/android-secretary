@@ -11,6 +11,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,3 +34,10 @@ VAR = _var()
 TESTING = "unittest" in sys.modules
 PRIVATE = None if TESTING else ROOT / "private.toml"
 RULES = ROOT / ("rules.example.toml" if TESTING else "rules.toml")
+
+# The tests' dates and times (Shabbat, reminders, quiet hours) are Israel wall-clock times, as on
+# the phone: pin that time zone under tests, so they pass on a laptop or a CI runner elsewhere too.
+TEST_TZ = "IST-2IDT,M3.4.4/26,M10.5.0"          # Israel time, as a POSIX TZ string
+if TESTING and hasattr(time, "tzset"):
+    os.environ["TZ"] = TEST_TZ
+    time.tzset()
