@@ -16,8 +16,10 @@ the next one without redoing the digest.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import shlex
+from contextlib import contextmanager
 from pathlib import Path
 
 from .paths import VAR
@@ -47,6 +49,23 @@ def _save(name: str, st: dict) -> None:
     _path(name).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
 
 
+@contextmanager
+def _locked():
+    """One change at a time: a "Next ›" tap and a digest posting at the same moment
+    mustn't undo each other (the seen update coming back)."""
+    DIR.mkdir(parents=True, exist_ok=True)
+    with open(DIR / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _same(line: str) -> str:
+    return " ".join(str(line).casefold().split())
+
+
 def page(pending: list[list]) -> list[tuple[str, str]]:
     """What the card shows: the first update waiting, as [(id, line)] (empty if none)."""
     return [(pending[0][0], pending[0][1])] if pending else []
@@ -58,14 +77,23 @@ def post(name: str, title: str, items, nid: str | None = None, priority: str = "
     forward.PARTNER | forward.ME, "open": a command opening its source}).
     `to`: who an update without its own "to" is forwarded to. on_tap: what tapping
     the card opens for an update without its own "open". Returns the unseen (id, line)s."""
+    with _locked():
+        return _post(name, title, items, nid, priority, on_tap, to)
+
+
+def _post(name, title, items, nid, priority, on_tap, to):
     st = _load(name)
     seen = set(st.get("seen", []))
     before = {p[0]: p[2] for p in st.get("pending", []) if len(p) > 2}
-    pending, targets = [], {}
+    pending, targets, lines = [], {}, set()
     for item in items:
         i, line, meta = item[0], item[1], dict(item[2]) if len(item) > 2 and item[2] else {}
         if i in seen:
             continue
+        if _same(line) in lines:                # the identical update twice: shown once, and the
+            st["seen"] = (st.get("seen", []) + [i])[-3000:]    # copy never comes back after it
+            continue
+        lines.add(_same(line))
         who = meta.get("to") or to
         via = targets.setdefault(who, forward.target(who))
         old = before.get(i) or {}
@@ -111,9 +139,10 @@ def render(name: str) -> None:
 
 def mark_seen(name: str, ids: list[str]) -> None:
     """The owner saw these lines: drop them, show the next page (or nothing)."""
-    st = _load(name)
-    gone = set(ids)
-    st["seen"] = (st.get("seen", []) + [i for i in ids if i not in st.get("seen", [])])[-3000:]
-    st["pending"] = [p for p in st.get("pending", []) if p[0] not in gone]
-    _save(name, st)
-    render(name)
+    with _locked():
+        st = _load(name)
+        gone = set(ids)
+        st["seen"] = (st.get("seen", []) + [i for i in ids if i not in st.get("seen", [])])[-3000:]
+        st["pending"] = [p for p in st.get("pending", []) if p[0] not in gone]
+        _save(name, st)
+        render(name)

@@ -42,6 +42,14 @@ class SummaryTests(unittest.TestCase):
         summaries.mark_seen("t", ["id3"])
         self.remove.assert_called_with("t")
 
+    def test_the_identical_update_twice_is_shown_once_and_never_comes_back(self):
+        summaries.post("t", "Title", [("a", "Road closed"), ("b", "road  closed"), ("c", "Other")])
+        self.assertEqual(self.notify.call_args.args[0], "Title (2)")
+        summaries.mark_seen("t", ["a"])
+        summaries.post("t", "Title", [("a", "Road closed"), ("b", "road  closed"), ("c", "Other")])
+        self.assertEqual(self.shown(), ["Other"])
+        self.assertEqual(self.notify.call_args.args[0], "Title (1)")
+
     def test_each_update_forwards_itself_to_whom_it_concerns(self):
         with mock.patch.object(summaries.forward, "target",
                                side_effect=lambda who: {"partner": "Dana", "me": "group:Notes"}[who]), \

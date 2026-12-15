@@ -321,6 +321,12 @@ sponsored post, a channel promoting itself or its links). Only Offers (above) th
 through "offer" as usual.
 update = the message changes something already surfaced (e.g. "we have enough people now", an event moved or
 cancelled): "line" is the new state, said plainly (e.g. "8:30 football: they have enough players now").
+One story, one line (owner, 2026-12-15: a fire came as seven lines). A new development in a story already
+surfaced (the same fire, attack, strike, storm or affair, from this group or another) is update with that
+item's ref, never another summary or daily: "line" sums up the whole story as it now stands (e.g. "City
+Tower fire: controlled; 14 rescued, 4 hurt, police probing safety gaps"). The same goes for several new
+messages here about one story: only the latest gets a line, covering them all; the others are skip. A story
+that turns serious (now touching the family's safety) is still a card, as usual.
 For a call for help or people, say in "line" when it was posted (e.g. "asked 08:30") so the owner can judge.
 A recent request the owner could act on now (check or do something, help someone, come, lend something), or
 anything that needs doing before the owner would get to a summary, is a card, never summary: by the time the

@@ -137,3 +137,11 @@ class PerksRouteTests(unittest.TestCase):
         self.assertEqual(list(mail_review._match_mail(answer("card", "Change of room"), self.ROUTES, set())), [])
         no_subject = {"school": {**self.ROUTES["school"], "subject": ""}}
         self.assertEqual(list(mail_review._match_mail(answer("card", "Your gift card expires"), no_subject, set())), [])
+
+
+class JobLineTest(unittest.TestCase):
+    def test_a_job_line_names_the_company_even_when_the_takeaway_names_only_the_board(self):
+        jobs = [{"company": "Acme", "role": "Staff Full Stack Engineer", "tier": "maybe"}]
+        self.assertEqual(mail_review.job_line("Indeed suggests a Staff Full Stack Engineer role in Tel Aviv.", jobs),
+                         "Acme: Staff Full Stack Engineer. Indeed suggests a Staff Full Stack Engineer role in Tel Aviv.")
+        self.assertEqual(mail_review.job_line("Acme is hiring a staff engineer.", jobs), "Acme is hiring a staff engineer.")

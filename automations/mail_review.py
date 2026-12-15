@@ -56,7 +56,7 @@ Never infer an omitted time or mark a partial timetable email safe.
 
 Output JSON lines, one decision per individual Gmail message ID. If none, output NONE:
 {{"id":"message ID", "route":"exact route key", "tier":"card|summary|skip|keep|label",
- "title":"short English card title", "line":"specific English takeaway, including all relevant actions and deadlines",
+ "title":"short English card title", "line":"specific English takeaway, including all relevant actions and deadlines (for job mail: the hiring company and role, never only the job board)",
  "safe_read":false, "source_url":"exact source URL or empty", "session":"booking number without # or empty",
  "jobs":[{{"company":"company","role":"exact job title","tier":"focus|maybe|unlikely"}}],
  "event":{{"title":"exact title","start":"YYYY-MM-DDTHH:MM","minutes":30}} or null,
@@ -64,6 +64,16 @@ Output JSON lines, one decision per individual Gmail message ID. If none, output
  "schedule":{{"shul":"name","kind":"weekday|shabbat|holiday|general","parsha":"",
               "first_line":"exact","last_line":"exact","fixed":[{{"section":"","line":"exact"}}]}} or null}}
 """
+
+def job_line(line: str, jobs: list[dict]) -> str:
+    """A job line always says which company: the takeaway alone sometimes names only the job board
+    ("Indeed suggests a Staff Full Stack Engineer role", when it was Navan; owner, 2026-12-15)."""
+    missing = [j for j in jobs if str(j["company"]).casefold() not in line.casefold()]
+    if not missing:
+        return line
+    head = "; ".join(f"{j['company']}: {j['role']}" for j in missing[:3]) + ("; …" if len(missing) > 3 else "")
+    return f"{head}. {line}" if line else head
+
 
 SUMMARY_TITLES = {
     "jobs": "💼 Jobs by email", "school": "🏫 School email", "interviews": "📅 Interview follow-ups",
@@ -240,6 +250,7 @@ def _match_mail(answer, routes, seen, excluded=()):
         if key == "jobs" and isinstance(jobs, list):
             row["jobs"] = [j for j in jobs if isinstance(j, dict) and j.get("company") and j.get("role")
                            and j.get("tier") in ("focus", "maybe", "unlikely")]
+            row["line"] = job_line(row["line"], row["jobs"])
         if key == "jobs" and tier == "skip":
             multi = re.search(r"and (\d+) (?:other )?jobs", subject, re.I)
             expected = 1 + int(multi[1]) if multi else 1
