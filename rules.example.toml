@@ -15,7 +15,8 @@ in_use_poll_seconds = 3     # screen on and unlocked: check more often, and `soo
 
 # A child texts "Can I have (some/more) time please?" when they want more screen
 # time. Open Family Link so the request is right there to approve or not,
-# and leave a card to answer in one tap (it texts only when tapped).
+# and leave a card to answer in one tap (the button sends that text by SMS the
+# moment it's tapped, never before).
 [[rule]]
 name = "child-asks-for-screen-time"
 source = "sms"

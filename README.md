@@ -81,9 +81,13 @@ What it does, in short:
 
 <sub>Sample cards, made-up people and places.</sub>
 
-**Nothing here approves, sends or deletes anything.** Actions only put things in
-front of the owner; anything that sends (a reply, a forward) is a button the
-owner taps, and even then the message opens for them to send.
+**Nothing here approves, sends or deletes anything by itself.** Actions only put
+things in front of the owner; anything that sends is a button the owner taps.
+Replies and forwards open in the chat for them to send. The one exception is an
+SMS card's fixed reply (a `reply_card` reply, like "📤 Send “1” (confirm)" for a
+clinic's confirmation text): its button names the exact text, and tapping it
+sends that text by SMS straight away, then checks it's in the phone's Sent
+messages; if it isn't, Messages opens with it typed in instead.
 
 It needs a lot of access to your phone: read [Safety](#safety) before you
 install it, and the [Disclaimer](#disclaimer).

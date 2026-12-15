@@ -10,7 +10,11 @@ it, and say what changed in a line or two. Setting up from scratch is in
 
 - **Nothing approves, sends or deletes anything by itself.** Actions only put
   things in front of the owner. Anything that sends is a button the owner taps,
-  and even then the message opens for them to send. "Clearing" a notification
+  and replies and forwards open for them to send. The one exception: an SMS
+  `reply_card`'s fixed reply (its button names the text, "📤 Send “1”") is sent
+  by SMS on the tap itself, then checked in Sent (Messages opens with it typed
+  in if it isn't there). Don't add another button that sends on a tap without
+  the owner asking for one. "Clearing" a notification
   means snoozing it or marking the chat read, never deleting a message.
 - **Personal data lives only in `private.toml`, `rules.toml` and `var/`** (all
   git-ignored). Rules refer to people and groups as `@alias` / `@table`. Never
