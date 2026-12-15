@@ -44,7 +44,7 @@ class GroupTests(unittest.TestCase):
             ("QUESTIONS", "q.jsonl"), ("SURFACED", "s.jsonl"), ("TIMES", "t.json"), ("ROUNDUP", "r.json"),
             ("OFFERS", "o.json"))]
         self.patches[0] = mock.patch.object(groups, "DIR", d)
-        self.patches.append(mock.patch.object(actions, "_learn_jid"))     # no adb in tests
+        self.patches.append(mock.patch.object(actions.chat_cards, "_learn_jid"))     # no adb in tests
         for p in self.patches:
             p.start()
 
@@ -234,7 +234,7 @@ class GroupTests(unittest.TestCase):
                  "when": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S")}]
         state = {}
         with mock.patch.object(actions.android, "notifications", return_value=live), \
-             mock.patch.object(actions, "_clear") as clear:
+             mock.patch.object(actions.chat_cards, "_clear") as clear:
             actions.sweep_handled({}, school={}, _state=state)
             actions.sweep_handled({}, school={}, _state=state)               # tried once only
         self.assertEqual([c.args[0]["key"] for c in clear.call_args_list], ["a"])
@@ -323,7 +323,7 @@ class GroupTests(unittest.TestCase):
         self.assertFalse(groups.watched("Aunt Vera"))
         self.assertFalse(groups.collect("Aunt Vera", "", "Привет, как дела"))
         ev = {"package": actions.TELEGRAM, "title": "Aunt Vera", "body": "Привет"}
-        with mock.patch.object(actions, "_clear") as clear, mock.patch.object(groups, "classify") as classify:
+        with mock.patch.object(actions.chat_cards, "_clear") as clear, mock.patch.object(groups, "classify") as classify:
             actions.group_collect(ev, {}, {})
         clear.assert_not_called()
         classify.assert_not_called()
@@ -529,7 +529,7 @@ class MutedGroupTests(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         self.patches = [mock.patch.object(groups, n, d / f) for n, f in (
             ("ASSIGN", "a.json"), ("MESSAGES", "m.jsonl"), ("LOG", "l.jsonl"), ("QUESTIONS", "q.jsonl"))]
-        self.patches += [mock.patch.object(groups, "DIR", d), mock.patch.object(actions, "_learn_jid")]
+        self.patches += [mock.patch.object(groups, "DIR", d), mock.patch.object(actions.chat_cards, "_learn_jid")]
         for p in self.patches:
             p.start()
         groups.assign("Rav Q&A", "muted")
@@ -542,7 +542,7 @@ class MutedGroupTests(unittest.TestCase):
         ev = {"package": "com.whatsapp", "title": "Rav Q&A: ⤷ You got a reply", "body": "R B: it's fine to eat", "key": "k"}
         state = {}
         with mock.patch.object(actions.grp, "parse", return_value=("Rav Q&A", "⤷ You got a reply", "R B: it's fine to eat")), \
-             mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions, "_clear") as clear, \
+             mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions.chat_cards, "_clear") as clear, \
              mock.patch.object(actions.android, "jid_for", return_value=None):
             actions.group_collect(ev, _state=state)
             actions.group_collect(ev, _state=state)            # a repost: no second card
@@ -554,6 +554,6 @@ class MutedGroupTests(unittest.TestCase):
 
     def test_count_header_is_skipped(self):
         with mock.patch.object(actions.grp, "parse", return_value=("Rav Q&A", "", "2 new messages")), \
-             mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions, "_clear") as clear:
+             mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions.chat_cards, "_clear") as clear:
             actions.group_collect({"package": "com.whatsapp", "title": "Rav Q&A", "body": "2 new messages", "key": "k"}, _state={})
         self.assertFalse(card.called or clear.called)

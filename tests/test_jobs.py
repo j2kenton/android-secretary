@@ -106,7 +106,7 @@ class JobChannelTests(unittest.TestCase):
     def test_cleared_and_not_kept_for_the_digest(self):
         with mock.patch.object(actions.grp, "profile_of", return_value="jobs"), \
              mock.patch.object(actions.grp, "collect") as collect, \
-             mock.patch.object(actions, "_clear") as clear:
+             mock.patch.object(actions.chat_cards, "_clear") as clear:
             actions.group_collect(dict(self.EV))
         collect.assert_not_called()
         clear.assert_called_once()

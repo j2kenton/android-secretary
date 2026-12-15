@@ -14,7 +14,7 @@ CALS = {"Personal": 6, "Family": 4}
 
 class ChatCardTests(unittest.TestCase):
     def card(self, r):
-        with mock.patch.object(actions, "_open_chat_button", return_value=("💬 Open chat", "open")), \
+        with mock.patch.object(actions.chat_cards, "_open_chat_button", return_value=("💬 Open chat", "open")), \
              mock.patch.object(actions.cards, "_card_with_reminders") as card:
             actions.chat_card(r, {"": ""}, {})
         return card.call_args

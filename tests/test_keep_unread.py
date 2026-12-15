@@ -21,7 +21,7 @@ class KeepUnreadTest(unittest.TestCase):
             mock.patch.object(grp, name, d / getattr(grp, name).name if name != "DIR" else d).start()
         mock.patch.object(grp, "profile_of", side_effect=lambda g: "homefront" if g in ("Alerts", "Other") else None).start()
         self.live = mock.patch.object(android, "notifications", return_value=[]).start()
-        self.clear = mock.patch.object(actions, "_clear").start()
+        self.clear = mock.patch.object(actions.chat_cards, "_clear").start()
 
     def post(self, text, chat="Alerts", cfg=CFG):
         actions.group_collect({"source": "notification", "package": actions.TELEGRAM, "title": chat,

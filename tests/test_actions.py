@@ -52,7 +52,7 @@ class SpamDedupeTests(unittest.TestCase):
     def run_with(self, live, package):
         from automations import actions
         with mock.patch.object(actions.android, "notifications", return_value=live), \
-             mock.patch.object(actions, "_clear") as clear:
+             mock.patch.object(actions.chat_cards, "_clear") as clear:
             actions.spam_dedupe({"package": package})
         return [c.args[0]["key"] for c in clear.call_args_list]
 
@@ -307,7 +307,7 @@ class SmsNeverSnoozedTests(unittest.TestCase):
         clear = {"by_package": {"com.samsung.android.messaging": ["(?s)^\\W*CardCo\\W*\\n.*פרסומת"]}}
         ev = {"key": self.KEY, "package": "com.samsung.android.messaging", "title": "⁨CardCo⁩",
               "body": "הטבה חדשה! פרסומת"}
-        with mock.patch.object(actions.android, "snooze") as snooze, mock.patch.object(actions, "_clear") as cl:
+        with mock.patch.object(actions.android, "snooze") as snooze, mock.patch.object(actions.chat_cards, "_clear") as cl:
             actions.clear_noise(ev, clear=clear)
         self.assertFalse(snooze.called)
         self.assertEqual(cl.call_args.args[0]["key"], self.KEY)
@@ -325,7 +325,7 @@ class GreetingOnlyTests(unittest.TestCase):
     CFG = {"greetings_only": ["Friend"]}
 
     def run_collect(self, title, body, package="com.samsung.android.messaging"):
-        with mock.patch.object(actions, "_clear") as clear, \
+        with mock.patch.object(actions.chat_cards, "_clear") as clear, \
              mock.patch.object(actions.secretary, "collect", return_value=True) as collect:
             actions.secretary_collect({"package": package, "title": title, "body": body, "key": "k"},
                                       secretary_cfg=self.CFG)

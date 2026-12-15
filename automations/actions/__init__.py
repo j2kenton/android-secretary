@@ -58,7 +58,7 @@ from .. import email_list as elist
 from .. import meta_templates
 from .. import backup
 
-from . import cards, basic
+from . import cards, basic, chat_cards
 from .cards import (  # noqa: F401
     _fmt,
     _enrich,
@@ -104,6 +104,35 @@ from .basic import (  # noqa: F401
     toast,
     log_event,
 )
+from .chat_cards import (  # noqa: F401
+    _source_opener,
+    CHAT_APPS,
+    CALL_APPS,
+    MISSED_CALL,
+    _person,
+    _from_contact,
+    _chat_name,
+    _chat_nid,
+    chat_card,
+    _contacts,
+    _open_chat_button,
+    _chat_jid,
+    whatsapp_reply_card,
+    offer_times_cmd,
+    offer_times,
+    _label,
+    _learn_jid,
+    _clear,
+    is_chat_notification,
+    _clear_orphan_summary,
+    _sms_match,
+    spam_dedupe,
+    clear_noise,
+    RETRY_FILE,
+    retry_later,
+    retry_clears,
+    clear_noise_sweep,
+)
 
 log = logging.getLogger("automations")
 
@@ -119,7 +148,7 @@ def _school_card(r: dict, today=None, forward_to="", label: str = "", school: di
               or ((f"📲 Open {app}", android.cmd_open_app(r["package"])) if app else None)   # e.g. register a lateness
               or cards._forward_button(forward_to, sch.forward_text(r, label, today)))
     if app and r.get("key"):                  # the card replaces the app's own notification
-        _clear({"key": r["key"], "package": r["package"], "title": ""})
+        chat_cards._clear({"key": r["key"], "package": r["package"], "title": ""})
     line = sch.headline(r)
     original = " ".join((r.get("text") or "").split())       # the title is the line: the body shows the message itself
     body = f"{who}\n{original[:220]}{'…' if len(original) > 220 else ''}" if original else f"{line}\n{dg.LTR}{who}"
@@ -242,7 +271,7 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
                 if add:
                     buttons.insert(0, add)
         if row.get("times"):                   # asked when the owner is free: the real free times, copied to paste
-            buttons.insert(0, ("📅 Copy free times", offer_times_cmd(copy=True)))
+            buttons.insert(0, ("📅 Copy free times", chat_cards.offer_times_cmd(copy=True)))
         cards._card_with_reminders(nid, title, row["line"], buttons[:3], "high", which=cards.SNOOZE, about="",
                              opens=("Open email", android.cmd_open_url(url)))      # tapping opens the email
 
@@ -376,7 +405,7 @@ def _carded_keys(notifs: list[dict]) -> set[str]:
     live = {n.get("tag") for n in notifs if n.get("packageName") == "com.termux.api"}
     keys = set()
     for r in secretary.recent(days=2):
-        if r.get("key") and (secretary.item_id(r) in live or _chat_nid(r) in live):
+        if r.get("key") and (secretary.item_id(r) in live or chat_cards._chat_nid(r) in live):
             keys.add(r["key"])
     return keys
 
@@ -568,7 +597,7 @@ def _proposal_opener(p: dict) -> tuple[str, str] | None:
     if src.get("thread"):
         return "the email", android.cmd_open_url(f"https://mail.google.com/mail/u/0/#all/{src['thread']}")
     if src.get("package"):
-        cmd = _source_opener(src)
+        cmd = chat_cards._source_opener(src)
         what = "the chat" if src["package"] == "com.whatsapp" else "the email" if src["package"] in (cards.GMAIL, cards.ZOHO) \
             else "where it came from"
         return (what, cmd) if cmd else None
@@ -825,7 +854,7 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
         return
     if _greeting_only(event, (secretary_cfg or {}).get("greetings_only")):
         log.info("greeting from %s: marked read", sch.clean(event.get("title", "")))
-        _clear(event)                            # marked read, or left in the shade; never snoozed
+        chat_cards._clear(event)                            # marked read, or left in the shade; never snoozed
         return
     if meta_templates.category_change(event):   # Meta put a template in Marketing: its own appeal card
         template_appeal_card(event, (secretary_cfg or {}).get("template_reasons"),
@@ -850,7 +879,7 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
                       or sch.group_of(group, _school_groups(school))):
             return
     if secretary.collect(event, noise, _state) and event.get("package") == "com.whatsapp":
-        _learn_jid(event.get("title", ""))       # while it's live: a reply card can then open this chat
+        chat_cards._learn_jid(event.get("title", ""))       # while it's live: a reply card can then open this chat
 
 
 def template_appeal_card(event, reasons: dict | None = None, where: dict | None = None) -> None:
@@ -933,14 +962,14 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
         if chat in up and entry.get("gist"):
             earlier[chat] = [entry["gist"]]
     for x in reversed(state.get("card", [])):   # oldest first
-        chat = _chat_nid(x)
+        chat = chat_cards._chat_nid(x)
         if chat and _on_summary(x) and x.get("ts", 0) >= now - hold_hours * 3600 \
                 and secretary.item_id(x) not in seen:
             earlier.setdefault(chat, []).append(x.get("summary", ""))
     soon = _sessions_soon(calendars or {}, sessions_cfg) if queued else []
     try:
         records = secretary.triage(names, model, (secretary_cfg or {}).get("decided", []),
-                                   (secretary_cfg or {}).get("judge", {}), chat_of=_chat_nid, earlier=earlier,
+                                   (secretary_cfg or {}).get("judge", {}), chat_of=chat_cards._chat_nid, earlier=earlier,
                                    jobs=(secretary_cfg or {}).get("jobs"), extra=sess.soon_text(soon))
     except claude.ClaudeError as e:
         log.warning("secretary triage failed (queue kept): %s", e)
@@ -963,7 +992,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
             done = r["keep"] == "card" or (bool(r.get("key")) and android.snooze(r["key"]))
             secretary.log_judged(r, bool(done))
             if not done and r.get("key"):
-                retry_later(r["key"])
+                chat_cards.retry_later(r["key"])
     _apps_to_open(records, (secretary_cfg or {}).get("apps"))
     _session_news(records, soon)
     records = _jobs(records, state)
@@ -976,37 +1005,37 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     for r in records:
         # A capped sender's chat (a neighbourhood channel): marked read with
         # the app's own button, whatever it was. If it can't be, it stays in the shade.
-        if r.get("key") and r.get("package") in CHAT_APPS and sch.clean(r.get("title", "")).lower() in capped:
+        if r.get("key") and r.get("package") in chat_cards.CHAT_APPS and sch.clean(r.get("title", "")).lower() in capped:
             r["marked"] = True
-            _clear({"key": r["key"], "package": r["package"], "title": r.get("title", "")})
+            chat_cards._clear({"key": r["key"], "package": r["package"], "title": r.get("title", "")})
     live = {n.get("tag") for n in android.notifications() if n.get("packageName") == "com.termux.api"}
     chats = {k: v for k, v in state.get("chats", {}).items() if k in live}   # a card swiped or tapped: start afresh
     # A chat with a card (one already up, or one this batch makes) takes all
     # its messages, whatever their kind: never a card and a 🗂 line both.
-    carded = (set(chats) | {_chat_nid(r) for r in records if (r["kind"] in secretary.OWN_CARD or _from_contact(r, capped))
+    carded = (set(chats) | {chat_cards._chat_nid(r) for r in records if (r["kind"] in secretary.OWN_CARD or chat_cards._from_contact(r, capped))
                             and not r.get("judged") and not r.get("held")}) - {None}
     for r in records:     # "ignore" (spam, promos): swiped too, no line; "later": on 🗂, so swiped
         if r.get("marked"):
             continue
         if any(_glanced(r, k) for k in ("dismiss", "ignore", "later")) and r.get("key") \
                 and r.get("package") != cards.GMAIL \
-                and _chat_nid(r) not in carded:  # Gmail's are left as they are
+                and chat_cards._chat_nid(r) not in carded:  # Gmail's are left as they are
             android.dismiss(r.get("package", ""), r.get("title", ""), r["key"])
     book: dict = {}
     folded = set()
     matters: dict[str, list[dict]] = {}
     moved = [x for x in reversed(state.get("card", []))       # oldest first
-             if _chat_nid(x) in carded - set(chats) and secretary.item_id(x) not in seen]
+             if chat_cards._chat_nid(x) in carded - set(chats) and secretary.item_id(x) not in seen]
     if moved:                                   # its earlier 🗂 lines move onto the new card
         state["card"] = [x for x in state["card"] if not any(x is m for m in moved)]
         for x in moved:
-            chat_card(x, book, chats, school)
+            chat_cards.chat_card(x, book, chats, school)
     for r in records:
-        nid = _chat_nid(r)
+        nid = chat_cards._chat_nid(r)
         if r.get("judged") or r.get("held") or not (r["kind"] in secretary.OWN_CARD or (nid in carded and r["kind"] != "ignore")):
             continue
         if nid:                                # one card per chat, its messages listed
-            chat_card(r, book, chats, school)
+            chat_cards.chat_card(r, book, chats, school)
             folded.add(id(r))
         elif r.get("matter") and r["kind"] in ("act_now", "reply") and r.get("package") != cards.GMAIL:
             matters.setdefault(r["matter"], []).append(r)
@@ -1027,10 +1056,10 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     # One line per chat: its newest line sums up the chat's lines before it (see triage), which go.
     last = {}
     for r in rest:                              # oldest first
-        if _chat_nid(r) and _on_summary(r):
-            last[_chat_nid(r)] = id(r)
-    rest = [r for r in rest if not (_chat_nid(r) in last and _on_summary(r) and id(r) != last[_chat_nid(r)])]
-    old = [x for x in state.get("card", []) if not (_chat_nid(x) in last and _on_summary(x)
+        if chat_cards._chat_nid(r) and _on_summary(r):
+            last[chat_cards._chat_nid(r)] = id(r)
+    rest = [r for r in rest if not (chat_cards._chat_nid(r) in last and _on_summary(r) and id(r) != last[chat_cards._chat_nid(r)])]
+    old = [x for x in state.get("card", []) if not (chat_cards._chat_nid(x) in last and _on_summary(x)
                                                      and secretary.item_id(x) not in seen)]
     kept = rest + [r for r in old if r.get("ts", 0) >= now - hold_hours * 3600
                    and r.get("package") != cards.GMAIL]          # lines from before email left 🗂 (2026-11-17)
@@ -1040,7 +1069,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     shown = [r for r in reversed(kept) if _on_summary(r)]                        # oldest first
     summaries.post("secretary", "🗂 Secretary",
                    [(secretary.item_id(r), secretary.card_lines([r])[0],
-                     {"to": _forward_to(r), "open": _source_opener(r), "full": r.get("full") or r.get("text")})
+                     {"to": _forward_to(r), "open": chat_cards._source_opener(r), "full": r.get("full") or r.get("text")})
                     for r in shown], nid="secretary")
 
 
@@ -1071,18 +1100,6 @@ def _apps_to_open(records: list[dict], apps: dict | None) -> None:
         pkg = secretary.app_package(r["app_named"], apps, installed)
         if pkg and pkg != r.get("package") and (pkg in installed or pkg in (apps or {}).values()):
             r["open_package"] = pkg
-
-
-def _source_opener(r: dict) -> str | None:
-    """What tapping an update opens: the app its suggestion names (open_package),
-    else its chat for a chat app, else the app it came from."""
-    if r.get("open_package"):
-        return android.cmd_open_app(r["open_package"])
-    if r.get("package") == "com.whatsapp":
-        jid = _chat_jid(r.get("title", ""))
-        if jid:
-            return android.cmd_open_whatsapp_chat(jid)
-    return android.cmd_open_app(r["package"]) if r.get("package") else None
 
 
 
@@ -1118,7 +1135,7 @@ def _jobs(records: list[dict], state: dict) -> list[dict]:
                                      [(f"Open {r.get('app') or 'app'}", android.cmd_open_app(r.get("package", cards.GMAIL)))],
                                      "default", which=cards.SNOOZE, about="")
             changed = True
-        if r.get("key") and r.get("package") not in (cards.GMAIL, *CHAT_APPS):   # a job channel's: marked read already
+        if r.get("key") and r.get("package") not in (cards.GMAIL, *chat_cards.CHAT_APPS):   # a job channel's: marked read already
             android.dismiss(r.get("package", ""), r.get("title", ""), r["key"])
         elif r["job"] == "unlikely" and r.get("key") and _one_job_email(r):
             state.setdefault("jobs_to_mark", []).append(
@@ -1380,7 +1397,7 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
             except android.AndroidError as e:
                 log.warning("contacts unavailable (%s); reply buttons will ask which chat", e)
                 book[""] = ""
-        whatsapp_reply_card(r, book)
+        chat_cards.whatsapp_reply_card(r, book)
         return
     icon = {"act_now": "❗", "reply": "💬", "schedule": "📅"}[r["kind"]]
     add = cards._calendar_button(r) if r["kind"] == "schedule" else None
@@ -1389,7 +1406,7 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     if approve:
         buttons.append(approve)
     elif not (r.get("package") == cards.GMAIL and buttons):   # Gmail's notification opens the email; this would only open the inbox
-        buttons.append(_open_chat_button(r, book))
+        buttons.append(chat_cards._open_chat_button(r, book))
     suggestion = f"📅 {r['calendar']}" if r.get("calendar") else r["suggestion"]
     title, text = f"{icon} {r['summary']}", "\n".join(x for x in (suggestion, f"{dg.LTR}{r['app']} · {r['title']}") if x)
     priority = "high" if r["kind"] == "act_now" else "default"
@@ -1425,327 +1442,10 @@ def matter_card(matter: str, rs: list[dict], matters: dict, book: dict, school: 
     body.append(f"{dg.LTR}{last['app']} · {last['title']}")
     buttons = [("🔗 Open", android.cmd_open_url(url))] if url else []
     buttons.append(cards._approval_button([last.get("title"), last.get("text"), last.get("summary")], school)
-                   or _open_chat_button(last, book))
+                   or chat_cards._open_chat_button(last, book))
     cards._card_with_reminders(_matter_nid(matter), title, "\n".join(body), buttons,
                          "high" if kind == "act_now" else "default", which=cards.SNOOZE, deadline=deadline)
 
-
-CHAT_APPS = ("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger",
-             "com.samsung.android.messaging", "com.google.android.apps.messaging")
-
-
-CALL_APPS = ("com.truecaller",)         # its "Missed call" notification names the caller
-MISSED_CALL = re.compile(r"^missed call\b", re.I)
-
-
-def _person(r: dict) -> str | None:
-    """Who a private message or a missed call is from (the contact's name);
-    None for groups and for other apps."""
-    pkg, title = r.get("package"), sch.clean(r.get("title", ""))
-    if pkg in CALL_APPS and MISSED_CALL.match(title):
-        return sch.clean((r.get("text") or "").split("\n")[0]) or None
-    if pkg in CHAT_APPS and not grp.parse(r.get("title", ""), "", lambda t: False)[0]:
-        return re.sub(r"\s*\(\d+ (?:new )?messages?\)$", "", title) or None
-    return None
-
-
-def _from_contact(r: dict, capped: set[str] = frozenset()) -> bool:
-    """A message from someone in the phone's contacts: always a card of its
-    own, never a 🗂 line, even a "good night" (owner, 2026-12-02). Not spam or
-    promos ("ignore"), not missed calls, not senders kept to the summary."""
-    who = _person(r)
-    return bool(who) and r.get("kind") != "ignore" and r.get("package") not in CALL_APPS \
-        and who.lower() not in capped and who.lower() in android.contact_names()
-
-
-def _chat_name(r: dict) -> str:
-    """The chat a message is from: a WhatsApp group ("Group: Sender") or the person."""
-    group, _s, _t = grp.parse(r.get("title", ""), "", lambda t: False)
-    return group or _person(r) or sch.clean(r.get("title", ""))
-
-
-def _chat_nid(r: dict) -> str | None:
-    """One card per group chat, and one per person across WhatsApp, SMS,
-    Telegram and missed calls (one card per person); None for other apps."""
-    group = grp.parse(r.get("title", ""), "", lambda t: False)[0]
-    if r.get("package") in CHAT_APPS and group:
-        return "chat-" + hashlib.sha1(f"{r['package']}|{group}".encode()).hexdigest()[:10]
-    person = _person(r)
-    return "person-" + hashlib.sha1(person.encode()).hexdigest()[:10] if person else None
-
-
-def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> None:
-    """A chat's card, posted afresh with each message: the messages since the
-    card was last cleared (newest last, up to 6), the latest suggestion, and one
-    button (reply if there's a reply to offer, else open the chat). `chats` maps
-    a live card's id to its lines and updates."""
-    nid = _chat_nid(r)
-    entry = chats.setdefault(nid, {"lines": [], "urgent": False})
-    call = r.get("package") in CALL_APPS
-    icon = "📞 " if call else ""
-    line = f"{r.get('at', '')[11:16]} {icon}{r['summary']}".strip()
-    if cards.EMPTY_POST.match((r.get("text") or "").strip()):    # "3 new messages", "📷 Photo": a stand-in for want of words
-        if not entry["lines"] or entry.get("empty"):
-            entry["lines"] = (entry["lines"] + [line])[-6:]
-            entry["empty"] = True
-    else:
-        if entry.pop("empty", False):          # words at last: the stand-ins go
-            entry["lines"] = []
-        if call:
-            entry["lines"] = (entry["lines"] + [line])[-6:]
-        else:                                  # one summary of the conversation, replaced as it grows (owner, 2026-12-14)
-            at = r.get("at", "")[11:16]
-            first = entry.setdefault("first", at)
-            entry["gist"] = r["summary"]
-            span = f"{first}–{at}" if first and first != at else at
-            calls = [l for l in entry["lines"] if l in entry.get("call_lines", [])]
-            entry["lines"] = calls[-5:] + [f"{span} {r['summary']}".strip()]
-        if call:
-            entry.setdefault("call_lines", []).append(line)
-            entry["call_lines"] = entry["call_lines"][-6:]
-    entry["urgent"] = entry["urgent"] or r["kind"] == "act_now"
-    if call:
-        entry["called"] = True
-    else:                                      # where they last wrote: "Open chat" goes there
-        entry["via"] = {k: r.get(k, "") for k in ("package", "title", "app")}
-    n = entry["count"] = entry.get("count", len(entry["lines"]) - 1) + 1      # all of them, not just the 6 shown
-    what = "updates" if entry.get("called") else "messages"
-    head = f"{'❗' if entry['urgent'] else '💬'} {_chat_name(r)}" + (f" · {n} {what}" if n > 1 else "")
-    body = "\n".join(dg.LTR + l for l in entry["lines"])
-    if r["kind"] in secretary.OWN_CARD:
-        entry["ask"] = r
-    deadlines = (cards._message_deadline(r), reminders.local_time(entry.get("deadline") or ""))
-    deadline = min((d for d in deadlines if d is not None), default=None)
-    if deadline:
-        entry["deadline"] = deadline.isoformat()
-    ask = entry.get("ask") or r                # a "later" message after a question keeps the question
-    if ask.get("suggestion") and ask["kind"] in secretary.OWN_CARD:
-        body += f"\n{dg.LTR}→ {ask['suggestion']}"
-    if ask["kind"] == "schedule" and ask.get("calendar"):
-        body += f"\n{dg.LTR}📅 {ask['calendar']}"
-    if ask["kind"] == "reply" and (ask.get("reply") or ask.get("replies")) and ask.get("package") == "com.whatsapp":
-        whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body, deadline=deadline)
-        return
-    buttons = [_open_chat_button(entry["via"], book)] if entry.get("via") else []
-    add = cards._calendar_button(ask) if ask["kind"] == "schedule" else None
-    if add:                                    # an appointment sent by text or WhatsApp (a clinic's): add it from here
-        buttons.insert(0, add)
-    if entry.get("called"):
-        number = _contacts(book).get(_chat_name(r), "") or (
-            _chat_name(r) if re.fullmatch(r"\+?[\d -]{7,}", _chat_name(r)) else "")
-        if number:
-            buttons.append(("📞 Call back", f"{android.BIN}/termux-telephony-call {shlex.quote(number)}"))
-    if r.get("open_package"):                  # "check it in the Healthfund app": that app, not the text
-        buttons.append((f"📲 Open {r['app_named']}",
-                        android.cmd_open_app(r["open_package"])))
-    if not buttons:
-        buttons = [(f"Open {r['app']}", android.cmd_open_app(r["package"]))]
-    cards._card_with_reminders(nid, head, body, buttons, "high" if entry["urgent"] else "default", which=cards.SNOOZE,
-                         about="", deadline=deadline)
-
-
-def _contacts(book: dict) -> dict:
-    """The contacts (name -> number), read once per run into `book`."""
-    if not book:
-        try:
-            book.update(android.contacts() or {"": ""})
-        except android.AndroidError as e:
-            log.warning("contacts unavailable (%s); chat buttons will open the app", e)
-            book[""] = ""
-    return book
-
-
-def _open_chat_button(r: dict, book: dict) -> tuple[str, str]:
-    """💬 Open chat, straight into the chat: a WhatsApp group by its id, a
-    person by their number from the contacts. The app itself only when neither
-    is known (the label says so)."""
-    if r.get("package") == "com.whatsapp":
-        jid = _chat_jid(r["title"])
-        group = grp.parse(r["title"], "", lambda t: False)[0]
-        look = edits.look(group or sch.clean(r["title"]), _chat_nid(r) or "", bool(group))   # read once, once open
-        if jid:
-            return ("💬 Open chat", android.cmd_open_whatsapp_chat(jid) + look)
-        if not group:
-            cmd = android.cmd_open_whatsapp_number(_contacts(book).get(sch.clean(r["title"]), ""))
-            if cmd:
-                return ("💬 Open chat", cmd + look)
-    if r.get("package") in ("com.samsung.android.messaging", "com.google.android.apps.messaging"):
-        number = _contacts(book).get(sch.clean(r["title"]), "") or (sch.clean(r["title"]) if re.fullmatch(r"\+?[\d -]{7,}", sch.clean(r["title"])) else "")
-        if number:
-            return ("💬 Open chat", android.cmd_open_sms_thread(number))
-    return (f"Open {r['app']}", android.cmd_open_app(r["package"]))
-
-
-def _chat_jid(title: str) -> str | None:
-    """The WhatsApp chat id for a notification title ("Group: Sender" or a contact)."""
-    group, _s, _t = grp.parse(title, "", lambda t: False)
-    return android.jid_for(group or sch.clean(title))
-
-
-def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
-                        head: str | None = None, body: str | None = None,
-                        deadline: datetime | None = None) -> None:
-    """A suggested WhatsApp reply. "✏️ Open with reply" opens that chat: a
-    contact's with the reply typed in, a group's (which can't be prefilled)
-    with the reply copied, to paste. "💬 Open chat" just opens it. Either
-    removes the card. Nothing is sent from here."""
-    nid = nid or "reply-" + secretary.item_id(r)
-    title = r["title"].strip()
-    name = dg.LTR + title
-    _learn_jid(title)
-    jid = _chat_jid(title)
-    group = grp.parse(title, "", lambda t: False)[0]
-    number = None
-    if not group:
-        number = ("+" + jid.split("@")[0]) if jid and jid.endswith("@s.whatsapp.net") else book.get(title)  # WhatsApp's own id first
-
-    def typed(text: str) -> str:
-        """Open the chat with `text` typed in (a group's: copied, to paste); then what the owner really
-        sends there is kept next to it, to learn from (edits.py, owner, 2026-12-14)."""
-        learn = edits.offer(title, r.get("summary", ""), text, key=_chat_nid(r) or "", group=bool(group))
-        if group:
-            return (f"{android.cmd_copy(text)}; {android.cmd_open_whatsapp_chat(jid)}; "
-                    f"{android.BIN}/termux-toast 'Reply copied: paste and send'{learn}") if jid \
-                else android.cmd_whatsapp_reply(text, None) + learn       # chat unknown: WhatsApp asks which chat
-        return android.cmd_whatsapp_reply(text, number) + learn
-
-    options = [] if r.get("reply") else (r.get("replies") or [])[:2]
-    if options:                                 # only the owner knows which: one button each, either opens the chat
-        suggested = " / ".join(options)
-        buttons = [(f"✏️ {_label(o)}", typed(o)) for o in options]
-    else:
-        suggested = r["reply"]
-        look = edits.look(title, _chat_nid(r) or "", bool(group))   # once open, read once for the chat memory
-        second = ("💬 Open chat", android.cmd_open_whatsapp_chat(jid) + look) if jid \
-            else ("📋 Copy reply", android.cmd_copy(r["reply"]))
-        if not jid and not group and android.cmd_open_whatsapp_number(number or ""):
-            second = ("💬 Open chat", android.cmd_open_whatsapp_number(number) + look)
-        buttons = [("✏️ Open with reply", typed(r["reply"])), second]
-    if r.get("times"):                        # asked when the owner is free: the real free times, worked out at the tap
-        buttons.insert(1, ("📅 Offer times", offer_times_cmd(number=number, jid=jid if group else None,
-                                                            hebrew=script.dominant(r.get("text", "")) == "HEBREW")))
-    cards._card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {suggested}",
-                         buttons, "default", which=cards.SNOOZE,
-                         about="", deadline=deadline or cards._message_deadline(r))
-
-
-def offer_times_cmd(number: str | None = None, jid: str | None = None, hebrew: bool = False,
-                    copy: bool = False) -> str:
-    """📅 Offer times (freetime.py): the chat opened with the owner's free times typed in (a group's: copied,
-    to paste; `copy`: just copied, e.g. for an email). Nothing is sent."""
-    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
-    args = (["--to", number] if number else []) + (["--jid", jid] if jid else []) + (["--he"] if hebrew else []) \
-        + (["--copy"] if copy else [])
-    return f"{android.cmd_toast('Working out your free times…')}; {run} offer-times {' '.join(map(shlex.quote, args))}"
-
-
-def offer_times(to: str = "", jid: str = "", hebrew: bool = False, copy: bool = False, minutes: int | None = None) -> int:
-    """From a 📅 Offer times tap: the free times now, into the chat (or the clipboard)."""
-    msg = freetime.offer(minutes=minutes, hebrew=hebrew, zone=copy)
-    if msg is None:
-        android.toast("Couldn't read the calendar: no free times")
-        return 1
-    if jid:
-        cmd = f"{android.cmd_copy(msg)}; {android.cmd_open_whatsapp_chat(jid)}; {android.cmd_toast('Free times copied: paste and send')}"
-    elif copy:
-        cmd = f"{android.cmd_copy(msg)}; {android.cmd_toast('Free times copied: paste them in')}"
-    else:
-        cmd = android.cmd_whatsapp_reply(msg, to or None)
-    subprocess.run(["sh", "-c", cmd], timeout=60)
-    log.info("offer-times: offered %d line(s)", msg.count("\n") - 1)
-    return 0
-
-
-def _label(text: str, n: int = 22) -> str:
-    """A reply as a button label: short enough to fit."""
-    text = " ".join(text.split())
-    if len(text) <= n:
-        return text
-    cut = text[:n + 1]                         # a word ending right at n stays whole
-    return (cut.rsplit(" ", 1)[0] if " " in cut[n // 2:] else cut[:n - 1]).rstrip(" ,.") + "…"
-
-
-def _learn_jid(title: str) -> None:
-    group, _s, _t = grp.parse(title, "", lambda t: False)
-    name = group or sch.clean(title)
-    if name and not android.jid_for(name):
-        android.whatsapp_jids(refresh=True)
-
-
-def _clear(event) -> None:
-    """Get a watched message out of the way: mark it read via Tasker (the app's
-    own button), and if the notification is still there a few seconds later,
-    snooze it (adb). Either can be missing; then it just stays.
-
-    A chat's own notification (WhatsApp's per-chat one, any Telegram one) is
-    never snoozed: Android keeps a snoozed notification snoozed when the app
-    updates it, so every later message in that chat would vanish unseen and
-    stay unread. Nor is it
-    dismissed: if it can't be marked read (tried twice), it stays in the shade
-    and the log says so. Only a notification that went once its "Mark as read"
-    was pressed counts as cleared (better a notification left up than a chat
-    left unread with nothing to show for it)."""
-    import time
-    key, pkg, title = event.get("key"), event.get("package", ""), event.get("title", "")
-    if not key:
-        return
-    name = android.chat_filter(title) or key
-    if pkg in android.NEVER_SNOOZE and not is_chat_notification(pkg, key):
-        return          # WhatsApp's summary: clearing it would take the chats under it too
-
-    def gone(wait: float) -> bool:
-        time.sleep(wait)
-        return not any(n.get("key") == key for n in android.notifications())
-
-    if gone(0):         # already gone (read, swiped): "marked read" would be a guess
-        return
-
-    for _attempt in range(2):                    # a second try: most misses were timing
-        if not android.mark_read(pkg, title, key):
-            break
-        if gone(4):
-            log.info("marked read: %s", name)
-            _clear_orphan_summary(pkg)
-            return
-    if is_chat_notification(pkg, key):
-        # Never a snooze or a dismiss (see above): it stays where it can be seen.
-        log.warning("couldn't mark read %s: left in the shade", name)
-        return
-    if not android.snooze(key):
-        log.info("couldn't clear %s (Tasker didn't, adb not reachable): retried once adb is back", key)
-        retry_later(key)
-        return
-    _clear_orphan_summary(pkg)
-
-
-def is_chat_notification(pkg: str, key: str) -> bool:
-    """A notification the app keeps updating with each new message in one chat.
-    WhatsApp's summary ("…|1|null|…") isn't one. Neither is Telegram's: its id
-    is the account number + 1 (chat ids are large hashes); it carries one
-    chat's title but no "Mark as read", and swiping it takes the chat
-    notifications under it along, unread."""
-    if pkg == cards.TELEGRAM:
-        return key.split("|")[2:3] not in (["1"], ["2"], ["3"])
-    if pkg in cards.SMS_APPS:
-        # One notification per conversation (its tag is the thread), updated with
-        # each SMS: a snoozed promo from the card company would hide its next transaction
-        # alert. Marked read, or left.
-        return True
-    return pkg == "com.whatsapp" and key.split("|")[3:4] != ["null"]
-
-
-def _clear_orphan_summary(pkg: str) -> None:
-    """WhatsApp/Telegram keep a summary ("2 messages from 2 chats") over their
-    chat notifications. Once no chat notification of that app is left, the
-    summary is an empty header: dismiss it too (Tasker, like a swipe). Never a
-    snooze: a snoozed summary hides every chat notification posted under it."""
-    if pkg != "com.whatsapp":                   # Telegram's chat notifications look like summaries
-        return
-    mine = [n for n in android.notifications() if n.get("packageName") == pkg]
-    chats = [n for n in mine if n["key"].split("|")[3:4] != ["null"]]
-    if not chats:
-        for n in mine:
-            android.dismiss(pkg, n.get("title", ""), n["key"])
 
 
 def _collect_and_clear(event, groups: list[str], messages: Path, dismiss: bool) -> None:
@@ -1754,9 +1454,9 @@ def _collect_and_clear(event, groups: list[str], messages: Path, dismiss: bool) 
     if not sch.group_of(event.get("title", ""), groups):
         return
     sch.collect(event.get("title", ""), event.get("body", ""), groups, messages)
-    _learn_jid(event.get("title", ""))           # before clearing: it reads the live notification
+    chat_cards._learn_jid(event.get("title", ""))           # before clearing: it reads the live notification
     if dismiss:
-        _clear(event)
+        chat_cards._clear(event)
 
 
 def _school_groups(school: dict | None) -> list[str]:
@@ -1814,32 +1514,7 @@ def school_digest(event, school: dict | None = None, **_):
     if any(r.get("kind") == "note" for r in new):
         _school_summary_card(school, today)
     for m in sch.to_clear():
-        _clear({"key": m["key"], "package": m.get("package", ""), "title": m.get("title", "")})
-
-
-
-def _sms_match(n: dict) -> tuple[str, str]:
-    """(last 9 digits of the sender, the first 30 letters/digits of the text)."""
-    body = re.sub(r"^\W*(likely )?spam\W*", "", n.get("content", ""), flags=re.I)
-    return re.sub(r"\D", "", n.get("title", ""))[-9:], re.sub(r"\W", "", body)[:30]
-
-
-def spam_dedupe(event, **_):
-    """Truecaller warns about a spam SMS and the Messages app shows the same SMS:
-    keep the warning (it's the protection), mark the plain copy read. Runs on
-    either one arriving, since either can come first."""
-    if event.get("package") not in ("com.truecaller", *cards.SMS_APPS):
-        return
-    live = android.notifications()
-    warned = [_sms_match(n) for n in live if n.get("packageName") == "com.truecaller"
-              and "spam" in n.get("content", "")[:25].lower()]
-    for n in live:
-        if n.get("packageName") not in cards.SMS_APPS:
-            continue
-        num, text = _sms_match(n)
-        if any((num and num == w[0]) or (len(text) >= 12 and text == w[1]) for w in warned):
-            log.info("spam SMS from %s: Truecaller's warning kept, the Messages copy marked read", num or "?")
-            _clear({"key": n["key"], "package": n["packageName"], "title": n.get("title", "")})
+        chat_cards._clear({"key": m["key"], "package": m.get("package", ""), "title": m.get("title", "")})
 
 
 
@@ -1868,14 +1543,14 @@ def group_collect(event, groups: dict | None = None, school: dict | None = None,
         return
     if grp.profile_of(group) in grp.TRIAGED:          # a job channel: secretary_collect queues it for triage
         if dismiss:
-            _clear(event)
+            chat_cards._clear(event)
         return
     keep = ((groups or {}).get("keep_unread") or {}).get(group)
     if keep and dismiss and grp.watched(group) and _left_unread(group, text, keep, event.get("key", "")):
         return
     grp.collect(group, sender, text, "telegram" if telegram else "whatsapp")
     if not telegram:
-        _learn_jid(event.get("title", ""))
+        chat_cards._learn_jid(event.get("title", ""))
     state = _state if _state is not None else {}
     pending = state.setdefault("pending", {})
     if grp.profile_of(group) is None and group not in pending:
@@ -1896,7 +1571,7 @@ def group_collect(event, groups: dict | None = None, school: dict | None = None,
             grp.ask(group, f"Which profile is group \"{group}\"?{guess}")
             _questions_card()
     if dismiss and grp.watched(group):
-        _clear(event)
+        chat_cards._clear(event)
 
 
 def _left_unread(group: str, text: str, pattern: str, key: str) -> bool:
@@ -1962,7 +1637,7 @@ def _muted_card(event, group: str, sender: str, text: str, telegram: bool, _stat
     seen.append(mark)
     del seen[:-200]
     if not telegram:
-        _learn_jid(event.get("title", ""))
+        chat_cards._learn_jid(event.get("title", ""))
     label = sender.lstrip("⤷📣 ").strip() if sender.startswith(("⤷", "📣")) else ""
     who, _, said = text.partition(": ") if ": " in text[:40] else ("", "", text)
     title = f"{'⤷' if sender.startswith('⤷') else '💬'} {who + ' · ' if who else ''}{group}"[:60]
@@ -2010,7 +1685,7 @@ def sweep_handled(event, school: dict | None = None, min_age: float = 60,
         tried.append(mark)
         del tried[:-300]
         log.info("sweep: clearing a leftover notification from %s", group)
-        _clear({"key": n["key"], "package": pkg, "title": title})
+        chat_cards._clear({"key": n["key"], "package": pkg, "title": title})
 
 
 def _distinct(texts: list[str]) -> list[str]:
@@ -2247,73 +1922,6 @@ def _duration(minutes: int) -> str:
     if minutes % 60:
         return f"{minutes} min"
     return f"{minutes // 60} hour" + ("s" if minutes > 60 else "")
-
-
-def clear_noise(event, clear: dict | None = None, **_):
-    """Clear (snooze) a notification that matches the [clear] table: a short,
-    exact list of known noise. Comes back -> cleared again."""
-    n = {"packageName": event.get("package", ""), "title": event.get("title", ""), "content": event.get("body", "")}
-    # A blank one is only cleared from a whole-app entry (some apps post blank ones).
-    whole_app = n["packageName"] in (clear or {}).get("packages", [])
-    if not event.get("key") or not (whole_app or n["title"] or n["content"]) or not dg.is_noise(n, clear):
-        return
-    if n["packageName"] in android.NEVER_SNOOZE:      # would hide the chats' later messages
-        return
-    if n["packageName"] in cards.SMS_APPS:                  # a conversation: marked read, never snoozed
-        _clear(event)
-        return
-    if n["packageName"] == cards.ZOHO:                      # an email: its "Mark as read", else snoozed
-        _clear(event)
-        return
-    if android.snooze(event["key"]):
-        log.info("cleared noise: %s", (n["title"] or n["content"])[:40])
-
-
-# Clears that failed because adb wasn't reachable (after a reboot, until Wireless
-# debugging is back on), tried again by the retry-clears rule once it is. Only
-# snoozable notifications are queued (never a chat's own: see NEVER_SNOOZE).
-RETRY_FILE = VAR / "retry-clears.json"
-
-
-def retry_later(key: str) -> None:
-    if key.split("|")[1:2] and key.split("|")[1] in android.NEVER_SNOOZE:
-        return
-    try:
-        pending = json.loads(RETRY_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pending = {}
-    pending.setdefault(key, time.time())
-    VAR.mkdir(parents=True, exist_ok=True)
-    write_atomic(RETRY_FILE, json.dumps(pending))
-
-
-def retry_clears(event, max_age_hours: float = 24, **_):
-    """Snooze what couldn't be cleared while adb was down, once adb is back.
-    Dropped when it's gone from the shade by itself, or after `max_age_hours`."""
-    try:
-        pending = json.loads(RETRY_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    if not pending or android.adb_output("echo ok", timeout=20) != "ok\n":
-        return                                   # nothing queued, or adb still down: next time
-    live = {n.get("key") for n in android.notifications()}
-    for key, since in list(pending.items()):
-        if key not in live or time.time() - since > max_age_hours * 3600:
-            del pending[key]
-        elif android.snooze(key):
-            log.info("cleared once adb was back: %s", key)
-            del pending[key]
-    write_atomic(RETRY_FILE, json.dumps(pending))
-
-
-def clear_noise_sweep(event, clear: dict | None = None, **_):
-    """The same as clear_noise, for what's already on the phone: noise posted
-    before the daemon started (boot), or that comes back when a snooze runs out
-    without being posted again."""
-    for n in android.notifications():
-        if n.get("key") and not n["key"].startswith("0|com.termux.api|"):   # never our own cards
-            clear_noise({"key": n["key"], "package": n.get("packageName", ""), "title": n.get("title", ""),
-                         "body": n.get("content", "")}, clear=clear)
 
 
 

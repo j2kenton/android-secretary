@@ -235,7 +235,7 @@ class SecretaryTests(unittest.TestCase):
             with mock.patch.object(secretary.claude, "ask", return_value=secretary.claude.Answer(answer, [], "")), \
                  mock.patch.object(actions.android, "notifications",
                                    return_value=[{"packageName": "com.termux.api", "tag": t} for t in live]), \
-                 mock.patch.object(actions, "_chat_jid", return_value=None), \
+                 mock.patch.object(actions.chat_cards, "_chat_jid", return_value=None), \
                  mock.patch.object(actions.android, "contacts", return_value={"Shoshana B": "050-111-2222"}), \
                  mock.patch.object(actions.summaries, "post"), \
                  mock.patch.object(actions.cards, "_own_card") as card:
@@ -265,7 +265,7 @@ class SecretaryTests(unittest.TestCase):
             with mock.patch.object(secretary.claude, "ask", return_value=secretary.claude.Answer(answer, [], "")), \
                  mock.patch.object(actions.android, "notifications",
                                    return_value=[{"packageName": "com.termux.api", "tag": t} for t in live]), \
-                 mock.patch.object(actions, "_chat_jid", return_value=None), \
+                 mock.patch.object(actions.chat_cards, "_chat_jid", return_value=None), \
                  mock.patch.object(actions.android, "contacts", return_value={"James": "050-000-0000"}), \
                  mock.patch.object(actions.summaries, "post") as post, \
                  mock.patch.object(actions.cards, "_own_card") as card:
@@ -533,7 +533,7 @@ class CappedChatReadTests(unittest.TestCase):
                 {"title": "Shop", "package": "com.example", "kind": "later", "text": "sale",
                  "key": "0|com.example|1|null|1", "summary": "s", "suggestion": "", "app": "Shop", "at": "2026-11-20 08:16"}]
         with mock.patch.object(actions.secretary, "triage", return_value=recs), \
-             mock.patch.object(actions, "_clear") as clear, \
+             mock.patch.object(actions.chat_cards, "_clear") as clear, \
              mock.patch.object(actions.android, "dismiss") as dismiss, \
              mock.patch.object(actions.android, "notifications", return_value=[]), \
              mock.patch.object(actions.summaries, "post"):

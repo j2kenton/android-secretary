@@ -93,8 +93,8 @@ class WatchTests(unittest.TestCase):
 
     def test_the_reply_button_starts_the_watch(self):
         r = {"title": "James", "text": "Pray for me", "summary": "James asks for prayers", "reply": "will do!", "package": "com.whatsapp"}
-        with mock.patch.object(actions, "_chat_jid", return_value="972500000000@s.whatsapp.net"), \
-             mock.patch.object(actions, "_learn_jid"), \
+        with mock.patch.object(actions.chat_cards, "_chat_jid", return_value="972500000000@s.whatsapp.net"), \
+             mock.patch.object(actions.chat_cards, "_learn_jid"), \
              mock.patch.object(actions.cards, "_card_with_reminders") as card:
             actions.whatsapp_reply_card(r, {})
         cmd = dict(card.call_args.args[3])["✏️ Open with reply"]
@@ -109,8 +109,8 @@ class WatchTests(unittest.TestCase):
     def test_tapping_the_card_itself_reads_the_chat_too(self):
         """Owner, 2026-12-14: tapping the card (not a button) should let the secretary read the chat."""
         r = {"title": "James", "text": "Pray for me", "summary": "James asks for prayers", "reply": "will do!", "package": "com.whatsapp"}
-        with mock.patch.object(actions, "_chat_jid", return_value="972500000000@s.whatsapp.net"), \
-             mock.patch.object(actions, "_learn_jid"), mock.patch.object(actions, "_contacts", return_value={}), \
+        with mock.patch.object(actions.chat_cards, "_chat_jid", return_value="972500000000@s.whatsapp.net"), \
+             mock.patch.object(actions.chat_cards, "_learn_jid"), mock.patch.object(actions.chat_cards, "_contacts", return_value={}), \
              mock.patch.object(actions.android, "notify") as notify:
             actions.whatsapp_reply_card(r, {})
         self.assertIn("chat-read", notify.call_args.kwargs["on_tap"])

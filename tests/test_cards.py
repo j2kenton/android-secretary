@@ -157,7 +157,7 @@ class ApprovalButtonTests(unittest.TestCase):
         r = {"date": "2026-11-15", "line": "Shira: late to Science, lesson 3", "group": "Mashov", "from": "",
              "text": "הערת התנהגות: הוזן לנועה איחור במדע", "kind": "action",
              "key": "0|com.mashov.main|0|FCM-Notification:1|10509", "package": "com.mashov.main"}
-        with mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions, "_clear") as clear, \
+        with mock.patch.object(actions.cards, "_own_card") as card, mock.patch.object(actions.chat_cards, "_clear") as clear, \
              mock.patch.object(actions.android, "cmd_open_app", side_effect=lambda p: f"open {p}"):
             actions._school_card(r, forward_to="Dana", school={"apps": {"com.mashov.main": "Mashov"}})
         self.assertEqual(card.call_args.args[3][0], ("📲 Open Mashov", "open com.mashov.main"))
@@ -206,7 +206,7 @@ class EmailStaysEmailTests(unittest.TestCase):
             r["package"] = "com.whatsapp"
         with mock.patch.object(actions.android, "notify") as notify, \
              mock.patch.object(actions.android, "cmd_calendar_insert", return_value="cal"), \
-             mock.patch.object(actions, "_open_chat_button", return_value=("💬 Open chat", "open")), \
+             mock.patch.object(actions.chat_cards, "_open_chat_button", return_value=("💬 Open chat", "open")), \
              mock.patch.object(actions, "datetime", wraps=real) as dt:
             dt.now.return_value = real(2026, 11, 17, 12, 0)
             for r in recs:

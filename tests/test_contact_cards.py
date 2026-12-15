@@ -19,7 +19,7 @@ class ContactCardTests(unittest.TestCase):
              mock.patch.object(actions.android, "notifications", return_value=[]), \
              mock.patch.object(actions.android, "contact_names", return_value={"dana cohen"}), \
              mock.patch.object(actions.android, "dismiss") as dismiss, \
-             mock.patch.object(actions, "chat_card") as card, \
+             mock.patch.object(actions.chat_cards, "chat_card") as card, \
              mock.patch.object(actions.summaries, "post") as post:
             actions.secretary_triage({}, _state={})
         lines = [x[1] for c in post.call_args_list if c.args[0] == "secretary" for x in c.args[2]]

@@ -59,7 +59,7 @@ class ButtonTests(unittest.TestCase):
         r = {"title": "Dana", "text": "When are you free this week?", "summary": "Dana asks when you're free",
              "reply": "Let me check", "kind": "reply", "key": "k", "package": "com.whatsapp", "times": True}
         with mock.patch.object(actions.cards, "_card_with_reminders") as card, \
-                mock.patch.object(actions, "_chat_jid", return_value="972500000000@s.whatsapp.net"):
+                mock.patch.object(actions.chat_cards, "_chat_jid", return_value="972500000000@s.whatsapp.net"):
             actions.whatsapp_reply_card(r, {})
         buttons = card.call_args.args[3]
         label, cmd = buttons[1]
