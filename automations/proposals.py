@@ -432,14 +432,19 @@ def parse(text: str, rows: list[dict], now: datetime, lately: dict | None = None
     return out
 
 
+def _words(text: str) -> str:
+    """Its words, lower-case and sorted (a backslash can't be inside an f-string before Python 3.12)."""
+    return " ".join(sorted(re.findall(r"[^\W_]+", text.lower())))
+
+
 def key(p: dict) -> str:
     """The same proposal, however it's worded: one event to the same times, one event added, one thing to do."""
     if p["kind"] == "calendar_change":
         k = f"change|{p['event']}|{p['start']}|{p['end']}"
     elif p["kind"] == "calendar_add":
-        k = f"add|{p['start']}|{' '.join(sorted(re.findall(r'[^\W_]+', p['name'].lower())))}"
+        k = f"add|{p['start']}|{_words(p['name'])}"
     else:
-        k = f"todo|{' '.join(sorted(re.findall(r'[^\W_]+', p['title'].lower())))}"
+        k = f"todo|{_words(p['title'])}"
     return hashlib.sha1(k.encode()).hexdigest()[:12]
 
 
