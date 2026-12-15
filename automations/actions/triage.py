@@ -278,7 +278,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     shown = [r for r in reversed(kept) if _on_summary(r)]                        # oldest first
     summaries.post("secretary", "🗂 Secretary",
                    [(secretary.item_id(r), secretary.card_lines([r])[0],
-                     {"to": _forward_to(r), "open": chat_cards._source_opener(r), "full": r.get("full") or r.get("text")})
+                     {"to": _forward_to(r), "open": chat_cards._source_opener(r), "summary": r.get("summary"),
+                      "full": r.get("full") or r.get("text"), "original": r.get("text") if r.get("full") else None})
                     for r in shown], nid="secretary")
 
 

@@ -27,7 +27,9 @@ What it does, in short:
   to calendar", after a look at your calendars: it says what's already there,
   including an entry at that time with another title ("Family has "D: Dr Cohen"
   then: the same?"). A group post asking you to bring or do something gets
-  "⏰ Remind me" buttons. Nothing is added without your tap.
+  "⏰ Remind me" buttons. A card still up once its ⏰ time has passed is
+  updated in place, without a sound, with a time that still works before the
+  event, or with none when it's too late. Nothing is added without your tap.
 - **A secretary** that suggests how each notification could be handled, so
   repeated suggestions become rules. Confirmations of things you booked
   yourself get no card: if one hasn't reached your calendar half an hour later,
@@ -37,7 +39,9 @@ What it does, in short:
   with "↪ To <partner>" (household things: school, the building, the
   neighbourhood, community events, news, the weather) or "↪ To Me" (work, AI,
   tech; anything in doubt) on the left and "Next ›" on the right. Tapping an
-  update opens its source (the email, the app, the group). Email cards open
+  update opens its source (the email, the app, the group). Where the whole
+  message is kept, the card and what "↪" types in are the summary, a divider,
+  then the whole message (and the notification's own text, when it differs). Email cards open
   the email when tapped and have the same forward button.
 - **Secrets stay on the phone**: before any message is stored or sent to an
   assistant, one-time codes, PINs, passwords, API keys, a link's secret parts

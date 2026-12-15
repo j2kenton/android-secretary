@@ -2,8 +2,9 @@
 "never combine multiple messages in the same notification"; one update is
 easy to read and to forward).
 
-The card shows the first update not yet marked seen. "↪ To …" (left) opens
-WhatsApp with it typed in, for the owner's partner or for the owner
+The card shows the first update not yet marked seen: its summary and, where the
+whole text is kept, a divider and the whole text under it. "↪ To …" (left) opens
+WhatsApp with the same typed in, for the owner's partner or for the owner
 (forward.py); "Next ›" (right) marks it seen and shows the next, and on the
 last one "✓ Done" removes the card. Tapping the card opens the update's source
 when it has one (the email, the app, the group). Swiping the card away marks
@@ -66,6 +67,23 @@ def _same(line: str) -> str:
     return " ".join(str(line).casefold().split())
 
 
+DIVIDER = "─" * 12    # between the summary, the whole text and the original (owner, 2026-12-15)
+
+
+def layers(*parts: str | None) -> str:
+    """The summary first, then the whole text, then the original, each once: a part the
+    same as one before it (a short message is its own summary), or a longer part
+    already inside another (the notification's start, inside the whole text), is left out."""
+    parts = [p.strip() for p in parts if p and str(p).strip()]
+
+    def inside(p: str, q: str, before: bool) -> bool:
+        a, b = _same(p), _same(q)
+        return (a == b and before) or (a != b and len(a) >= 20 and a in b)
+    kept = [p for k, p in enumerate(parts)
+            if not any(inside(p, q, j < k) for j, q in enumerate(parts) if j != k)]
+    return f"\n{DIVIDER}\n".join(kept)
+
+
 def page(pending: list[list]) -> list[tuple[str, str]]:
     """What the card shows: the first update waiting, as [(id, line)] (empty if none)."""
     return [(pending[0][0], pending[0][1])] if pending else []
@@ -74,7 +92,11 @@ def page(pending: list[list]) -> list[tuple[str, str]]:
 def post(name: str, title: str, items, nid: str | None = None, priority: str = "low",
          on_tap: str | None = None, to: str = forward.ME) -> list[tuple[str, str]]:
     """Show the unseen `items`, oldest first: (id, line) or (id, line, {"to":
-    forward.PARTNER | forward.ME, "open": a command opening its source}).
+    forward.PARTNER | forward.ME, "open": a command opening its source, "full": the
+    whole text, "summary": the summary alone (the line without its time and source),
+    "original": the text as it came, when it isn't part of the whole text}). With a whole
+    text, the card and what ↪ sends are the summary, a divider, then the whole text
+    (owner, 2026-12-15: "now the summary, then the whole thing, and then the original").
     `to`: who an update without its own "to" is forwarded to. on_tap: what tapping
     the card opens for an update without its own "open". Returns the unseen (id, line)s."""
     with _locked():
@@ -97,14 +119,18 @@ def _post(name, title, items, nid, priority, on_tap, to):
         who = meta.get("to") or to
         via = targets.setdefault(who, forward.target(who))
         old = before.get(i) or {}
-        full = meta.pop("full", None) or line     # a forward sends the whole original where there is one
-        if (old.get("line"), old.get("to"), old.get("via"), old.get("sent", line)) == (line, who, via, full) \
+        summary, full, original = meta.pop("summary", None), meta.pop("full", None), meta.pop("original", None)
+        sent = layers(summary or line, full, original) if full or original else line
+        body = layers(line, full, original) if full or original else line
+        if (old.get("line"), old.get("to"), old.get("via"), old.get("sent", line)) == (line, who, via, sent) \
                 and old.get("fwd"):
             meta["fwd"] = old["fwd"]            # worked out already: no contacts lookup again
         else:
-            meta["fwd"] = list(forward.button(who, full))
-        if full != line:
-            meta["sent"] = full
+            meta["fwd"] = list(forward.button(who, sent))
+        if sent != line:
+            meta["sent"] = sent
+        if body != line:
+            meta["body"] = body
         meta.update(to=who, line=line, via=via)
         pending.append([i, line, meta])
     st.update(pending=pending, title=title, nid=nid or name, priority=priority, on_tap=on_tap)
@@ -127,6 +153,7 @@ def render(name: str) -> None:
         return
     i, line = pending[0][0], pending[0][1]
     meta = pending[0][2] if len(pending[0]) > 2 else {}
+    line = meta.get("body") or line             # the summary, then the whole text
     if len(line) > MAX_CHARS:
         line = line[:MAX_CHARS - 8] + "… (cut)"
     cmd = f"{shlex.quote(str(ROOT / 'bin' / 'automations'))} seen {shlex.quote(name)} {shlex.quote(i)}"

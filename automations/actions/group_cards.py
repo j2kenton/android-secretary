@@ -433,7 +433,7 @@ def _family_group_summary(group: str, rows: list[dict], today: str) -> None:
     on_tap = android.cmd_open_whatsapp_chat(jid if jid and jid.endswith("@g.us") else None) \
         + edits.look(group, memory.group_key(group), True)
     lines = [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}",
-              {"full": s.get("text")}) for s in rows]
+              {"full": s.get("text"), "summary": s["line"]}) for s in rows]
     summaries.post(nid, f"👨‍👩‍👧 {group} · Updates", lines, nid=nid, on_tap=on_tap)
 
 
@@ -452,7 +452,7 @@ def _groups_summary() -> None:
                    [(s["nid"], f"{s['at'][11:] if s['at'][:10] == today else s['at'][5:]} {s['line']}"
                                f"{grp.source(s.get('group', ''))}",
                      {"to": forward.for_profiles(grp.profile_of(s.get("group", ""))), "open": _group_opener(s),
-                      "full": s.get("text")})
+                      "full": s.get("text"), "summary": s["line"]})
                     for s in other_groups], nid="groups-summary")
 
 

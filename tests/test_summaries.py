@@ -65,12 +65,34 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(fwd, "↪ Forward")
             self.assertIn("android.intent.action.SEND", cmd)                  # its chat id unknown: the picker
 
-    def test_a_forward_sends_the_whole_original_when_there_is_one(self):
+    def test_the_summary_first_then_the_whole_text(self):
+        """Owner, 2026-12-15: "now the summary, then the whole thing, and then the original text":
+        on the card and in what ↪ sends, with a divider between."""
+        D = summaries.DIVIDER
         with mock.patch.object(summaries.forward, "button", side_effect=lambda who, text: ("↪ To Me", text)):
-            summaries.post("news", "📰 News", [("a", "Short line", {"full": "The whole message, every word."}),
+            summaries.post("news", "📰 News", [("a", "07:12 Lunch moved to 13:00 · Dana's group",
+                                               {"full": "Hi all, lunch moves to 13:00 because of the rain.",
+                                                "summary": "Lunch moved to 13:00"}),
                                               ("b", "Only a line")])
             summaries.render("news")
-        self.assertEqual(self.notify.call_args.kwargs["buttons"][0][1], "The whole message, every word.")
+            self.assertEqual(self.shown(), ["07:12 Lunch moved to 13:00 · Dana's group", D,
+                                            "Hi all, lunch moves to 13:00 because of the rain."])
+            self.assertEqual(self.notify.call_args.kwargs["buttons"][0][1],
+                             f"Lunch moved to 13:00\n{D}\nHi all, lunch moves to 13:00 because of the rain.")
+            summaries.mark_seen("news", ["a"])
+            self.assertEqual(self.shown(), ["Only a line"])                   # nothing more: the line alone
+            self.assertEqual(self.notify.call_args.kwargs["buttons"][0][1], "Only a line")
+
+    def test_each_layer_once(self):
+        D = summaries.DIVIDER
+        self.assertEqual(summaries.layers("Rina: ok", "ok"), f"Rina: ok\n{D}\nok")
+        self.assertEqual(summaries.layers("Running late", "running late"), "Running late")       # its own summary
+        self.assertEqual(summaries.layers("Test moved", "Dov's test moved to Sunday. Bring a pen.",
+                                          "Dov's test moved to Sunday."),
+                         f"Test moved\n{D}\nDov's test moved to Sunday. Bring a pen.")         # the original is in it
+        self.assertEqual(summaries.layers("Test moved", "Dov's test moved to Sunday.", "Mum: Dov's test moved"),
+                         f"Test moved\n{D}\nDov's test moved to Sunday.\n{D}\nMum: Dov's test moved")
+        self.assertEqual(summaries.layers("Line", None, ""), "Line")
 
     def test_tapping_opens_the_updates_own_source_else_the_cards(self):
         summaries.post("t", "Family chat", [("a", "one", {"open": "open email"}), ("b", "two")], on_tap="open group")
