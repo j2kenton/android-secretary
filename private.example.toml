@@ -51,6 +51,8 @@ lon = 34.78
 [travel]
 home = "Neighbourhood, City"
 calendars = ["Personal", "Family"]      # an event in both (a copy) counts once
+# home_stop = "32.0853, 34.7818"   # your nearest stop or corner ("lat,lon"): routes start there, not the
+# home_walk = 2                    # neighbourhood's middle; and the minutes on foot to it
 # google_key = "..."
 # [travel.places]
 # "physio" = "Street 1, City"

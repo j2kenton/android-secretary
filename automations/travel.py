@@ -19,6 +19,10 @@ Anything in person gets its first card at least HEADS_UP (an hour) before it sta
 it's clearly a short walk from home; an event that may or may not be in person (the judge isn't sure, and the mail
 doesn't settle it) gets one ⏰ heads-up card an hour before, with no route.
 
+Where trips start: [travel] home_stop, the stop the owner walks to ("lat,lon", or its name), and home_walk,
+the minutes on foot to it (owner, 2026-12-15: a bus from a stop a few minutes' walk away; "home" alone is the
+neighbourhood's middle, nearer another line's stop, and Google picked that one). Without it, "home".
+
 Places the owner goes often: [travel.places] {"words in the title" = "address", or a table {address, minutes}}.
 
 An event that doesn't say enough on its own (owner, 2026-12-15: "maybe we have stored the information somewhere, or
@@ -397,11 +401,28 @@ def summarise(route: dict) -> dict | None:
             "walk": round(walk / 60), "rides": rides, "changes": len(rides) - 1}
 
 
+LATLON = re.compile(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*")
+
+
+def _waypoint(place: str) -> dict:
+    """A Routes API waypoint: "32.08,34.78" is a point, anything else an address."""
+    m = LATLON.fullmatch(place)
+    return {"location": {"latLng": {"latitude": float(m[1]), "longitude": float(m[2])}}} if m else {"address": place}
+
+
+def start(cfg: dict) -> tuple[str, int]:
+    """(where routes start and end, minutes on foot from home to it): the home stop if set, else home."""
+    stop = str(cfg.get("home_stop") or "").strip()
+    if stop:
+        return stop, max(0, int(cfg.get("home_walk", 0) or 0))
+    return cfg.get("home", HOME), 0
+
+
 def google_routes(origin: str, dest: str, when: datetime, key: str, opener=urllib.request.urlopen,
                   depart: bool = False) -> list[dict]:
     """Routes API, by public transport, arriving by `when` (or leaving from it, `depart`): each route
     summarised (summarise)."""
-    body = {"origin": {"address": origin}, "destination": {"address": dest}, "travelMode": "TRANSIT",
+    body = {"origin": _waypoint(origin), "destination": _waypoint(dest), "travelMode": "TRANSIT",
             ("departureTime" if depart else "arrivalTime"): when.astimezone().isoformat(),
             "computeAlternativeRoutes": True, "languageCode": "en", "regionCode": "IL"}
     req = urllib.request.Request(
@@ -480,7 +501,7 @@ def describe(r: dict, pool) -> str:
 def plan(ev: dict, verdict: dict, cfg: dict, routes=None) -> dict:
     """{leave, how, backup}: with Google, pick() from the routes arriving by SLACK_EARLY and BACKUP_EARLY
     before the start; else the padded estimate, never under FLOOR minutes."""
-    begin, home = ev["begin"], cfg.get("home", HOME)
+    begin, (home, walk) = ev["begin"], start(cfg)
     key = cfg.get("google_key", "")
     if key and home and verdict.get("where"):
         routes = routes or google_routes
@@ -491,6 +512,8 @@ def plan(ev: dict, verdict: dict, cfg: dict, routes=None) -> dict:
             log.warning("travel: no Google route for %r (%s)", ev["title"], e)
             pool = []
         main, backup = pick(pool, begin)
+        if main and walk:                        # from the door: the walk to the home stop first
+            main = {**main, "leave": main["leave"] - timedelta(minutes=walk)}
         if main:
             return {"leave": main["leave"], "how": describe(main, pool), "live": live_spec(main, pool),
                     "backup": f"if you miss it: {backup['legs'].split(' → ')[0]}" if backup else ""}
@@ -542,7 +565,7 @@ def home_route(t: dict, cfg: dict, now: datetime, routes=None) -> dict | None:
     """The way home from trip `t`, leaving from about now: the best by arrival home, CHANGE_COST a change,
     less the rail and HOME_ALT_BONUS for each other line that would do; the backup is the next best that leaves
     later. None without a Google key or a route."""
-    key, home = cfg.get("google_key", ""), cfg.get("home", HOME)
+    key, (home, walk) = cfg.get("google_key", ""), start(cfg)
     if not (key and home and t.get("where")):
         return None
     try:
@@ -560,7 +583,8 @@ def home_route(t: dict, cfg: dict, now: datetime, routes=None) -> dict | None:
                 - HOME_ALT_BONUS * min(3, len(alternatives(r, pool))))
     best = min(pool, key=cost)
     later = sorted((r for r in pool if r["depart"] > best["depart"]), key=cost)
-    return {"how": describe(best, pool), "first": best["legs"].split(" → ")[0], "arrive": best["arrive"],
+    return {"how": describe(best, pool), "first": best["legs"].split(" → ")[0],
+            "arrive": best["arrive"] + timedelta(minutes=walk),
             "backup": f"or later: {later[0]['legs'].split(' → ')[0]}" if later else "", "live": live_spec(best, pool)}
 
 

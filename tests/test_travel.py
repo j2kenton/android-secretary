@@ -385,6 +385,33 @@ class HeadsUpTests(unittest.TestCase):
         self.assertEqual(len(posted), 2)                            # once
 
 
+class HomeStopTests(unittest.TestCase):
+    """Owner, 2026-12-15 (with Maps' route from a stop a few minutes' walk away): routes start at the stop
+    the owner walks to, not the neighbourhood's middle, and the walk to it comes first."""
+
+    def test_routes_start_at_the_home_stop_and_leave_allows_the_walk(self):
+        seen = []
+
+        def routes(origin, dest, when, key, depart=False):
+            seen.append(origin)
+            dep = when - timedelta(minutes=20)
+            return [{"leave": dep - timedelta(minutes=travel.WALK_PAD), "depart": dep, "arrive": when,
+                     "legs": f"🚌 18 {dep:%H:%M} from Junction", "walk": 0, "changes": 0,
+                     "rides": [{"line": "18", "rail": False, "from": "Junction", "to": "School",
+                                "dep": dep.isoformat(timespec="minutes"), "lat": None, "lon": None}]}]
+        cfg = {"home": "Neighbourhood, City", "home_stop": "32.1, 34.8", "home_walk": 5, "google_key": "k"}
+        p = travel.plan(DENTIST_EV, {"where": "School, City", "minutes": 30, "sure": True}, cfg, routes)
+        self.assertEqual(seen[0], "32.1, 34.8")
+        self.assertIn("🚌 18", p["how"])
+        plain = travel.plan(DENTIST_EV, {"where": "School, City", "minutes": 30, "sure": True},
+                            {**cfg, "home_stop": ""}, routes)
+        self.assertEqual(seen[-1], "Neighbourhood, City")
+        self.assertEqual(plain["leave"] - p["leave"], timedelta(minutes=5))
+        self.assertEqual(travel._waypoint("32.1, 34.8"),
+                         {"location": {"latLng": {"latitude": 32.1, "longitude": 34.8}}})
+        self.assertEqual(travel._waypoint("Neighbourhood, City"), {"address": "Neighbourhood, City"})
+
+
 class FamilyCalendarTooTests(unittest.TestCase):
     """Owner, 2026-12-15: two Family-calendar appointments were missed ("Journey Planner, you let me down!"):
     "yes family calendar too as a general rule"."""
