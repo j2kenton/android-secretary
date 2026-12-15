@@ -104,9 +104,8 @@ examples of both: `private.example.toml` (every table) and `rules.example.toml`
 with) and the optional packs of rules in [`packs/`](packs/README.md).
 `tests/test_no_private.py` checks every tracked file against your `private.toml`
 (its names, numbers and email addresses, and the extra words in its
-`[public_check]` table), so a slip fails the tests before it's pushed. Claude only
-sees notification text, with no tools, except for the morning email check, which
-can only search and read your Gmail.
+`[public_check]` table), so a slip fails the tests before it's pushed. The next
+section says exactly what the assistant sees.
 
 ## What goes to the assistant, and what stays on the phone
 
