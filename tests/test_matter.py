@@ -27,7 +27,7 @@ class MatterTests(unittest.TestCase):
              mock.patch.object(actions.android, "dismiss"), \
              mock.patch.object(actions.summaries, "post") as post, \
              mock.patch.object(actions.cards, "_card_with_reminders") as card, \
-             mock.patch.object(actions, "secretary_card") as one:
+             mock.patch.object(actions.triage, "secretary_card") as one:
             actions.secretary_triage({}, _state=state)
         return card, one, post
 

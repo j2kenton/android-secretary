@@ -30,7 +30,7 @@ class BookedTests(unittest.TestCase):
              mock.patch.object(actions.cal, "where", return_value=where), \
              mock.patch.object(actions.summaries, "post"), \
              mock.patch.object(actions.cards, "_own_card") as card, \
-             mock.patch.object(actions, "secretary_card") as sec_card:
+             mock.patch.object(actions.triage, "secretary_card") as sec_card:
             actions.secretary_triage({}, calendars={"Personal": 1, "Family": 2}, _state=state)
         return card, sec_card
 
