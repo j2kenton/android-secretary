@@ -338,7 +338,7 @@ def look_in_mail(ev: dict, cfg: dict, before: list[str] | None = None, ask=None)
         d = _mailed()
         d[ev["key"]] = v if v and v.get("found") else {}
         cutoff = (datetime.now() - timedelta(days=2)).timestamp()
-        d = {k: x for k, x in d.items() if int(k.split("@")[1]) >= cutoff}
+        d = {k: x for k, x in d.items() if k == ev["key"] or int(k.split("@")[1]) >= cutoff}   # this one: kept
         write_atomic(MAILED, json.dumps(d, ensure_ascii=False))
     log.info("travel: mail about %r: %s", ev["title"], (v or {}).get("found") or "nothing")
 
