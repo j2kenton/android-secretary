@@ -116,8 +116,9 @@ def open_app(package: str, activity: str | None = None) -> None:
 
 def notify(title: str, content: str, *, notif_id: str | None = None,
            on_tap: str | None = None, buttons: list[tuple[str, str]] = (),
-           priority: str = "high", vibrate: str | None = None, alert_once: bool = False) -> None:
-    """Post a notification. `on_tap` and each button's command are shell
+           priority: str = "high", vibrate: str | None = None, alert_once: bool = False,
+           on_delete: str | None = None) -> None:
+    """Post a notification. `on_delete`: a shell command run when the owner swipes it away (or clears all). `on_tap` and each button's command are shell
     commands Termux runs only when the owner taps them (max 3 buttons). Every card can be tapped (owner,
     2026-12-14): one with nothing better to open shows its whole text."""
     # Android trims single-line content to two lines even when expanded; with a
@@ -134,7 +135,9 @@ def notify(title: str, content: str, *, notif_id: str | None = None,
     if notif_id:                                 # what the owner does with it, for the weekly ideas (taps.py)
         on_tap = taps.logged(on_tap, notif_id, title, "open")
         buttons = [(label, taps.logged(command, notif_id, title, "button", label)) for label, command in buttons]
-        args += ["--on-delete", taps.logged(None, notif_id, title, "swipe")]
+        args += ["--on-delete", taps.logged(on_delete, notif_id, title, "swipe")]
+    elif on_delete:
+        args += ["--on-delete", on_delete]
     args += ["--action", on_tap]
     if vibrate:
         args += ["--vibrate", vibrate]

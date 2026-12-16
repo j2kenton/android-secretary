@@ -96,9 +96,21 @@ class SummaryTests(unittest.TestCase):
 
     def test_tapping_opens_the_updates_own_source_else_the_cards(self):
         summaries.post("t", "Family chat", [("a", "one", {"open": "open email"}), ("b", "two")], on_tap="open group")
-        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open email")
+        self.assertTrue(self.notify.call_args.kwargs["on_tap"].startswith("open email; ("))
         summaries.mark_seen("t", ["a"])
-        self.assertEqual(self.notify.call_args.kwargs["on_tap"], "open group")
+        self.assertTrue(self.notify.call_args.kwargs["on_tap"].startswith("open group; ("))
+
+    def test_a_tap_or_a_swipe_takes_away_only_the_update_shown_and_the_rest_come_back(self):
+        """Owner, 2026-12-16: a tap on "📰 Worth knowing (5)" hid all five."""
+        summaries.post("t", "News", [("a", "one", {"open": "open a"}), ("b", "two"), ("c", "three")])
+        kw = self.notify.call_args.kwargs
+        self.assertIn(" seen t a ", kw["on_tap"] + " ")
+        self.assertIn(" seen t a ", kw["on_delete"] + " ")
+        self.assertFalse(kw["alert_once"])                              # new: it may ring
+        summaries.mark_seen("t", ["a"])                                 # what the swipe runs
+        self.assertEqual(self.notify.call_args.args[0], "News (2)")
+        self.assertTrue(self.notify.call_args.kwargs["alert_once"])     # back at once, quietly
+        self.assertIn(" seen t b ", self.notify.call_args.kwargs["on_delete"] + " ")
 
     def test_a_huge_update_is_cut_and_page_gives_the_one_shown(self):
         summaries.post("t", "Title", [("a", "x" * 5000), ("b", "y")])

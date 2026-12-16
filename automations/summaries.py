@@ -7,8 +7,10 @@ whole text is kept, a divider and the whole text under it. "↪ To …" (left) o
 WhatsApp with the same typed in, for the owner's partner or for the owner
 (forward.py); "Next ›" (right) marks it seen and shows the next, and on the
 last one "✓ Done" removes the card. Tapping the card opens the update's source
-when it has one (the email, the app, the group). Swiping the card away marks
-nothing: it comes back with the same update the next time it updates.
+when it has one (the email, the app, the group). A stack never goes all at once
+(owner, 2026-12-16: "you generally don't want to get rid of all of them at once";
+a tap had hidden five): a tap or a swipe takes away only the update shown, and
+the card comes back at once, quietly, with the rest; only the last one ends it.
 
 State lives in var/summaries/<name>.json: the ids marked seen, and the updates
 waiting (with their forward button and source), so a button's command can show
@@ -145,7 +147,8 @@ def seen(name: str) -> set[str]:
     return set(_load(name).get("seen", []))
 
 
-def render(name: str) -> None:
+def render(name: str, quiet: bool = False) -> None:
+    """Show the first update waiting (`quiet`: no sound, as an update to the card that's up)."""
     st = _load(name)
     pending, nid = st.get("pending", []), st.get("nid", name)
     if not pending:
@@ -159,9 +162,11 @@ def render(name: str) -> None:
     cmd = f"{shlex.quote(str(ROOT / 'bin' / 'automations'))} seen {shlex.quote(name)} {shlex.quote(i)}"
     buttons = [tuple(meta["fwd"])] if meta.get("fwd") else []
     buttons.append(("Next ›" if len(pending) > 1 else "✓ Done", cmd))     # only this update; the originals are untouched
+    opener = meta.get("open") or st.get("on_tap")
+    on_tap = f"{opener}; ({cmd} >/dev/null 2>&1 &)" if opener else None      # this one seen, the rest come back
     android.notify(f"{st.get('title', name)} ({len(pending)})", dg.LTR + line,
-                   notif_id=nid, priority=st.get("priority", "low"),
-                   on_tap=meta.get("open") or st.get("on_tap"), buttons=buttons)
+                   notif_id=nid, priority=st.get("priority", "low"), on_tap=on_tap, buttons=buttons,
+                   on_delete=f"({cmd} >/dev/null 2>&1 &)", alert_once=quiet)
 
 
 def mark_seen(name: str, ids: list[str]) -> None:
@@ -172,4 +177,4 @@ def mark_seen(name: str, ids: list[str]) -> None:
         st["seen"] = (st.get("seen", []) + [i for i in ids if i not in st.get("seen", [])])[-3000:]
         st["pending"] = [p for p in st.get("pending", []) if p[0] not in gone]
         _save(name, st)
-        render(name)
+        render(name, quiet=True)
