@@ -280,12 +280,34 @@ class CodexUsageLimit(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.enterContext(patch.object(assistant, "LIMIT_FILE", Path(d.name) / "codex-limit.json"))
+        self.enterContext(patch.object(assistant, "_cli_offset", return_value=0))      # Ubuntu's clock: UTC
 
     def test_reads_when_it_lifts(self):
         until = assistant._usage_limit("{\"type\": \"thread.started\"}\n" + self.SAID)
         import time
-        self.assertEqual(time.strftime("%Y-%m-%d %H:%M", time.localtime(until)), "2026-12-14 13:18")
+        self.assertEqual(time.strftime("%Y-%m-%d %H:%M", time.gmtime(until)), "2026-12-14 13:18")   # in Codex's zone
         self.assertIsNone(assistant._usage_limit(json.dumps({"type": "error", "message": "something else"})))
+
+    def test_a_time_alone_is_the_next_one_in_codexs_zone_and_no_time_is_not_known(self):
+        """Owner, 2026-12-16: "try again at 9:00 AM" (09:00 UTC, 11:00 in Israel) was shown as "back in 27 min"
+        at 11:24, an hour made up. "Don't guess ... If you don't know, you don't know"."""
+        import calendar
+        said = lambda m: json.dumps({"type": "error", "message": m})                    # noqa: E731
+        at_0840 = calendar.timegm((2026, 12, 16, 8, 40, 0))
+        nine = calendar.timegm((2026, 12, 16, 9, 0, 0))
+        msg = "You've hit your usage limit. Upgrade to Pro or try again at 9:00 AM."
+        self.assertEqual(assistant._usage_limit(said(msg), now=at_0840), nine)
+        self.assertEqual(assistant._usage_limit(said(msg), now=nine + 60), nine + 86400)   # gone today: tomorrow
+        self.assertEqual(assistant._usage_limit(said(msg), now=at_0840 - 7200, offset=lambda: 7200),
+                         nine - 7200)                                     # a zone 2h ahead: 07:00 UTC
+        self.assertEqual(assistant._usage_limit(said("You've hit your usage limit. Upgrade to Pro.")),
+                         assistant.UNKNOWN)
+        self.assertEqual(assistant._usage_limit(said(msg), offset=lambda: None), assistant.UNKNOWN)
+        assistant._note_limit(assistant.UNKNOWN)
+        st = json.loads(assistant.LIMIT_FILE.read_text())
+        self.assertIs(st["known"], False)
+        self.assertTrue(assistant.codex_limited_until())                   # refusing, tried again in an hour
+        self.assertIn("not known", str(assistant.Limited(assistant.UNKNOWN)))
 
     def test_falls_back_to_claude_and_remembers(self):
         claude_answer = claude.Answer("OK", ["mcp__claude_ai_Gmail__search_threads"], "")
@@ -440,6 +462,7 @@ small_effort = "low"
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.enterContext(patch.object(assistant, "LIMIT_FILE", Path(d.name) / "codex-limit.json"))
+        self.enterContext(patch.object(assistant, "_cli_offset", return_value=0))
         self.cfg = assistant.parse_settings(tomllib.loads(self.TOML))
 
     def test_each_tier_gets_its_codex_model_and_effort(self):

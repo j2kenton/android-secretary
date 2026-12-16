@@ -174,6 +174,18 @@ def _codex_refusing() -> float:
     return until if until > time.time() else 0
 
 
+def _codex_back() -> str:
+    """When Codex is back, for the card: "back in 40 min", or "back: not known" when it didn't say
+    (owner, 2026-12-16: "If you don't know, you don't know")."""
+    try:
+        st = json.loads((VAR / "codex-limit.json").read_text())
+    except (OSError, ValueError):
+        st = {}
+    if st.get("known") is False:
+        return "back: not known (it didn't say)"
+    return f"back {_soon(_codex_refusing())}"
+
+
 # ---- Antigravity -------------------------------------------------------------
 
 def agy_rows(data: dict) -> dict[str, list[dict]]:
@@ -251,7 +263,7 @@ def lines(d: dict, only_alerts: bool = False) -> list[tuple[str, str]]:
     out = []
     tools = dict(d.get("tools", {}))
     if until := _codex_refusing():
-        out.append((f"Codex|limit|{int(until)}|out", f"⛔ Codex: refusing, until {_when(until)}"))
+        out.append((f"Codex|limit|{int(until)}|out", f"⛔ Codex: refusing, {_codex_back()}"))
     for tool, t in sorted(tools.items()):
         for r in t.get("rows", []):
             used = r.get("used", 0)
@@ -307,7 +319,7 @@ def card_body(d: dict, now: float | None = None) -> tuple[list[str], str]:
     keys, top, rest, worst, at = [], [], {}, {}, {}
     if until := _codex_refusing():
         keys.append(f"Codex|limit|{int(until)}|out")
-        top.append(f"⛔ Codex: back {_soon(until)}")
+        top.append(f"⛔ Codex: {_codex_back()}")
     for tool, t in sorted(d.get("tools", {}).items()):
         if tool == "Codex" and until:                # refusing: its last figures would read as fine
             continue
@@ -338,8 +350,15 @@ def _showing() -> bool:
         return True
 
 
+def _swiped_since(at: float) -> bool:
+    """Whether the owner swiped the 🔋 card away (or cleared it) since `at` (taps.py logs it)."""
+    from . import taps
+    return any(t.get("nid") == "ai-usage" and t.get("what") == "swipe" and t.get("at", 0) >= at
+               for t in taps.read(days=8))
+
+
 def check(notify, provider: str = "", models: dict[str, str] | None = None, force: bool = False,
-          showing=None) -> list[str]:
+          showing=None, swiped=None) -> list[str]:
     """Refresh, then a card for any window newly past WARN or used up (or, `force`, the 🔄 Refresh button: the
     card anyway; or a 💤 snooze that ran out with something still low). Buttons: 🔄 Refresh, and 💤 (snooze
     SNOOZE_HOURS), which a 🔀 Switch replaces when the secretary's own allowance is the low one: Antigravity <->
@@ -354,9 +373,12 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
     if not force and now < snoozed:
         return []
     woke = bool(snoozed) and keys                 # a snooze ran out, something still low: back
-    gone = bool(keys) and not (new or force or woke) and not (showing or _showing)()
-    if not (new or force or woke or gone):       # gone: still low or out, and the card went (owner, 2026-12-16:
-        return []                                # "where's my card for the AI usage?"): back, quietly
+    # Gone without a swipe (owner, 2026-12-16: "where's my card for the AI usage?"; and "I don't mean any card I
+    # swipe should come back"): put back, quietly. A swiped one waits for something new.
+    gone = bool(keys) and not (new or force or woke) and not (showing or _showing)() \
+        and not (swiped or _swiped_since)(d.get("posted_at", 0))
+    if not (new or force or woke or gone):
+        return []
     buttons = [("🔄 Refresh", "usage-card")]
     if provider:
         mine = tool_of(provider, models.get(provider, ""))
@@ -369,6 +391,7 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
     title = "🔋 AI allowance used up:" if any(k.endswith("|out") for k in keys) else \
         "🔋 AI allowance running low" if keys else "🔋 AI allowance"
     notify(title, body, buttons, quiet=bool(gone))
+    d["posted_at"] = now
     d["told"] = sorted(told | set(keys))[-200:]
     d.pop("snooze_until", None)
     _save(d)

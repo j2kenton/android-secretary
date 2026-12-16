@@ -255,12 +255,36 @@ class Limited(AssistantError):
 
     def __init__(self, until: float):
         self.until = until
-        super().__init__(f"Codex's usage limit is reached until {time.strftime('%a %d %b %H:%M', time.localtime(until))}")
+        super().__init__("Codex's usage limit is reached" + (
+            f" until {time.strftime('%a %d %b %H:%M', time.localtime(until))}" if until > 0 else ", until when not known"))
 
 
-def _usage_limit(stdout: str) -> float | None:
-    """When Codex's "You've hit your usage limit … try again at Dec 14th, 2026 1:18 PM" lifts, if that's
-    what it said (in its JSON events, not stderr); an hour from now if the time can't be read."""
+UNKNOWN = -1.0     # Codex refused without saying until when: never a made-up time (owner, 2026-12-16: "Don't guess")
+
+
+def _cli_offset() -> int | None:
+    """The UTC offset (seconds) of the Ubuntu side Codex runs in: its "try again at 9:00 AM" is in that zone
+    (on this phone +0000, so 11:00 in Israel). None if it can't be read."""
+    global _OFFSET
+    if _OFFSET is None:
+        try:
+            out = subprocess.run([*UBUNTU, "date +%z"], capture_output=True, text=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        m = re.fullmatch(r"([+-])(\d\d)(\d\d)", out)
+        if not m:
+            return None
+        _OFFSET = (1 if m[1] == "+" else -1) * (int(m[2]) * 3600 + int(m[3]) * 60)
+    return _OFFSET
+
+
+_OFFSET: int | None = None
+
+
+def _usage_limit(stdout: str, now: float | None = None, offset=None) -> float | None:
+    """When Codex's "You've hit your usage limit … try again at Dec 14th, 2026 1:18 PM" (or "at 9:00 AM": the
+    next such time, it's within a day) lifts, if that's what it said (in its JSON events, not stderr). The time
+    is in the zone Codex runs in (_cli_offset). UNKNOWN if it refused but gave no time that can be read."""
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
@@ -272,13 +296,28 @@ def _usage_limit(stdout: str) -> float | None:
         said = event.get("message") or (err.get("message") if isinstance(err, dict) else "")
         if not isinstance(said, str) or "usage limit" not in said.lower():
             continue
+        off = (offset if offset is not None else _cli_offset)()
+        if off is None:
+            return UNKNOWN
+        import calendar
+        now = time.time() if now is None else now
         m = re.search(r"try again at ([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}),? (\d{1,2}:\d{2} ?[AP]M)", said)
         if m:
             try:
-                return time.mktime(time.strptime(f"{m[1]} {m[2]} {m[3]} {m[4].replace(' ', '')}", "%b %d %Y %I:%M%p"))
+                t = time.strptime(f"{m[1]} {m[2]} {m[3]} {m[4].replace(' ', '')}", "%b %d %Y %I:%M%p")
+                return calendar.timegm(t) - off
             except ValueError:
-                pass
-        return time.time() + 3600
+                return UNKNOWN
+        m = re.search(r"try again at (\d{1,2}:\d{2} ?[AP]M)\b", said)
+        if m:
+            try:
+                hm = time.strptime(m[1].replace(" ", ""), "%I:%M%p")
+            except ValueError:
+                return UNKNOWN
+            day = time.gmtime(now + off)                     # today, in Codex's zone
+            at = calendar.timegm((day.tm_year, day.tm_mon, day.tm_mday, hm.tm_hour, hm.tm_min, 0)) - off
+            return at if at > now else at + 86400
+        return UNKNOWN
     return None
 
 
@@ -302,8 +341,11 @@ def codex_limited_until() -> float:
 
 
 def _note_limit(until: float) -> None:
+    """Keep when Codex is back. UNKNOWN: it didn't say, so "not known" (and it's tried again in RECHECK)."""
+    now = time.time()
+    st = {"until": until, "noted": now} if until > 0 else {"until": now + RECHECK, "known": False, "noted": now}
     try:
-        write_atomic(LIMIT_FILE, json.dumps({"until": until, "noted": time.time()}))
+        write_atomic(LIMIT_FILE, json.dumps(st))
     except OSError:
         pass
 

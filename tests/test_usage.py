@@ -129,6 +129,10 @@ class UsageTests(unittest.TestCase):
             body = usage.card_body(usage._load())[1]
         self.assertIn("⛔ Codex: back", body)
         self.assertNotIn("Codex: 100%", body)
+        d = Path(tempfile.mkdtemp())
+        (d / "codex-limit.json").write_text('{"until": 4102444800, "known": false, "noted": 1}')
+        with mock.patch.object(usage, "VAR", d):
+            self.assertEqual(usage._codex_back(), "back: not known (it didn't say)")   # never a made-up time
 
     def test_a_card_that_went_while_something_is_still_out_comes_back_quietly(self):
         """Owner, 2026-12-16: "where's my card for the AI usage?" (still used up, nothing new, so none)."""
@@ -139,10 +143,12 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(cards, [False])                                # new: told, with a sound
         usage.check(notify)
         self.assertEqual(cards, [False])                                # still up: nothing
-        usage.check(notify, showing=lambda: False)
-        self.assertEqual(cards, [False, True])                          # gone: back, quietly
+        usage.check(notify, showing=lambda: False, swiped=lambda at: False)
+        self.assertEqual(cards, [False, True])                          # gone, not swiped: back, quietly
+        usage.check(notify, showing=lambda: False, swiped=lambda at: True)
+        self.assertEqual(len(cards), 2)                                 # swiped: it stays gone (owner, 2026-12-16)
         usage.snooze(0.5)
-        usage.check(notify, showing=lambda: False)
+        usage.check(notify, showing=lambda: False, swiped=lambda at: False)
         self.assertEqual(len(cards), 2)                                 # snoozed: not until it runs out
 
     def test_switch_changes_only_the_provider_line(self):
