@@ -62,19 +62,42 @@ def rain_hours(data: dict, day: str, from_hour: int = 0, pct: int = 50) -> list[
             if t.startswith(day) and int(t[11:13]) >= from_hour and (p or 0) >= pct]
 
 
+def spans(hours: list[int], most: int = 3) -> str:
+    """[6, 7, 8, 15, 16] -> "06:00-09:00, 15:00-17:00": when rain is likely, as stretches of the day (an
+    hour counts from its start to the next; at most `most` stretches, the first ones)."""
+    runs: list[list[int]] = []
+    for h in sorted(set(hours)):
+        if runs and h == runs[-1][1]:
+            runs[-1][1] = h + 1
+        else:
+            runs.append([h, h + 1])
+    return ", ".join(f"{a:02d}:00-{b % 24:02d}:00" for a, b in runs[:most])
+
+
+def likely_hours(data: dict, day: str, from_hour: int = 0, floor: int = 20) -> list[int]:
+    """The hours the summary line names for rain (owner, 2026-12-16: "add times of day rain likely"): those
+    with a chance of at least `floor`% and at least half the day's highest hourly chance, so a 23% day still
+    says when, and a wet day names its wettest hours, not every hour with a drizzle."""
+    h = data.get("hourly") or {}
+    chances = [(int(t[11:13]), p or 0) for t, p in zip(h.get("time") or [], h.get("precipitation_probability") or [])
+               if t.startswith(day) and int(t[11:13]) >= from_hour]
+    peak = max((p for _, p in chances), default=0)
+    return [hr for hr, p in chances if p >= max(floor, peak / 2)]
+
+
 def icon(code: int) -> str:
     return next((i for codes, i in ICONS if code in codes), "🌡")
 
 
-def line(today: dict, yesterday: dict | None = None) -> str:
-    """'🌤 22°/14°, 3° warmer than yesterday, rain 30%'."""
+def line(today: dict, yesterday: dict | None = None, hours: list[int] | None = None) -> str:
+    """'🌤 22°/14°, 3° warmer than yesterday, rain 30% 14:00-17:00' (`hours`: likely_hours)."""
     out = f"{icon(today['code'])} {today['max']:.0f}°/{today['min']:.0f}°"
     if yesterday:
         diff = round(today["max"] - yesterday["max"])
         if abs(diff) >= 2:
             out += f", {abs(diff)}° {'warmer' if diff > 0 else 'colder'} than yesterday"
     if today["rain_pct"] >= 20:
-        out += f", rain {today['rain_pct']:.0f}%"
+        out += f", rain {today['rain_pct']:.0f}%" + (f" {spans(hours)}" if hours else "")
     return out
 
 
@@ -83,7 +106,7 @@ def reasons(today: dict, yesterday: dict | None, hours: list[int], swing: float 
     """What makes the day out of the ordinary: {key: short reason}. Empty = an ordinary day."""
     out = {}
     if today["rain_pct"] >= rain_pct or today["rain_mm"] >= 1 or hours:
-        when = f" from {hours[0]:02d}:00" if hours else ""
+        when = f" {spans(hours)}" if hours else ""
         out["rain"] = f"Rain likely{when} ({today['rain_pct']:.0f}%" + (f", ~{today['rain_mm']:.0f} mm)" if today["rain_mm"] >= 1 else ")")
     if yesterday:
         d = today["max"] - yesterday["max"]
@@ -132,5 +155,6 @@ def check(lat: float, lon: float, now: datetime | None = None, morning: bool = F
     if not morning and "rain" in found and not hours:
         del found["rain"]                         # the rain was earlier today; nothing ahead
     done = shown(today_s)                         # 05:00 and 06:10: one card, not two
-    return {"line": line(today, ds.get(yday_s)), "new": {k: v for k, v in found.items() if k not in done},
+    ahead = likely_hours(data, today_s, 0 if morning else now.hour)
+    return {"line": line(today, ds.get(yday_s), ahead), "new": {k: v for k, v in found.items() if k not in done},
             "all": found, "day": today_s}

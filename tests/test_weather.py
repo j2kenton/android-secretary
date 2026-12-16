@@ -45,7 +45,7 @@ class WeatherTests(unittest.TestCase):
 
     def test_rain_and_big_swings_are_significant(self):
         r = self.check(with_(precipitation_probability_max=70, precipitation_sum=4.0, rain_hours=[15, 16]))
-        self.assertEqual(r["new"]["rain"], "Rain likely from 15:00 (70%, ~4 mm)")
+        self.assertEqual(r["new"]["rain"], "Rain likely 15:00-17:00 (70%, ~4 mm)")
         self.assertIn("colder", self.check(with_(temperature_2m_max=13.0))["new"])
         self.assertIn("warmer", self.check(with_(temperature_2m_max=27.0))["new"])
 
@@ -63,7 +63,7 @@ class WeatherTests(unittest.TestCase):
         with mock.patch.object(actions.android, "notify") as notify:
             actions._weather_card(r)
         title = notify.call_args.args[0]
-        self.assertTrue(title.startswith("🌤 Rain likely from 15:00"))
+        self.assertTrue(title.startswith("🌤 Rain likely 15:00-16:00"))
         self.assertIn("AppLauncherActivity", notify.call_args.kwargs["on_tap"])
         self.assertEqual(self.check(with_(precipitation_probability_max=70, rain_hours=[15]), hour=6)["new"], {})  # 06:10: no second card
 
@@ -76,4 +76,17 @@ class WeatherTests(unittest.TestCase):
             actions._weather_card(r, "Dana")
         labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
         self.assertEqual(labels, ["↪ Forward to Dana"])                    # 🌤 Weather: the tap
-        self.assertIn("Rain likely from 15:00", wa.call_args.args[0])
+        self.assertIn("Rain likely 15:00-16:00", wa.call_args.args[0])
+
+    def test_the_line_says_when_rain_is_likely(self):
+        """Owner, 2026-12-16: "🌧 11°/7°, rain 23%" should say when."""
+        d = with_(precipitation_probability_max=23)
+        d["hourly"]["precipitation_probability"][6:9] = [20, 23, 21]
+        d["hourly"]["precipitation_probability"][15:17] = [22, 20]
+        d["hourly"]["precipitation_probability"][12] = 10            # under the floor: not named
+        self.assertTrue(self.check(d)["line"].endswith("rain 23% 06:00-09:00, 15:00-17:00"))
+        self.assertTrue(self.check(d, hour=12, morning=False)["line"].endswith("rain 23% 15:00-17:00"))
+        wet = with_(precipitation_probability_max=90)
+        wet["hourly"]["precipitation_probability"][10:14] = [30, 90, 85, 30]
+        self.assertTrue(self.check(wet)["line"].endswith("rain 90% 11:00-13:00"))   # its wettest hours
+        self.assertEqual(weather.spans([22, 23]), "22:00-00:00")
