@@ -75,12 +75,53 @@ Output JSON lines, one decision per individual Gmail message ID. If none, output
 
 def job_line(line: str, jobs: list[dict]) -> str:
     """A job line always says which company: the takeaway alone sometimes names only the job board
-    ("Indeed suggests a Staff Full Stack Engineer role", when it was Navan; owner, 2026-12-15)."""
+    ("Indeed suggests a Staff Full Stack Engineer role", when the alert named the company; owner, 2026-12-15)."""
     missing = [j for j in jobs if str(j["company"]).casefold() not in line.casefold()]
     if not missing:
         return line
     head = "; ".join(f"{j['company']}: {j['role']}" for j in missing[:3]) + ("; …" if len(missing) > 3 else "")
     return f"{head}. {line}" if line else head
+
+
+BADGES = re.compile(r"^(?:easily apply|easy apply|urgently hiring|actively recruiting|promoted|new|be an early "
+                    r"applicant|apply now|view job|save|responsive employer|hiring multiple candidates)\b", re.I)
+
+
+def _text_lines(text: str) -> list[str]:
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", "\n", text)
+    text = re.sub(r"<[^>]+>", "\n", text)
+    return [" ".join(x.split()) for x in html.unescape(text).splitlines() if x.strip()]
+
+
+def board_company(text: str, role: str, subject: str = "") -> str:
+    """The company a job board's alert gives for a role, when the model named only the board (owner, 2026-12-16:
+    "still no company name"): "<role> @ <company>" or "<role> at <company>" in the subject, else the line under
+    the role's title in the email (Indeed and LinkedIn list "Staff Engineer / Example Co / Tel Aviv"; LinkedIn's
+    "Acme · Tel Aviv (Hybrid)" gives Acme). "" when the email doesn't show one."""
+    want = " ".join(str(role).split()).casefold()
+    if not want:
+        return ""
+    m = re.match(r"\s*(.+?)\s+(?:@|at)\s+(.+?)(?:\s+(?:and|\+)\s+\d+.*|\s+[-|–].*)?\s*$", subject or "", re.I)
+    if m and m[1].casefold() == want and len(m[2]) <= 60:
+        return m[2].strip()
+    lines = _text_lines(text)
+    for i, ln in enumerate(lines):
+        if ln.casefold() != want:
+            continue
+        for nxt in lines[i + 1:i + 4]:
+            name = nxt.split(" · ")[0].strip()
+            if BADGES.match(name) or re.fullmatch(r"[\d.,\s★☆()]+(?:reviews?)?", name, re.I):
+                continue                          # "Easily apply", "4.1 ★": the company comes after
+            if 2 <= len(name) <= 60 and "http" not in name and "@" not in name:
+                return name
+            break
+    return ""
+
+
+def role_in(line: str) -> str:
+    """The role a takeaway names when it gives only the board: "Indeed suggests a Staff Full Stack Engineer role"."""
+    m = re.search(r"\bsuggests an? (.+?) (?:role|job|position|opening)\b", line or "", re.I)
+    return m[1].strip() if m else ""
 
 
 SUMMARY_TITLES = {
@@ -258,10 +299,18 @@ def _match_mail(answer, routes, seen, excluded=()):
                         else decision.get("event"), "received": received, "times": decision.get("times") is True,
                "at": datetime.now().isoformat(timespec="seconds")}
         jobs = decision.get("jobs")
-        if key == "jobs" and isinstance(jobs, list):
-            row["jobs"] = [j for j in jobs if isinstance(j, dict) and j.get("company") and j.get("role")
-                           and j.get("tier") in ("focus", "maybe", "unlikely")]
-            row["line"] = job_line(row["line"], row["jobs"])
+        if key == "jobs":
+            given = [dict(j) for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else []
+            for j in given:                       # a role with no company: the alert itself usually gives it
+                if j.get("role") and not str(j.get("company") or "").strip():
+                    j["company"] = board_company(content, j["role"], subject)
+            if isinstance(jobs, list):
+                row["jobs"] = [j for j in given if j.get("company") and j.get("role")
+                               and j.get("tier") in ("focus", "maybe", "unlikely")]
+            named = row.get("jobs") or [j for j in given if j.get("company") and j.get("role")]
+            if not named and (role := role_in(row["line"])) and (company := board_company(content, role, subject)):
+                named = [{"company": company, "role": role}]
+            row["line"] = job_line(row["line"], named)
         if key == "jobs" and tier == "skip":
             multi = re.search(r"and (\d+) (?:other )?jobs", subject, re.I)
             expected = 1 + int(multi[1]) if multi else 1

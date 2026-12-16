@@ -158,6 +158,35 @@ class PerksRouteTests(unittest.TestCase):
 
 
 class JobLineTest(unittest.TestCase):
+    def test_an_indeed_alert_names_the_company_from_the_email_when_the_model_left_it_out(self):
+        """Owner, 2026-12-16: "still no company name"."""
+        routes = {"jobs": {"query": "from:alert@indeed.example", "senders": ["alert@indeed.example"],
+                           "description": "Job alerts"}}
+        page = ("<html><body><table><tr><td><a href='https://indeed.example/rc/clk?jk=1'>"
+                "<b>Staff Full Stack Engineer</b></a></td></tr><tr><td>Easily apply</td></tr>"
+                "<tr><td>Example Co</td></tr><tr><td>Tel Aviv&ndash;Yafo</td></tr></table></body></html>")
+
+        def alert(jobs):
+            doc = {"id": ID, "thread_id": OTHER, "label_ids": ["UNREAD"],
+                   "payload": {"mime_type": "text/html", "body": {"content": page},
+                               "headers": [{"name": "From", "value": "Indeed <alert@indeed.example>"},
+                                           {"name": "Subject", "value": "Staff Full Stack Engineer and 2 more jobs"},
+                                           {"name": "List-Unsubscribe", "value": "<https://indeed.example/u>"}]}}
+            decision = {"id": ID, "route": "jobs", "title": "Indeed job alert", "tier": "summary", "safe_read": True,
+                        "line": "Indeed suggests a Staff Full Stack Engineer role in Tel Aviv–Yafo. The email gives "
+                                "no stack or responsibilities, so the fit needs checking.", **jobs}
+            return claude.Answer(json.dumps(decision), [], "\n".join(json.dumps({"structured_content": x}) for x in
+                                                                     ({"emails": [{"id": ID}]}, doc)))
+
+        for jobs in ({}, {"jobs": [{"company": "", "role": "Staff Full Stack Engineer", "tier": "maybe"}]}):
+            [row] = mail_review._match_mail(alert(jobs), routes, set())
+            self.assertTrue(row["line"].startswith("Example Co: Staff Full Stack Engineer. Indeed suggests"), row["line"])
+        self.assertEqual(row["jobs"], [{"company": "Example Co", "role": "Staff Full Stack Engineer", "tier": "maybe"}])
+        self.assertEqual(mail_review.board_company("", "Staff Engineer", "Staff Engineer @ Example Co"), "Example Co")
+        self.assertEqual(mail_review.board_company("Staff Engineer\nExample Co · Tel Aviv (Hybrid)", "Staff Engineer"),
+                         "Example Co")
+        self.assertEqual(mail_review.board_company("Staff Engineer", "Staff Engineer"), "")     # none given: none made up
+
     def test_a_job_line_names_the_company_even_when_the_takeaway_names_only_the_board(self):
         jobs = [{"company": "Acme", "role": "Staff Full Stack Engineer", "tier": "maybe"}]
         self.assertEqual(mail_review.job_line("Indeed suggests a Staff Full Stack Engineer role in Tel Aviv.", jobs),
