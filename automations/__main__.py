@@ -17,6 +17,7 @@ import argparse
 import logging
 import sys
 from dataclasses import replace
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -66,6 +67,39 @@ def crash_card(times: int) -> None:
                        notif_id=CRASH_CARD, priority="default")
     except Exception as e:                  # the card is a courtesy: never stop the start for it
         log.warning("crash card not posted: %s", e)
+
+
+WATCHDOG_CARD = "automations-watchdog"
+
+
+def watchdog_card(var: Path = VAR) -> None:
+    """After bin/watchdog found the daemon down and started it: say so, once, with how long it was
+    down, since jobs that run at set times were missed meanwhile (owner, 2026-12-16)."""
+    f = var / "watchdog-restart"
+    try:
+        fields = dict(part.split("=", 1) for part in f.read_text().split())
+        f.unlink()
+    except (OSError, ValueError):
+        return
+    log = logging.getLogger("automations")
+    try:
+        since, at = int(fields.get("since", 0)), int(fields["at"])
+    except (KeyError, ValueError):
+        return
+    when = lambda t: datetime.fromtimestamp(t).strftime("%H:%M")
+    if since and 0 < at - since < 7 * 86400:
+        down = f"It wasn't running from about {when(since)} until {when(at)}"
+        hours = (at - since) / 3600
+        down += f" ({hours:.0f} hours)" if hours >= 1.5 else ""
+    else:
+        down = f"It wasn't running until {when(at)}"
+    log.warning("started again by the watchdog: %s", down)
+    try:
+        android.notify("🔁 Secretary started again", f"{down}, when the watchdog started it. Checks that run at "
+                       "set times, like the hourly ones, didn't run meanwhile. Notifications still in your shade "
+                       "are picked up now.", notif_id=WATCHDOG_CARD, priority="default")
+    except Exception as e:                  # a courtesy: never stop the start for it
+        log.warning("watchdog card not posted: %s", e)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -408,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
     VAR.mkdir(exist_ok=True)
     if a.after_crash:
         crash_card(a.after_crash)
+    watchdog_card()
     Engine(rules, VAR / "state.json").run(settings["poll_seconds"], settings.get("in_use_poll_seconds"))
     return 0
 

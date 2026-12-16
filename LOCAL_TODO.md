@@ -89,3 +89,14 @@ Tick them off, or delete this file once they're done.
 - Calendar events written without asking at all, with the card saying so afterwards. For now a tap on
   ✓ Add it is still asked first.
 
+## Watchdog: start the secretary again if it stops (2026-12-16)
+
+- [ ] In Termux (not Ubuntu): `cd ~/android-secretary && git pull && bin/watchdog install`.
+      It should say "watchdog scheduled: every 15 minutes, also after a reboot".
+- [ ] `bin/watchdog status` should say "scheduled". `bin/automations doctor` shows it too.
+- [ ] To try it: `tmux kill-session -t automations` (not `bin/automations stop`, which the watchdog
+      respects), then wait up to 15 minutes. A 🔁 Secretary started again card should appear, and
+      `bin/watchdog status` lists the restart.
+- [ ] If it never runs: check Android's battery settings let Termux:API run in the background
+      (Unrestricted). With the phone idle for a long time, Android may run the check a little late.
+

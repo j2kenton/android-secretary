@@ -1,0 +1,67 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Starts the secretary (the automations daemon) again when it isn't running, for example after
+# Android killed Termux's tmux server to free memory. It runs outside the daemon and outside tmux:
+# Android's job scheduler (Termux:API) runs it every 15 minutes, the shortest it allows, and keeps
+# the schedule across reboots.
+#
+#   bin/watchdog              # one check: start the daemon if it's down (what the schedule runs)
+#   bin/watchdog install      # schedule it (bin/setup does this)
+#   bin/watchdog remove       # stop the schedule
+#   bin/watchdog status       # is it scheduled, and the last restarts
+#
+# It leaves the daemon alone after `bin/automations stop` until the next `bin/automations start`.
+# Each restart is logged in var/watchdog.log and var/automations.log, and the daemon says so on
+# a card once it's up. The check itself is a few shell commands, so it costs next to no memory.
+set -u
+PREFIX=/data/data/com.termux/files/usr
+export PATH="$PREFIX/bin:$PATH"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+VAR="$ROOT/var"
+JOB_ID=4747                                   # any number of ours; one job per phone
+PERIOD_MS=900000                              # 15 minutes: Android's minimum for a repeating job
+
+log() { echo "$(date '+%F %T') watchdog: $*" | tee -a "$VAR/watchdog.log" >> "$VAR/automations.log"; }
+
+case "${1:-check}" in
+  install)
+    case "$(uname -r)" in *PRoot*) exec "$ROOT/bin/automations" termux "$ROOT/bin/watchdog" install ;; esac
+    # --network none: no network needed. --persisted: kept after a reboot.
+    timeout 30 termux-job-scheduler --job-id "$JOB_ID" --period-ms "$PERIOD_MS" --network none \
+      --persisted true --script "$ROOT/bin/watchdog" \
+      && echo "watchdog scheduled: every 15 minutes, also after a reboot" ;;
+  remove)
+    case "$(uname -r)" in *PRoot*) exec "$ROOT/bin/automations" termux "$ROOT/bin/watchdog" remove ;; esac
+    timeout 30 termux-job-scheduler --cancel --job-id "$JOB_ID" && echo "watchdog schedule removed" ;;
+  status)
+    case "$(uname -r)" in *PRoot*) exec "$ROOT/bin/automations" termux "$ROOT/bin/watchdog" status ;; esac
+    if timeout 30 termux-job-scheduler --pending 2>/dev/null | grep -q "$JOB_ID"; then echo "scheduled"
+    else echo "not scheduled: bin/watchdog install"; fi
+    tail -n 5 "$VAR/watchdog.log" 2>/dev/null || true ;;
+  check)
+    mkdir -p "$VAR"
+    [ -e "$VAR/stopped" ] && exit 0                     # stopped on purpose: leave it
+    # One check at a time. A lock left by a check that died goes after 10 minutes.
+    if ! mkdir "$VAR/watchdog.lock" 2>/dev/null; then
+      [ -n "$(find "$VAR/watchdog.lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || exit 0
+      rm -rf "$VAR/watchdog.lock"; mkdir "$VAR/watchdog.lock" 2>/dev/null || exit 0
+    fi
+    trap 'rmdir "$VAR/watchdog.lock" 2>/dev/null' EXIT
+    if [ "$("$ROOT/bin/automations" status 2>/dev/null | head -n 1)" = running ]; then
+      touch "$VAR/watchdog.ok"; exit 0                  # when it was last seen running
+    fi
+    # The last sign of life: the later of the last check that saw it running and the log's last line.
+    since=0
+    for f in "$VAR/watchdog.ok" "$VAR/automations.log"; do
+      t=$(date -r "$f" +%s 2>/dev/null || echo 0); [ "$t" -gt "$since" ] && since=$t
+    done
+    log "the daemon wasn't running; starting it"
+    if out=$("$ROOT/bin/automations" start 2>&1); then
+      echo "since=$since at=$(date +%s)" > "$VAR/watchdog-restart"
+      touch "$VAR/watchdog.ok"
+      log "started ($out)"
+    else
+      log "start failed: $out"
+      exit 1
+    fi ;;
+  *) echo "usage: $0 [check|install|remove|status]" >&2; exit 2 ;;
+esac

@@ -93,6 +93,10 @@ install_file "$ROOT/share/termux-url-opener" "$INSTALL_HOME/bin/termux-url-opene
   "This only saves the link for Claude"
 
 echo
+echo "== Watchdog (starts the daemon again if it stops)"
+"$ROOT/bin/watchdog" install || echo "not scheduled: is Termux:API installed? Then run bin/watchdog install"
+
+echo
 echo "== Checking"
 "$ROOT/bin/automations" doctor || true
 

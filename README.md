@@ -396,6 +396,12 @@ If the daemon itself stops unexpectedly, the tmux session starts it again
 (`bin/automations serve`, after 10 seconds, waiting longer if it keeps stopping,
 up to a minute) and posts a ⚠️ Automations restarted card; the reason is in
 `bin/automations logs`. A config error isn't retried: fix `rules.toml` and start it.
+If the whole tmux session goes (Android can kill Termux's tmux server when memory is low),
+`bin/watchdog` starts the daemon again: Android's job scheduler (Termux:API) runs it every
+15 minutes, the shortest Android allows, outside tmux and across reboots. The daemon then posts
+a 🔁 Secretary started again card saying how long it was down. `bin/setup` schedules it
+(`bin/watchdog install`; `bin/watchdog status` shows the last restarts). After
+`bin/automations stop` the watchdog leaves it stopped until you start it again.
 
 **Something stopped?** `bin/restart-all` brings everything back: it restarts
 the daemon, starts the selected assistant if it isn't running, reconnects adb

@@ -100,6 +100,7 @@ assistant_session() {
 
 case "${1:-status}" in
   start)
+    rm -f "$ROOT/var/stopped"            # bin/watchdog may start it again from now on
     if running; then echo "already running"; exit 0; fi
     termux_server || exit 1
     py validate >/dev/null
@@ -119,11 +120,14 @@ case "${1:-status}" in
       echo "$(date '+%F %T') daemon exited with $rc; starting again (crash $crashes)" >> "$ROOT/var/automations.log"
       sleep $(( crashes < 6 ? crashes * 10 : 60 ))
     done ;;
-  stop)     running && tm kill-session -t "$SESSION" && echo "stopped" || echo "not running" ;;
+  stop)     # bin/watchdog leaves it stopped until the next start
+    mkdir -p "$ROOT/var"; : > "$ROOT/var/stopped"
+    running && tm kill-session -t "$SESSION" && echo "stopped" || echo "not running" ;;
   restart)
     # In place, in the same tmux server: stopping first could leave no session, and
     # the server would exit with it (then a start from Ubuntu has nowhere to run).
     if ! running; then exec "$0" start; fi
+    rm -f "$ROOT/var/stopped"
     py validate >/dev/null
     tm respawn-pane -k -t "$SESSION" "$CMD"
     sleep 2; running && echo "restarted" || { echo "failed to restart; see var/automations.log"; exit 1; }

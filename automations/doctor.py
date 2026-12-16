@@ -212,6 +212,17 @@ def daemon() -> tuple[bool, str]:
     return (True, "running") if _ok(args) else (False, "not running: bin/automations start")
 
 
+def watchdog() -> tuple[bool, str]:
+    """bin/watchdog's schedule (Termux:API's job scheduler), which starts the daemon again if it's down."""
+    try:
+        r = subprocess.run([os.path.join(android.BIN, "termux-job-scheduler"), "--pending"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return False, "can't read the job schedule: bin/watchdog install"
+    return (True, "starts the daemon again if it stops (every 15 minutes)") if "4747" in r.stdout \
+        else (False, "not scheduled: bin/watchdog install")
+
+
 CHECKS: list[tuple[str, bool, Check]] = [
     ("Python", True, python),
     ("Termux packages", True, tools),
@@ -228,6 +239,7 @@ CHECKS: list[tuple[str, bool, Check]] = [
     ("Backup: age", False, age),
     ("Backup: repo", False, backup_remote),
     ("Daemon", False, daemon),
+    ("Watchdog", False, watchdog),
 ]
 
 
