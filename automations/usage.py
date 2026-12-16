@@ -21,7 +21,7 @@ import subprocess
 import time
 from datetime import datetime
 
-from . import paths
+from . import android, paths
 from .paths import VAR, write_atomic
 
 log = logging.getLogger("automations")
@@ -135,12 +135,18 @@ def _codex_probe() -> None:
     script = (
         "cd /tmp && codex --ask-for-approval never exec --json --skip-git-repo-check --ignore-user-config "
         "--ignore-rules --sandbox read-only -c 'web_search=\"disabled\"' "
-        + (f"-m {shlex.quote(model)} " if model else "") + f"{prompt} </dev/null >/dev/null 2>&1; "
+        + (f"-m {shlex.quote(model)} " if model else "") + f"{prompt} </dev/null 2>/dev/null "
+        "| grep -m1 'usage limit'; "             # a refusal: its event, read below (owner, 2026-12-16)
         # only the probe's own record: the newest one holding the marker (never one of the owner's sessions)
         f"f=$(grep -l {shlex.quote(MARKER)} $(find ~/.codex/sessions -name '*.jsonl' -mmin -5 2>/dev/null) "
         "/dev/null 2>/dev/null | head -1); [ -n \"$f\" ] && grep rate_limits \"$f\" | tail -1; "
         "[ -n \"$f\" ] && rm -f \"$f\"; true")
     out = _sh(script, 180)
+    from . import assistant
+    if until := assistant._usage_limit(out or ""):  # Codex refuses: the card says so, not the last figures
+        assistant._note_limit(until)
+        log.info("AI usage: Codex is at its usage limit")
+        return
     for line in reversed((out or "").splitlines()):
         try:
             limits = _find(json.loads(line), "rate_limits")
@@ -303,6 +309,8 @@ def card_body(d: dict, now: float | None = None) -> tuple[list[str], str]:
         keys.append(f"Codex|limit|{int(until)}|out")
         top.append(f"⛔ Codex: back {_soon(until)}")
     for tool, t in sorted(d.get("tools", {}).items()):
+        if tool == "Codex" and until:                # refusing: its last figures would read as fine
+            continue
         name = SHORT.get(tool, tool)
         if now - float(t.get("at") or now) > STALE:
             at[name] = f" (as of {_when(t['at'])})"
@@ -322,7 +330,16 @@ def card_body(d: dict, now: float | None = None) -> tuple[list[str], str]:
     return keys, "\n".join(lines_)
 
 
-def check(notify, provider: str = "", models: dict[str, str] | None = None, force: bool = False) -> list[str]:
+def _showing() -> bool:
+    """Whether the 🔋 card is up (it may have been swiped, or cleared with the rest)."""
+    try:
+        return any(n.get("tag") == "ai-usage" for n in android.notifications())
+    except Exception:                            # noqa: BLE001 - can't tell: as if it were
+        return True
+
+
+def check(notify, provider: str = "", models: dict[str, str] | None = None, force: bool = False,
+          showing=None) -> list[str]:
     """Refresh, then a card for any window newly past WARN or used up (or, `force`, the 🔄 Refresh button: the
     card anyway; or a 💤 snooze that ran out with something still low). Buttons: 🔄 Refresh, and 💤 (snooze
     SNOOZE_HOURS), which a 🔀 Switch replaces when the secretary's own allowance is the low one: Antigravity <->
@@ -337,8 +354,9 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
     if not force and now < snoozed:
         return []
     woke = bool(snoozed) and keys                 # a snooze ran out, something still low: back
-    if not (new or force or woke):
-        return []
+    gone = bool(keys) and not (new or force or woke) and not (showing or _showing)()
+    if not (new or force or woke or gone):       # gone: still low or out, and the card went (owner, 2026-12-16:
+        return []                                # "where's my card for the AI usage?"): back, quietly
     buttons = [("🔄 Refresh", "usage-card")]
     if provider:
         mine = tool_of(provider, models.get(provider, ""))
@@ -350,7 +368,7 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
         buttons.append(("💤 30 min" if SNOOZE_HOURS == 0.5 else f"💤 {SNOOZE_HOURS:g}h", f"usage-snooze {SNOOZE_HOURS:g}"))
     title = "🔋 AI allowance used up:" if any(k.endswith("|out") for k in keys) else \
         "🔋 AI allowance running low" if keys else "🔋 AI allowance"
-    notify(title, body, buttons)
+    notify(title, body, buttons, quiet=bool(gone))
     d["told"] = sorted(told | set(keys))[-200:]
     d.pop("snooze_until", None)
     _save(d)

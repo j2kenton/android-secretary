@@ -49,6 +49,14 @@ class ReminderTests(unittest.TestCase):
         self.assertEqual(labels(tue_noon, date(2026, 11, 18)), ["⏰ Remind me tonight"])
         self.assertEqual(labels(tue_late, date(2026, 11, 18)), ["⏰ In an hour"])
 
+    def test_the_last_call_time_offered_is_taken(self):
+        now, deadline = datetime(2026, 12, 16, 7, 32), datetime(2026, 12, 16, 8, 0)
+        reminders.offer("n", "❗ Coaching", "t", [], "high", None, now, deadline=deadline, starts=True)
+        [(label, cmd)] = reminders.buttons("n", now, None, deadline=deadline, starts=True)
+        self.assertEqual(label, "⏰ At 07:55")
+        self.assertEqual(reminders.snooze("n", cmd.rsplit(" ", 1)[1], now), datetime(2026, 12, 16, 7, 55))
+        self.assertIsNone(reminders.snooze("n", "evening", now))             # the others keep their lead
+
     def test_same_day_offers_time_to_act_or_keeps_the_card_up(self):
         tue = date(2026, 11, 17)
         deadline = datetime(2026, 11, 17, 13, 30)
@@ -56,8 +64,12 @@ class ReminderTests(unittest.TestCase):
             "n", datetime(2026, 11, 17, h, m), tue, deadline=deadline)]
         self.assertEqual(labels(6, 10), ["⏰ In an hour", "⏰ At 12:30"])
         self.assertEqual(labels(12, 35), ["⏰ At 12:50"])
-        self.assertEqual(labels(12, 50), [])
+        self.assertEqual(labels(12, 50), [])                 # a time to act by: too close (owner, 2026-11-20)
         self.assertEqual(labels(14, 0), [])
+        starts = lambda h, m=0: [b[0] for b in reminders.buttons(                                    # noqa: E731
+            "n", datetime(2026, 11, 17, h, m), tue, deadline=deadline, starts=True)]
+        self.assertEqual(starts(12, 50), ["⏰ At 13:25"])     # an event's start: 5 min before (owner, 2026-12-16:
+        self.assertEqual(starts(13, 22), [])                 # "could have had a snooze")
 
     def test_dated_button_stays_on_its_original_day(self):
         now = datetime(2026, 11, 17, 12)

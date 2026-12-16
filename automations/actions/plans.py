@@ -632,8 +632,9 @@ def ai_usage(event=None, force: bool = False, **_) -> None:
     def command(cmd):                             # 🔄 runs after the card is gone (each button removes it)
         return f"(nohup sh -c 'sleep 2; {run} {cmd}' >/dev/null 2>&1 &)" if cmd == "usage-card" else f"{run} {cmd}"
 
-    def post(title, text, buttons):
-        cards._own_card("ai-usage", title, text, [(label, command(cmd)) for label, cmd in buttons], priority="default")
+    def post(title, text, buttons, quiet=False):
+        cards._own_card("ai-usage", title, text, [(label, command(cmd)) for label, cmd in buttons], priority="default",
+                        alert_once=quiet)
     new = usage.check(post, provider, models, force=force)
     log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
 

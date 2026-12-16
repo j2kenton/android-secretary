@@ -6,6 +6,8 @@ from unittest import mock
 
 from automations import claude, usage
 
+REAL_CODEX_PROBE = usage._codex_probe           # setUp replaces it
+
 
 class UsageTests(unittest.TestCase):
     """Owner, 2026-12-14: a heads-up when an AI allowance runs low or out."""
@@ -16,6 +18,7 @@ class UsageTests(unittest.TestCase):
         self.enterContext(mock.patch.object(usage, "_codex_refusing", return_value=0))
         for probe in ("_agy", "_codex_probe", "_claude_probe"):
             self.enterContext(mock.patch.object(usage, probe))
+        self.enterContext(mock.patch.object(usage, "_showing", return_value=True))
 
     def test_claude_figures_come_from_its_runs(self):
         ev = ('{"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "unifiedWindows": '
@@ -46,7 +49,7 @@ class UsageTests(unittest.TestCase):
         usage._put("Claude Code", [{"window": "5 hours", "used": 0.11, "resets": 1},
                                    {"window": "week", "used": 0.3, "resets": time.time() + 86400}])
         cards = []
-        notify = lambda title, text, buttons: cards.append((title, text, buttons))
+        notify = lambda title, text, buttons, **kw: cards.append((title, text, buttons))
         self.assertEqual(len(usage.check(notify, "agy", {"agy": "gemini-4-neon-high"})), 1)
         self.assertEqual(usage.check(notify), [])                      # told already
         title, text, buttons = cards[0]
@@ -78,7 +81,7 @@ class UsageTests(unittest.TestCase):
     def test_refresh_posts_anyway_and_a_snooze_holds_it_back_then_brings_it_back(self):
         usage._put("Codex", [{"window": "week", "used": 0.9, "resets": 5}])
         cards = []
-        notify = lambda title, text, buttons: cards.append(title)
+        notify = lambda title, text, buttons, **kw: cards.append(title)
         usage.check(notify)
         usage.snooze(3)
         self.assertEqual(usage.check(notify), [])
@@ -94,7 +97,7 @@ class UsageTests(unittest.TestCase):
         usage._put("Codex", [{"window": "week", "used": 0.95, "resets": time.time() + 86400}])
         usage._put("Claude Code", [{"window": "week", "used": 0.4, "resets": time.time() + 86400}])
         cards = []
-        usage.check(lambda t, x, b: cards.append(b), "agy", {"agy": "gemini-4-neon-high"})
+        usage.check(lambda t, x, b, **kw: cards.append(b), "agy", {"agy": "gemini-4-neon-high"})
         self.assertEqual(cards[0], [("🔄 Refresh", "usage-card"), ("🔀 Switch to Claude Code", "assistant-switch claude")])
         usage._put("Codex", [{"window": "week", "used": 0.2, "resets": time.time() + 86400}])
         self.assertEqual(usage.switch_target("agy", {}, usage._load()), "codex")
@@ -103,15 +106,44 @@ class UsageTests(unittest.TestCase):
         """Owner, 2026-12-15: Codex "0% used" at 22:30 from a 22:00 reading; 40% had gone since."""
         usage._put("Codex", [{"window": "5 hours", "used": 0.0, "resets": 1}])
         usage._put("Claude Code", [{"window": "5 hours", "used": 0.1, "resets": 1}])
-        usage.check(lambda *a: None)
+        usage.check(lambda *a, **kw: None)
         usage._codex_probe.assert_not_called()                          # read just now: not again
-        usage.check(lambda *a: None, force=True)                        # 🔄 Refresh
+        usage.check(lambda *a, **kw: None, force=True)                        # 🔄 Refresh
         usage._codex_probe.assert_called_once()
         usage._claude_probe.assert_called_once()
         d = usage._load()
         later = d["tools"]["Codex"]["at"] + 30 * 60
         self.assertRegex(usage.card_body(d, later)[1], r"Codex: 100% \(5h\) \(as of \d\d:\d\d\)")
         self.assertNotIn("as of", usage.card_body(d, d["tools"]["Codex"]["at"] + 60)[1])
+
+    def test_a_codex_refusal_is_noted_and_its_old_figures_arent_shown(self):
+        """Owner, 2026-12-16: the card said "✅ Codex" while Codex refused ("You've hit your usage limit")."""
+        usage._put("Codex", [{"window": "5 hours", "used": 0.0, "resets": 1}])
+        refusal = ('{"type":"error","message":"You\u2019ve hit your usage limit. Upgrade to Pro or try again at '
+                   '9:00 AM."}\n')
+        with mock.patch.object(usage, "_sh", return_value=refusal), \
+             mock.patch("automations.assistant._note_limit") as note:
+            REAL_CODEX_PROBE()
+        note.assert_called_once()
+        with mock.patch.object(usage, "_codex_refusing", return_value=time.time() + 3600):
+            body = usage.card_body(usage._load())[1]
+        self.assertIn("⛔ Codex: back", body)
+        self.assertNotIn("Codex: 100%", body)
+
+    def test_a_card_that_went_while_something_is_still_out_comes_back_quietly(self):
+        """Owner, 2026-12-16: "where's my card for the AI usage?" (still used up, nothing new, so none)."""
+        usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
+        cards = []
+        notify = lambda title, text, buttons, quiet=False: cards.append(quiet)     # noqa: E731
+        usage.check(notify)
+        self.assertEqual(cards, [False])                                # new: told, with a sound
+        usage.check(notify)
+        self.assertEqual(cards, [False])                                # still up: nothing
+        usage.check(notify, showing=lambda: False)
+        self.assertEqual(cards, [False, True])                          # gone: back, quietly
+        usage.snooze(0.5)
+        usage.check(notify, showing=lambda: False)
+        self.assertEqual(len(cards), 2)                                 # snoozed: not until it runs out
 
     def test_switch_changes_only_the_provider_line(self):
         root = Path(tempfile.mkdtemp())

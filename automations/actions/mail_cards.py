@@ -72,7 +72,8 @@ def _bring_back(c: dict, mark: bool, alert_once: bool = False) -> None:
     cards._card_with_reminders(c["nid"], title, reminders.redate(c["text"], written, today), buttons, c["priority"], day,
                                c.get("which", ("evening", "morning")),
                                deadline=reminders.local_time(c.get("deadline") or ""),
-                               opens=tuple(c["opens"]) if c.get("opens") else None, alert_once=alert_once)
+                               opens=tuple(c["opens"]) if c.get("opens") else None, alert_once=alert_once,
+                               starts=bool(c.get("starts")))
 
 
 def _written(c: dict) -> date:

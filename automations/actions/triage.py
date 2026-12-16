@@ -139,6 +139,10 @@ def _glanced(r: dict, kind: str = "dismiss") -> bool:
             and not ONE_TIME_CODE.search(text) and not COUNT_HEADER.match(r.get("text") or ""))
 
 
+UNSEEN_DAYS = 3          # 🗂: how long a line not yet seen waits
+CARD_MAX = 60            # 🗂: lines kept at most
+
+
 def _on_summary(r: dict) -> bool:
     """Whether a record kept for the 🗂 card is shown on it."""
     return r.get("keep") == "summary" or r.get("kind") in ("later", "automate", "list") or _glanced(r)
@@ -246,6 +250,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
         if nid:                                # one card per chat, its messages listed
             chat_cards.chat_card(r, book, chats, school)
             folded.add(id(r))
+        elif r.get("package") in CALENDAR_APPS and r["kind"] in ("act_now", "reply"):
+            matters.setdefault(_event_matter(r), []).append(r)   # one card per event, whatever the model named it
         elif r.get("matter") and r["kind"] in ("act_now", "reply") and r.get("package") != cards.GMAIL:
             matters.setdefault(r["matter"], []).append(r)
         elif r.get("package") == cards.GMAIL and not _email_extra(r, school):
@@ -273,9 +279,12 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     rest = [r for r in rest if not (chat_cards._chat_nid(r) in last and _on_summary(r) and id(r) != last[chat_cards._chat_nid(r)])]
     old = [x for x in state.get("card", []) if not (chat_cards._chat_nid(x) in last and _on_summary(x)
                                                      and secretary.item_id(x) not in seen)]
-    kept = rest + [r for r in old if r.get("ts", 0) >= now - hold_hours * 3600
-                   and r.get("package") != cards.GMAIL]          # lines from before email left 🗂 (2026-11-17)
-    state["card"] = kept[:30]
+    # A line not yet seen stays up to UNSEEN_DAYS, not hold_hours (owner, 2026-12-16: 32 lines in a week went
+    # unseen when the card was swiped and they aged out); a seen one goes after hold_hours as before.
+    kept = rest + [r for r in old if r.get("package") != cards.GMAIL       # lines from before email left 🗂 (2026-11-17)
+                   and (r.get("ts", 0) >= now - hold_hours * 3600
+                        or secretary.item_id(r) not in seen and r.get("ts", 0) >= now - UNSEEN_DAYS * 86400)]
+    state["card"] = kept[:CARD_MAX]
     if not rest and not listed and not moved:
         return
     shown = [r for r in reversed(kept) if _on_summary(r)]                        # oldest first
@@ -691,6 +700,17 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
                              deadline=cards._message_deadline(r))
 
 
+# A calendar app's reminders for one event (at 07:05 and 07:30 for an 08:00 session) were named two ways by the
+# model ("Coaching with Tyler", "Tyler coaching session"), so they made two cards (owner, 2026-12-16: "I even
+# received it twice"). They're one matter: the event's title.
+CALENDAR_APPS = {"com.google.android.calendar", "com.samsung.android.calendar"}
+
+
+def _event_matter(r: dict) -> str:
+    title = re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", r.get("title") or "").strip()
+    return f"📅 {title}" if title else (r.get("matter") or "📅 event")
+
+
 def _matter_nid(matter: str) -> str:
     import hashlib
     return "sec-m-" + hashlib.sha1(matter.lower().encode()).hexdigest()[:10]
@@ -718,4 +738,5 @@ def matter_card(matter: str, rs: list[dict], matters: dict, book: dict, school: 
     buttons.append(cards._approval_button([last.get("title"), last.get("text"), last.get("summary")], school)
                    or chat_cards._open_chat_button(last, book))
     cards._card_with_reminders(_matter_nid(matter), title, "\n".join(body), buttons,
-                         "high" if kind == "act_now" else "default", which=cards.SNOOZE, deadline=deadline)
+                         "high" if kind == "act_now" else "default", which=cards.SNOOZE, deadline=deadline,
+                         starts=last.get("package") in CALENDAR_APPS)   # an event: a ⏰ just before it, too

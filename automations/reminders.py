@@ -46,6 +46,8 @@ WEEKDAY = re.compile(r"\b(?:(next)\s+)?(" + "|".join(WEEKDAYS) + r")\b", re.I)
 LATER = timedelta(hours=1)
 SHORT = timedelta(minutes=15)
 MIN_LEAD = timedelta(minutes=30)
+LAST_CALL = timedelta(minutes=5)     # too close for the others: a ⏰ this long before it starts (owner, 2026-12-16:
+                                     # "the coaching remake card could have had a snooze", at 07:32 for 08:00)
 
 
 def deadline_in(text: str, now: datetime, day: date | None = None) -> datetime | None:
@@ -109,7 +111,8 @@ def target(which: str, now: datetime, day: date | None = None) -> datetime:
 
 
 def buttons(nid: str, now: datetime, day: date | None = None,
-            which: tuple[str, ...] = ("evening", "morning"), deadline: datetime | None = None) -> list[tuple[str, str]]:
+            which: tuple[str, ...] = ("evening", "morning"), deadline: datetime | None = None,
+            starts: bool = False) -> list[tuple[str, str]]:
     """Show at most two reminder options, checking the deadline when known."""
     cmd = f"{shlex.quote(str(ROOT / 'bin' / 'automations'))} remind {shlex.quote(nid)}"
     if not which:
@@ -117,7 +120,7 @@ def buttons(nid: str, now: datetime, day: date | None = None,
     if deadline is None and day:
         deadline = datetime.combine(day, time.min)
     if deadline is not None:
-        return _dated_buttons(cmd, now, which, deadline)
+        return _dated_buttons(cmd, now, which, deadline, starts)
     out = []
     tonight = datetime.combine(now.date(), EVENING)
     if "evening" in which and now.time() < time(18, 30) and outside_quiet(tonight) == tonight:
@@ -128,8 +131,10 @@ def buttons(nid: str, now: datetime, day: date | None = None,
     return out
 
 
-def _dated_buttons(cmd: str, now: datetime, which: tuple[str, ...], deadline: datetime) -> list[tuple[str, str]]:
-    """Offer fixed times with room to act, accounting for quiet time."""
+def _dated_buttons(cmd: str, now: datetime, which: tuple[str, ...], deadline: datetime,
+                   starts: bool = False) -> list[tuple[str, str]]:
+    """Offer fixed times with room to act, accounting for quiet time. `starts`: the deadline is when an event
+    starts (not a time to act by): too close for the others, it gets a ⏰ LAST_CALL before it."""
     day = deadline.date()
     today = now.date()
     tonight = datetime.combine(today, EVENING)
@@ -160,6 +165,10 @@ def _dated_buttons(cmd: str, now: datetime, which: tuple[str, ...], deadline: da
         soon = (now + SHORT).replace(second=0, microsecond=0)
         if soon <= deadline - MIN_LEAD and outside_quiet(soon) == soon:
             times[soon] = f"At {soon:%H:%M}"
+    if starts and not times and deadline.time() != time.min and deadline - now >= LAST_CALL + timedelta(minutes=5):
+        last = (deadline - LAST_CALL).replace(second=0, microsecond=0)
+        if outside_quiet(last) == last:
+            times[last] = f"At {last:%H:%M}"
     return [(f"⏰ {label}", f"{cmd} {when.isoformat(timespec='minutes')}")
             for when, label in sorted(times.items())[:2]]
 
@@ -193,7 +202,7 @@ def _save(cards: dict) -> None:
 def offer(nid: str, title: str, text: str, card_buttons: list[tuple[str, str]],
           priority: str = "high", day: date | None = None, now: datetime | None = None,
           which: tuple[str, ...] = ("evening", "morning"), deadline: datetime | None = None,
-          opens: tuple[str, str] | None = None) -> None:
+          opens: tuple[str, str] | None = None, starts: bool = False) -> None:
     """Remember a card that's up with reminder buttons, so it can come back."""
     now = now or datetime.now()
     cards = {k: v for k, v in _load().items()
@@ -203,7 +212,7 @@ def offer(nid: str, title: str, text: str, card_buttons: list[tuple[str, str]],
     cards[nid] = {"deadline": deadline.isoformat() if deadline else None, "title": title, "text": text, "buttons": [list(b) for b in card_buttons],
                   "priority": priority, "day": day.isoformat() if day else None,
                   "saved": now.isoformat(timespec="minutes"), "due": None, "which": list(which),
-                  "opens": list(opens) if opens else None}
+                  "opens": list(opens) if opens else None, **({"starts": True} if starts else {})}
     _save(cards)
 
 
@@ -228,7 +237,8 @@ def snooze(nid: str, which: str, now: datetime | None = None) -> datetime | None
         due = target(which, now if which == "hour" else saved, day if which == "before" else None)
     else:
         return None
-    if due <= now or (deadline is not None and due > deadline - MIN_LEAD):
+    lead = LAST_CALL if c.get("starts") and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", which) else MIN_LEAD
+    if due <= now or (deadline is not None and due > deadline - lead):            # an event's last call
         return None
     c["due"] = due.isoformat(timespec="minutes")
     _save(cards)

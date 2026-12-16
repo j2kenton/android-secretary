@@ -195,7 +195,7 @@ def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[st
                          priority: str = "high", day=None, which=("evening", "morning"),
                          about: str | None = None, opens: tuple[str, str] | None = None,
                          deadline: datetime | None = None, on_tap: str | None = None,
-                         alert_once: bool = False) -> None:
+                         alert_once: bool = False, starts: bool = False) -> None:
     """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
     many as fit in three: a reminder never pushes out the card's own button).
     A reminder takes the card away and brings it back then, with the same
@@ -204,8 +204,9 @@ def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[st
     now = datetime.now()
     if deadline is None:
         deadline = reminders.deadline_in(about if about is not None else _without_times(f"{title}\n{text}"), now, day)
-    reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline, opens=opens)
-    shown = (list(buttons) + reminders.buttons(nid, now, day, which, deadline=deadline))[:3]
+    reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline, opens=opens,
+                    starts=starts)                 # starts: the deadline is an event's start (a last-call ⏰)
+    shown = (list(buttons) + reminders.buttons(nid, now, day, which, deadline=deadline, starts=starts))[:3]
     gone = [t for label, cmd in shown if label.startswith("⏰") and (t := reminders.expires(cmd, now))]
     reminders.set_check(nid, min(gone, default=None))     # then offer times that still work (pop_stale)
     _own_card(nid, title, text, shown, priority=priority, opens=opens, on_tap=on_tap, alert_once=alert_once)

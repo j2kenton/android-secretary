@@ -54,6 +54,18 @@ class MatterTests(unittest.TestCase):
         card, _o, _p = self.triage([rec("Case 123 solved", "solved")], state, live=())
         self.assertEqual(card.call_args.args[1], "❗ Case 123 solved")
 
+    def test_a_calendar_apps_reminders_for_one_event_are_one_card_whatever_they_are_named(self):
+        """Owner, 2026-12-16: the 07:05 and 07:30 reminders for an 08:00 session made two cards."""
+        state = {}
+        cal = dict(app="Calendar", package="com.google.android.calendar", title="\u200e\u202aTyler : Coaching\u202c\u200e")
+        card, _o, _p = self.triage([rec("Coaching at 08:00", "08:00", matter="Coaching with Tyler", **cal)], state)
+        nid = card.call_args.args[0]
+        card, _o, _p = self.triage([rec("Coaching at 08:00", "08:00", matter="Tyler coaching session",
+                                        at="2026-11-25 13:15", **cal)], state, live=[nid])
+        self.assertEqual(card.call_args.args[0], nid)
+        self.assertEqual(card.call_args.args[1], "❗ 📅 Tyler : Coaching (2)")
+        self.assertTrue(card.call_args.kwargs["starts"])                  # a ⏰ just before it starts, too
+
     def test_a_link_not_in_the_notification_is_dropped(self):
         q = [{"app": "Zoho Mail", "package": "com.zoho.mail", "title": "x", "text": "no link here", "key": "k"}]
         ans = '{"i": 0, "kind": "act_now", "summary": "s", "url": "https://made.up/thing"}'
@@ -69,3 +81,27 @@ class MatterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnseenLinesStayTests(unittest.TestCase):
+    """Owner, 2026-12-16: 🗂 lines not yet seen aged out after 12 hours (32 in a week)."""
+
+    def test_an_unseen_line_stays_three_days_a_seen_one_goes_after_the_hold(self):
+        import time
+        from automations import secretary as sec
+        now = time.time()
+        line = lambda s, hours: {**rec(s, s, kind="later", matter=None, app="Blind", package="com.blind",  # noqa: E731
+                                       title="Blind"), "ts": now - hours * 3600}
+        unseen, seen_one, too_old = line("Unseen post", 30), line("Seen post", 30), line("Old post", 80)
+        state = {"card": [unseen, seen_one, too_old]}
+        with mock.patch.object(actions.secretary, "triage", return_value=[rec("New post", "new", kind="later",
+                                                                              matter=None, app="Blind",
+                                                                              package="com.blind", title="Blind")]), \
+             mock.patch.object(actions.android, "notifications", return_value=[]), \
+             mock.patch.object(actions.android, "dismiss"), \
+             mock.patch("automations.summaries.seen", return_value={sec.item_id(seen_one)}), \
+             mock.patch.object(actions.summaries, "post") as post:
+            actions.secretary_triage({}, _state=state)
+        lines = [x[1] for x in post.call_args.args[2]]
+        self.assertTrue(any("Unseen post" in l for l in lines))
+        self.assertFalse(any("Seen post" in l or "Old post" in l for l in lines))
