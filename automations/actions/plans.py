@@ -143,7 +143,7 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
 
 def waiting_check(event, **_):
     """⏳ Waiting on others (waiting.py): emails the owner sent that nobody answered, a ✨ follow-up card each
-    when a nudge is due (▶ Start drafts it, never sent); a card goes by itself once they answer. Working days."""
+    when a nudge is due (ℹ️ Info drafts it, never sent); a card goes by itself once they answer. Working days."""
     if urg.quiet_now() or datetime.now().weekday() in (4, 5):
         return
 
@@ -210,9 +210,28 @@ def _proposal_opener(p: dict) -> tuple[str, str] | None:
     return None
 
 
+def _later(cmd: str) -> str:
+    """A button whose work puts this same card up again (⏳, then the result): it runs once the button has taken
+    the card away, a moment later, or the new card would go with it (owner, 2026-12-16: the draft "just
+    disappears")."""
+    return f"(nohup sh -c {shlex.quote('sleep 2; ' + cmd)} >/dev/null 2>&1 &)"
+
+
+PAY_APPS = {"bank": "🏦 Bank", "bit": "💳 Bit", "paybox": "💳 PayBox"}
+
+
+def _pay_button(p: dict) -> tuple[str, str] | None:
+    """A payment's button: the app it's paid with (owner, 2026-12-16: "it should take me to the app that I would
+    use to pay"), from private.toml [pay] (bank, bit, paybox: each an app's package). None if not set."""
+    key = p.get("pay")
+    package = str(owner.setting("pay", key, "") or "").strip() if key in PAY_APPS else ""
+    return (PAY_APPS[key], android.cmd_open_app(package)) if package else None
+
+
 def proposal_card(p: dict) -> None:
-    """A ✨ proposal: what was noticed and where, what "Do it" would do, ✓ Do it / ✋ No (+ a snooze).
-    Tapping the card opens where it came from (📎), and the card stays."""
+    """A ✨ proposal: what was noticed and where, and what each button does. Tapping the card opens where it
+    came from (📎), and the card stays. A follow-up: ✋ No / ℹ️ Info (what's needed, gathered into a Google Doc)
+    / ✓ Remind me. A calendar one: ✓ Add it or ✓ Move it (it says which calendar) / ✋ No (+ a snooze)."""
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     text = p["why"]
     for u in p.get("updates", []):          # news since it was raised (owner, 2026-12-14, after Duet)
@@ -223,45 +242,57 @@ def proposal_card(p: dict) -> None:
         text += f"\n{dg.LTR}📅 {p['name']}: {_span(p['old_start'], p['old_end'])} → {_span(p['start'], p['end'])}"
     elif p["kind"] == "calendar_add":
         text += f"\n{dg.LTR}📅 Adds \"{p['name']}\", {_span(p['start'], p['end'])}, to {p['calendar']}"
-    else:                    # a follow-up: ▶ Start prepares it, "Remind me" sets the time (no snooze: that is the time)
+    else:                    # a follow-up: ℹ️ Info gathers it, "Remind me" sets the time (no snooze: that is the time)
         text += f"\n{dg.LTR}⏰ Reminds you {datetime.fromisoformat(p['when']):%a %d/%m %H:%M}"
+        text += f"\n{dg.LTR}ℹ️ Info puts what you need in a Google Doc. Nothing is sent or paid."
         if opener:
             text += f"\n{dg.LTR}📎 Tap for {opener[0]}"
         cards._own_card(proposals.nid(p["id"]), f"✨ {p['title']}", text,
-                  [("✋ No", f"{run} propose no {p['id']}"), ("▶ Start", f"{run} propose start {p['id']}"),
+                  [("✋ No", f"{run} propose no {p['id']}"), ("ℹ️ Info", _later(f"{run} propose start {p['id']}")),
                    ("✓ Remind me", f"{run} propose do {p['id']}")], priority="default", on_tap=tap)
         return
     if opener:
         text += f"\n{dg.LTR}📎 Tap for {opener[0]}"
-    buttons = [("✓ Do it", f"{run} propose do {p['id']}"), ("✋ No", f"{run} propose no {p['id']}")]
+    yes = "✓ Add it" if p["kind"] == "calendar_add" else "✓ Move it"
+    buttons = [(yes, _later(f"{run} propose do {p['id']}")), ("✋ No", f"{run} propose no {p['id']}")]
     cards._card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=cards.SNOOZE, about="",
                          on_tap=tap)
 
 
 def proposal_start(pid: str) -> int:
-    """▶ Start: the work prepared as one Gmail draft for the owner to check (never sent), then a card
-    with 📝 Open draft and ✓ Remind me."""
+    """ℹ️ Info: what's needed gathered into a Google Doc (nothing sent or paid), then a card with 📄 Info doc,
+    the reply (📋 Copy reply for a chat, 📝 Reply draft for an email) or the app to pay with, and ✓ Remind me.
+    Tapping it still opens where it came from."""
     p = proposals.get(pid)
     if not p:
         return 1
     nid, run = proposals.nid(pid), shlex.quote(str(paths.ROOT / "bin" / "automations"))
     remind = ("✓ Remind me", f"{run} propose do {pid}")
-    cards._own_card(nid, f"⏳ {p['title']}", "Preparing it as a draft for you to check…", priority="low")
+    opener = _proposal_opener(p)
+    tap = opener[1] if opener else None
+    cards._own_card(nid, f"⏳ {p['title']}", "Preparing an info doc: what came in, what I found and a draft reply. "
+                    "Nothing is sent or paid.", priority="low", on_tap=tap)
     try:
         p = proposals.start(pid)
-    except claude.ClaudeError as e:
-        cards._own_card(nid, f"⚠️ Couldn't start: {p['title']}"[:60], f"Nothing was drafted. {str(e)[:150]}",
-                  [("↻ Try again", f"{run} propose start {pid}"), remind], priority="default")
+    except Exception as e:                       # noqa: BLE001  a card always says what happened
+        log.warning("proposals: info for %s failed: %s", pid, e)
+        why = str(e)[:150] if isinstance(e, claude.ClaudeError) else "Something went wrong."
+        cards._own_card(nid, f"⚠️ No info doc: {p['title']}"[:60], f"Nothing was made. {why}",
+                  [("↻ Try again", _later(f"{run} propose start {pid}")), remind], priority="default", on_tap=tap)
         return 1
-    if p.get("draft"):
-        d = p["draft"]
-        cards._own_card(nid, f"📝 Ready to check: {p['title']}"[:60],
-                  (d["summary"] or "A draft is waiting in Gmail.") + f"\n{dg.LTR}Nothing was sent.",
-                  [("📝 Open draft", android.cmd_open_url(d["url"])), remind], priority="default",
-                  on_tap=android.cmd_open_url(d["url"]))
+    doc, draft = p.get("doc"), p.get("draft")
+    if doc or draft:
+        first = ("📄 Info doc", android.cmd_open_url(doc["url"])) if doc else ("📝 Open draft", android.cmd_open_url(draft["url"]))
+        second = _pay_button(p) or (("📋 Copy reply", android.cmd_copy(p["reply"])) if p.get("reply") else None) \
+            or (("📝 Reply draft", android.cmd_open_url(draft["url"])) if doc and draft else None)
+        text = p.get("summary") or ("It's in a Google Doc." if doc else "It's in a Gmail draft.")
+        if doc and draft:
+            text += f"\n{dg.LTR}📧 The reply is drafted in Gmail too."
+        cards._own_card(nid, f"📄 Info ready: {p['title']}"[:60], text + f"\n{dg.LTR}Nothing was sent or paid.",
+                  [b for b in (first, second, remind) if b], priority="default", on_tap=tap)
         return 0
-    cards._own_card(nid, f"✋ Nothing to prepare: {p['title']}"[:60], p.get("note") or "This one needs you.", [remind],
-              priority="default")
+    cards._own_card(nid, f"✋ Nothing to gather: {p['title']}"[:60], p.get("note") or "This one needs you.",
+                    [b for b in (_pay_button(p), remind) if b], priority="default", on_tap=tap)
     return 0
 
 
@@ -333,14 +364,18 @@ def proposal_do(pid: str, auto: bool = False) -> int:
     nid = proposals.nid(pid)
     if p["kind"] == "follow_up":
         when = datetime.fromisoformat(p["when"])
-        reminders.offer(nid, f"⏰ {p['title']}", p["why"], [], "default", which=cards.SNOOZE)
+        pay = _pay_button(p)                     # it comes back with the app to pay in
+        reminders.offer(nid, f"⏰ {p['title']}", p["why"], [pay] if pay else [], "default", which=cards.SNOOZE)
         reminders.schedule(nid, when)
         proposals.update(pid, state="done")
         android.remove(nid)
         android.toast(f"I'll remind you {when:%a %d/%m %H:%M}")
         return 0
+    opener = _proposal_opener(p)
+    tap = opener[1] if opener else None
     if not auto:
-        cards._own_card(nid, f"⏳ {p['title']}", "Working on it…", priority="low")
+        doing = f"Adding it to your {p['calendar']} calendar…" if p["kind"] == "calendar_add" else "Moving it in your calendar…"
+        cards._own_card(nid, f"⏳ {p['title']}", doing, priority="low", on_tap=tap)
     try:
         p = proposals.do(pid, _google_calendars())
     except claude.ClaudeError as e:
@@ -352,9 +387,11 @@ def proposal_do(pid: str, auto: bool = False) -> int:
         where = " and ".join(t["calendar"] for t in p.get("changed") or []) or p["calendar"]
         because = f"\n{dg.LTR}{p['why']}" if auto else ""
         start_ms = int(datetime.fromisoformat(p["start"]).timestamp() * 1000)
+        view = android.cmd_calendar_at(start_ms)    # owner, 2026-12-16: the button becomes "View event"
         cards._own_card(nid, f"✅ {what}: {p['name']}"[:60], f"{_span(p['start'], p['end'])} · {where}{because}{note}",
-                  [("👁 View", android.cmd_calendar_at(start_ms)), ("↩ Undo", f"{run} propose undo {pid}")],
-                  priority="default" if auto else "low", on_tap=android.cmd_calendar_at(start_ms))
+                  [("📅 View event", view), ("↩ Undo", _later(f"{run} propose undo {pid}"))],
+                  priority="default" if auto else "low",
+                  on_tap=view if not opener or opener[0] == "the event" else tap)   # from an event: the tap views it
     elif auto:
         proposals.update(pid, state="open")            # asked about instead
         return 1
@@ -362,7 +399,7 @@ def proposal_do(pid: str, auto: bool = False) -> int:
         cards._own_card(nid, f"✋ Left as it was: {p['name']}"[:60], f"Nothing changed.{note}", priority="default")
     else:
         cards._own_card(nid, f"⚠️ Couldn't do it: {p['title']}"[:60], f"Nothing changed.{note}",
-                  [("↻ Try again", f"{run} propose do {pid}")], priority="default")
+                  [("↻ Try again", _later(f"{run} propose do {pid}"))], priority="default", on_tap=tap)
     return 0 if p["state"] == "done" else 1
 
 
@@ -379,7 +416,7 @@ def proposal_undo(pid: str) -> int:
         return 0
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     cards._own_card(nid, f"⚠️ Couldn't undo: {p.get('name', '')}"[:60], f"It's still changed. {p.get('note', '')}".strip(),
-              [("↩ Try again", f"{run} propose undo {pid}")], priority="default")
+              [("↩ Try again", _later(f"{run} propose undo {pid}"))], priority="default")
     return 1
 
 

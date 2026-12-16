@@ -312,8 +312,10 @@ class CardTests(unittest.TestCase):
         self.assertEqual(title, "✨ Extend Sunday's mock to 19:30?")
         self.assertIn("Sun 13/12 18:00–19:00 → Sun 13/12 18:00–19:30", text)
         labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
-        self.assertEqual((labels[0], labels[-1]), ("✋ No", "✓ Do it"))        # no on the left, yes on the right
+        self.assertEqual((labels[0], labels[-1]), ("✋ No", "✓ Move it"))      # no on the left, yes on the right
         self.assertTrue(labels[1].startswith("⏰"))                             # a snooze between them
+        yes = notify.call_args.kwargs["buttons"][-1][1]
+        self.assertTrue(yes.startswith("(nohup sh -c ") and "propose do abc" in yes)   # its ⏳ card isn't taken away
 
     def test_no_on_the_left_yes_on_the_right_everywhere(self):
         b = lambda *labels: [(l, "cmd") for l in labels]
@@ -362,47 +364,105 @@ class DraftsTests(unittest.TestCase):
 
 
 class StartTests(unittest.TestCase):
-    def test_start_leaves_a_draft_and_can_never_send(self):
+    def test_info_leaves_a_google_doc_and_can_never_send(self):
+        """Owner, 2026-12-16: "Start" said nothing; ℹ️ Info gathers it into a Google Doc, not a Gmail draft."""
         p = stored_todo()
-        done = Answer(json.dumps({"result": "drafted", "id": "d1", "url": "https://mail.google.com/mail/#drafts/d1",
-                                  "summary": "A reply asking which documents they need."}),
-                      ["mcp__claude_ai_Gmail__get_thread", "mcp__claude_ai_Gmail__create_draft"], "")
+        done = Answer(json.dumps({"result": "ready", "doc_id": "1AbCdEfGhIjKlMnOpQrStUvWx",
+                                  "summary": "What the insurer asked for, and a reply."}),
+                      ["mcp__claude_ai_Gmail__get_thread", "mcp__claude_ai_Google_Drive__create_file"], "")
         ask = mock.Mock(return_value=done)
         q = proposals.start(p["id"], ask=ask)
-        self.assertEqual(q["draft"]["id"], "d1")
+        self.assertEqual(q["doc"]["url"], "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWx/edit")
+        self.assertIsNone(q["draft"])
         tools = ask.call_args.args[1]
-        self.assertIn("mcp__claude_ai_Gmail__create_draft", tools)
-        self.assertFalse(any(w in t for t in tools for w in ("send", "reply", "forward", "delete", "trash", "label")))
-        self.assertIn("Never attach a file, never add cc or bcc, never send", ask.call_args.args[0])
+        self.assertIn("mcp__claude_ai_Google_Drive__create_file", tools)
+        self.assertFalse(any(w in t for t in tools for w in ("send", "reply", "forward", "delete", "trash", "label", "share")))
+        prompt = ask.call_args.args[0]
+        self.assertIn("never send", prompt)
+        self.assertIn("## Before you pay", prompt)
+        self.assertIn("in the\n                     language the person wrote in", prompt)
 
-    def test_a_strange_link_is_not_opened(self):
+    def test_a_doc_it_didnt_make_or_a_strange_link_is_not_opened(self):
         p = stored_todo()
-        done = Answer(json.dumps({"result": "drafted", "url": "https://evil.example/x"}),
-                      ["mcp__claude_ai_Gmail__create_draft"], "")
-        self.assertEqual(proposals.start(p["id"], ask=lambda *a, **k: done)["draft"]["url"], proposals.DRAFTS_URL)
+        claimed = Answer(json.dumps({"result": "ready", "doc_id": "1AbCdEfGhIjKlMnOpQrStUvWx"}), [], "")
+        self.assertIsNone(proposals.start(p["id"], ask=lambda *a, **k: claimed)["doc"])     # never called create_file
+        drafted = Answer(json.dumps({"result": "ready", "draft_url": "https://evil.example/x"}),
+                         ["mcp__claude_ai_Gmail__create_draft"], "")
+        self.assertEqual(proposals.start(p["id"], ask=lambda *a, **k: drafted)["draft"]["url"], proposals.DRAFTS_URL)
+
+    def test_a_chat_reply_is_left_to_copy_and_the_prompt_says_where_it_came_from(self):
+        proposals.STATE.unlink(missing_ok=True)
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(json.dumps(TODO), [], ""))
+        proposals.update(p["id"], source={"package": "com.whatsapp", "title": "Building committee"})
+        seen = {}
+
+        def ask(prompt, tools, **kw):
+            seen["prompt"] = prompt
+            return Answer(json.dumps({"result": "ready", "doc_id": "1AbCdEfGhIjKlMnOpQrStUvWx",
+                                      "reply": "Thanks, I'll transfer it today."}),
+                          ["mcp__claude_ai_Google_Drive__create_file"], "")
+        q = proposals.start(p["id"], ask=ask)
+        self.assertIn("It came in on WhatsApp, from Building committee (so a reply would go there", seen["prompt"])
+        self.assertEqual(q["reply"], "Thanks, I'll transfer it today.")
 
     def test_nothing_to_prepare_says_why(self):
         p = stored_todo()
         none = Answer(json.dumps({"result": "nothing", "note": "Only you can sign it."}), [], "")
         q = proposals.start(p["id"], ask=lambda *a, **k: none)
-        self.assertNotIn("draft", q)
+        self.assertFalse(q["draft"] or q["doc"])
         self.assertEqual(q["note"], "Only you can sign it.")
 
     def test_follow_up_card_and_result_card(self):
         p = stored_todo()
         with mock.patch.object(actions.android, "notify") as notify:
             actions.proposal_card(p)
-        self.assertEqual([b[0] for b in notify.call_args.kwargs["buttons"]], ["✋ No", "▶ Start", "✓ Remind me"])
-        self.assertIn("propose start", notify.call_args.kwargs["buttons"][1][1])
-        drafted = dict(p, draft={"id": "d1", "url": "https://mail.google.com/mail/#drafts/d1", "summary": "Reply ready."})
+        buttons = notify.call_args.kwargs["buttons"]
+        self.assertEqual([b[0] for b in buttons], ["✋ No", "ℹ️ Info", "✓ Remind me"])
+        self.assertIn("ℹ️ Info puts what you need in a Google Doc. Nothing is sent or paid.", notify.call_args.args[1])
+        self.assertTrue(buttons[1][1].startswith("(nohup sh -c ") and "propose start" in buttons[1][1])
+        p = proposals.update(p["id"], source={"package": "com.whatsapp", "title": "Insurer"})
+        ready = dict(p, doc={"id": "x", "url": "https://docs.google.com/document/d/x/edit"},
+                     draft=None, reply="Thanks, I'll send it.", summary="What they asked for, and a reply.")
         with mock.patch.object(actions.android, "notify") as notify, \
-             mock.patch.object(actions.proposals, "start", return_value=drafted):
+             mock.patch.object(actions.proposals, "start", return_value=ready):
             actions.proposal_start(p["id"])
-        title, text = notify.call_args.args[:2]
-        self.assertTrue(title.startswith("📝 Ready to check:"))
-        self.assertIn("Nothing was sent.", text)
-        self.assertEqual([b[0] for b in notify.call_args.kwargs["buttons"]], ["✓ Remind me"])  # the tap opens it
-        self.assertIn("#drafts/d1", notify.call_args.kwargs["on_tap"])
+        first, last = notify.call_args_list[0], notify.call_args_list[-1]
+        self.assertTrue(first.args[0].startswith("⏳"))
+        self.assertIn("Preparing an info doc", first.args[1])
+        self.assertTrue(last.args[0].startswith("📄 Info ready:"))
+        self.assertIn("Nothing was sent or paid.", last.args[1])
+        self.assertEqual([b[0] for b in last.kwargs["buttons"]], ["📄 Info doc", "📋 Copy reply", "✓ Remind me"])
+        self.assertIn("termux-clipboard-set", last.kwargs["buttons"][1][1])
+        self.assertNotIn("docs.google.com", last.kwargs["on_tap"])     # the tap: still where it came from
+
+    def test_a_card_always_says_what_happened(self):
+        """Owner, 2026-12-16: it "just disappears"."""
+        p = stored_todo()
+        with mock.patch.object(actions.android, "notify") as notify, \
+             mock.patch.object(actions.proposals, "start", side_effect=KeyError("x")):
+            self.assertEqual(actions.proposal_start(p["id"]), 1)
+        self.assertTrue(notify.call_args.args[0].startswith("⚠️ No info doc:"))
+
+    def test_a_payment_opens_the_app_it_is_paid_with(self):
+        """Owner, 2026-12-16: "it should take me to the app that I would use to pay"."""
+        line = dict(TODO, title="Pay the building committee", pay_with="bank")
+        found = proposals.parse(json.dumps(line), rows_now(), NOW)
+        self.assertEqual(found[0]["pay"], "bank")
+        self.assertNotIn("pay", proposals.parse(json.dumps(dict(line, pay_with="crypto")), rows_now(), NOW)[0])
+        p = dict(found[0], id="pay1", doc={"id": "x", "url": "https://docs.google.com/document/d/x/edit"}, draft=None)
+        with mock.patch.object(actions.owner, "setting", side_effect=lambda t, k, d=None: "com.example.bank" if t == "pay" else d), \
+             mock.patch.object(actions.android, "launcher", return_value=""):
+            self.assertEqual(actions._pay_button(p)[0], "🏦 Bank")
+            self.assertIn("com.example.bank", actions._pay_button(p)[1])
+        self.assertIsNone(actions._pay_button(p))                      # no [pay] bank set: no button
+
+    def test_a_family_matter_goes_on_the_family_calendar(self):
+        add = {"kind": "calendar_add", "name": "Parents' evening", "start": "2026-12-14T18:00", "end": "2026-12-14T19:00",
+               "title": "Add parents' evening?", "why": "The school's email.", "family": True}
+        self.assertEqual(proposals.parse(json.dumps(add), rows_now(), NOW)[0]["calendar"], "Family")
+        add.pop("family")
+        self.assertEqual(proposals.parse(json.dumps(add), rows_now(), NOW)[0]["calendar"], "Personal")
 
 
 class BriefTests(unittest.TestCase):

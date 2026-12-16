@@ -5,7 +5,7 @@ answer in another thread, or the thing simply done (a recruiter who arranged the
 for) settles it (Duet missed exactly that).
 
 When one is due for a nudge (about 4 working days; 2 when it's time-sensitive), it becomes a ✨ follow-up card
-(proposals.py): ▶ Start drafts the nudge as a reply in that thread, for the owner to check (never sent),
+(proposals.py): ℹ️ Info drafts the nudge as a reply in that thread, for the owner to check (never sent),
 ✓ Remind me, ✋ No. If two runs in a row no longer list it (they answered), its card goes away by itself.
 """
 

@@ -171,6 +171,13 @@ Personal = 1
 Family = 2
 
 # Copying Personal events to Family (no reminders on the copy): Google calendar ids.
+# The app a payment reminder's button opens (✨ proposals: a bank transfer, Bit or PayBox), by its
+# package name (adb shell pm list packages). Leave out any you don't use.
+[pay]
+# bank = "com.example.bank"
+# bit = "com.example.bit"
+# paybox = "com.example.paybox"
+
 [calendar_copy]
 personal = "you@example.com"
 family = "family-calendar-id@group.calendar.google.com"

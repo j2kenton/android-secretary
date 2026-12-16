@@ -37,7 +37,7 @@ def about(prefix: str = "About the owner: ") -> str:
 def style() -> str:
     """The owner's writing style (private.toml [owner] style, e.g. from Claude Duet's "My writing
     style"; owner, 2026-12-13), for prompts that write what the owner will send as themselves:
-    suggested replies and ▶ Start drafts. "" if not set."""
+    suggested replies and ℹ️ Info drafts. "" if not set."""
     text = str(setting("owner", "style", "") or "").strip()
     from . import edits
     learned = edits.habits()             # confirmed by the owner from their own edits (owner, 2026-12-14)

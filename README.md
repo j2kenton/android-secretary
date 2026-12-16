@@ -65,16 +65,21 @@ What it does, in short:
   set. When homework or practice is due before a session, it offers a block of
   free daytime before it to do it ("Block Thu 17:00–19:00 to practise?"),
   always asked first, and a reminder of the prep steps when notes or mail say
-  what to prepare before an interview, session or call. Each card says what it noticed and where, with "✓ Do it" (that one
-  change, with "↩ Undo") and "✋ No". Something settled beyond doubt (both sides
-  agreed the exact day and time) is done straight away and you're told, with
-  "👁 View" and "↩ Undo". Calendar changes never email anyone and never touch
-  repeating events, other people's invitations or events with guests.
-- **▶ Start, unsent drafts and a morning brief** (after Claude Duet): a ✨
-  follow-up card has "▶ Start", which prepares the task as one Gmail draft for
-  you to check (a reply to the email it came from, or a ✨ note to yourself,
-  using your Wispr Flow session notes and the calendar) and never sends
-  anything. The noticing pass also reads what's written in each calendar event
+  what to prepare before an interview, session or call. Each card says what it noticed and where, with "✓ Add it"
+  or "✓ Move it" (that one change; the card says which calendar, and a family matter goes on the Family one)
+  and "✋ No". While it works the card says so, then shows "📅 View event" and "↩ Undo". Something settled
+  beyond doubt (both sides agreed the exact day and time) is done straight away and you're told, the same
+  way. Calendar changes never email anyone and never touch repeating events, other people's invitations or
+  events with guests.
+- **ℹ️ Info docs, unsent drafts and a morning brief** (after Claude Duet): a ✨
+  follow-up card has "ℹ️ Info", which gathers what you need into one new Google
+  Doc (what came in, what it found, before you pay, a draft reply in the
+  language the person wrote in, what's left for you), using your Wispr Flow
+  session notes and the calendar. The card then has "📄 Info doc", and "📋 Copy
+  reply" for a chat or "📝 Reply draft" when the reply is drafted in Gmail. A
+  payment reminder has a button for the app you pay with (`[pay]` in
+  private.toml). Nothing is ever sent, paid or shared, and tapping the card
+  still opens where it came from. The noticing pass also reads what's written in each calendar event
   and your recent unsent Gmail drafts, and the 08:15 pass ends with a ☀️ card:
   a line on the day and the two things most worth doing.
 - **📞 Calls read overnight**: if your phone records calls, each night the

@@ -69,3 +69,23 @@ Tick them off, or delete this file once they're done.
       approve button. Then Tasker + AutoNotification could press it, like Mark as read does.
       Without one, it would mean AutoInput tapping through the Family Link app, which breaks
       when the app changes and may ask for your PIN.
+
+## ℹ️ Info docs instead of ▶ Start (2026-12-16)
+
+- [ ] Check that Claude Code on the phone has the Google Drive connector (in Ubuntu: `claude`, then `/mcp`,
+      and look for claude.ai Google Drive). Without it, ℹ️ Info falls back to a Gmail draft with no recipients.
+- [ ] Tap ℹ️ Info on the next ✨ follow-up: the card should say "Preparing an info doc", then show
+      📄 Info doc. A doc called "ℹ️ <the task>" should be in your Drive.
+- [ ] Add the apps you pay with under `[pay]` in private.toml (bank, bit, paybox: each app's package, from
+      `adb shell pm list packages | grep -i <name>`). A payment reminder then has a button for that app.
+- [ ] Next time a family event is offered, check the card says "to Family" and the event lands there.
+      It needs `family` set under `[calendar_copy]`; without it, it goes on Personal.
+
+## Ideas for later (not to build yet)
+
+- A screen of its own, like Claude Duet: past cards, and a fuller view of any card (what came in, what was
+  found, the draft reply, what's left). Its shape isn't clear yet; using the cards and info docs will show
+  what it needs.
+- Calendar events written without asking at all, with the card saying so afterwards. For now a tap on
+  ✓ Add it is still asked first.
+
