@@ -367,3 +367,23 @@ class ShortLabelTests(unittest.TestCase):
         self.assertEqual([b[0] for b in notify.call_args_list[0].kwargs["buttons"]], ["↪ To Ari", "⏰ Tonight", "⏰ Tomorrow"])
         self.assertEqual([b[0] for b in notify.call_args_list[1].kwargs["buttons"]], ["⏰ Remind me tonight", "⏰ Remind me tomorrow"])
 
+
+
+class RefreshKeepsTheCardTests(unittest.TestCase):
+    def test_a_refresh_button_leaves_the_card_up_others_take_it_away(self):
+        """Owner, 2026-12-16: "If I refresh it, I would kind of expect it to stay there and refresh"."""
+        from automations import actions
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.cards._own_card("ai-usage", "🔋 AI allowance", "x", [("🔄 Refresh", "refresh"), ("💤 30 min", "snooze")])
+        (r_label, r_cmd), (s_label, s_cmd) = notify.call_args.kwargs["buttons"]
+        self.assertEqual(r_cmd, "refresh")
+        self.assertIn("termux-notification-remove", s_cmd)
+
+    def test_refresh_shows_refreshing_with_the_last_figures_then_the_card(self):
+        from automations import actions, usage
+        posted = []
+        with mock.patch.object(actions.cards, "_own_card", side_effect=lambda nid, title, *a, **k: posted.append(title)), \
+             mock.patch.object(usage, "card_body", return_value=([], "✅ Codex: 67% (5h)")), \
+             mock.patch.object(usage, "check", side_effect=lambda post, *a, **k: post("🔋 AI allowance", "y", [])):
+            actions.ai_usage(None, force=True)
+        self.assertEqual(posted, ["🔋 AI allowance: 🔄 refreshing…", "🔋 AI allowance"])

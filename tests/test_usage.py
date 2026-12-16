@@ -151,6 +151,23 @@ class UsageTests(unittest.TestCase):
         usage.check(notify, showing=lambda: False, swiped=lambda at: False)
         self.assertEqual(len(cards), 2)                                 # snoozed: not until it runs out
 
+    def test_swiped_it_comes_back_for_something_new_and_a_snooze_is_kept_even_then(self):
+        """Owner, 2026-12-16: "if I swipe it away, it should only come back when something's running low";
+        "if we say explicitly 30 minutes, then we should just respect the 30 minutes"."""
+        usage._put("Codex", [{"window": "week", "used": 1.0, "resets": time.time() + 86400}])
+        cards = []
+        notify = lambda title, text, buttons, quiet=False: cards.append(text)       # noqa: E731
+        usage.check(notify)
+        usage.check(notify, showing=lambda: False, swiped=lambda at: True)
+        self.assertEqual(len(cards), 1)                                 # swiped: gone
+        usage._put("Claude Code", [{"window": "week", "used": 0.9, "resets": time.time() + 86400}])
+        usage.check(notify, showing=lambda: False, swiped=lambda at: True)
+        self.assertEqual(len(cards), 2)                                 # something new running low: back
+        usage.snooze(0.5)
+        usage._put("Antigravity Gemini", [{"window": "week", "used": 0.95, "resets": time.time() + 86400}])
+        usage.check(notify, showing=lambda: False, swiped=lambda at: False)
+        self.assertEqual(len(cards), 2)                                 # 💤 30 min means 30 min
+
     def test_switch_changes_only_the_provider_line(self):
         root = Path(tempfile.mkdtemp())
         (root / "private.toml").write_text('[assistant]\nprovider = "agy"\nconnector_provider = "claude"\n\n'

@@ -629,12 +629,17 @@ def ai_usage(event=None, force: bool = False, **_) -> None:
         pass
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
 
-    def command(cmd):                             # 🔄 runs after the card is gone (each button removes it)
-        return f"(nohup sh -c 'sleep 2; {run} {cmd}' >/dev/null 2>&1 &)" if cmd == "usage-card" else f"{run} {cmd}"
+    def command(cmd):                             # 🔄 in the background: the card stays up meanwhile
+        return f"(nohup {run} {cmd} >/dev/null 2>&1 &)" if cmd == "usage-card" else f"{run} {cmd}"
 
     def post(title, text, buttons, quiet=False):
         cards._own_card("ai-usage", title, text, [(label, command(cmd)) for label, cmd in buttons], priority="default",
-                        alert_once=quiet)
+                        alert_once=quiet or force)
+
+    if force:                                     # 🔄: the card stays, saying it's refreshing, the last figures under
+        last = usage.card_body(usage._load())[1]
+        cards._own_card("ai-usage", "🔋 AI allowance: 🔄 refreshing…", last or "Reading the allowances…",
+                        priority="default", alert_once=True)
     new = usage.check(post, provider, models, force=force)
     log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
 
