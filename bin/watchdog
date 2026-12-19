@@ -25,17 +25,22 @@ log() { echo "$(date '+%F %T') watchdog: $*" | tee -a "$VAR/watchdog.log" >> "$V
 case "${1:-check}" in
   install)
     case "$(uname -r)" in *PRoot*) exec "$ROOT/bin/automations" termux "$ROOT/bin/watchdog" install ;; esac
-    # --network none: no network needed. --persisted: kept after a reboot.
+    # --network none: no network needed. --persisted: kept after a reboot. --battery-not-low false: also
+    # on a low battery, when Android is likeliest to kill Termux (the check costs next to nothing).
     timeout 30 termux-job-scheduler --job-id "$JOB_ID" --period-ms "$PERIOD_MS" --network none \
-      --persisted true --script "$ROOT/bin/watchdog" \
+      --battery-not-low false --persisted true --script "$ROOT/bin/watchdog" \
       && echo "watchdog scheduled: every 15 minutes, also after a reboot" ;;
   remove)
     case "$(uname -r)" in *PRoot*) exec "$ROOT/bin/automations" termux "$ROOT/bin/watchdog" remove ;; esac
     timeout 30 termux-job-scheduler --cancel --job-id "$JOB_ID" && echo "watchdog schedule removed" ;;
   status)
     case "$(uname -r)" in *PRoot*) exec "$ROOT/bin/automations" termux "$ROOT/bin/watchdog" status ;; esac
-    if timeout 30 termux-job-scheduler --pending 2>/dev/null | grep -q "$JOB_ID"; then echo "scheduled"
-    else echo "not scheduled: bin/watchdog install"; fi
+    # Termux:API's --pending list can come back empty while the job is there: Android's own list decides.
+    case "$(cd "$ROOT" && python3 -c 'from automations import doctor; print(doctor.scheduled())' 2>/dev/null)" in
+      True) echo "scheduled" ;;
+      False) echo "not scheduled: bin/watchdog install" ;;
+      *) echo "can't tell (no adb, and Termux:API's list says nothing)" ;;
+    esac
     tail -n 5 "$VAR/watchdog.log" 2>/dev/null || true ;;
   check)
     mkdir -p "$VAR"

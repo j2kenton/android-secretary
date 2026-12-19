@@ -145,8 +145,21 @@ class Doctor(unittest.TestCase):
         done = subprocess.CompletedProcess([], 0, "Pending job 4747: script ...", "")
         with mock.patch.object(doctor.subprocess, "run", return_value=done):
             self.assertTrue(doctor.watchdog()[0])
-        with mock.patch.object(doctor.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")):
+        empty = subprocess.CompletedProcess([], 0, "", "")
+        with mock.patch.object(doctor.subprocess, "run", return_value=empty), \
+             mock.patch.object(doctor.android, "adb_output", return_value="JOB #u0a1/99: x com.other/.S"):
             self.assertEqual(doctor.watchdog(), (False, "not scheduled: bin/watchdog install"))
+
+    def test_an_empty_termux_list_is_checked_with_androids_own(self):
+        """2026-12-19: Termux:API's --pending came back empty while Android held job 4747."""
+        empty = subprocess.CompletedProcess([], 0, "", "")
+        held = "  JOB #u0a473/4747: c664fe9 com.termux.api/.apis.JobSchedulerAPI$JobSchedulerService"
+        with mock.patch.object(doctor.subprocess, "run", return_value=empty):
+            with mock.patch.object(doctor.android, "adb_output", return_value=held):
+                self.assertTrue(doctor.watchdog()[0])
+            with mock.patch.object(doctor.android, "adb_output", return_value=None):
+                self.assertIsNone(doctor.scheduled())
+                self.assertFalse(doctor.watchdog()[0])
 
 
 if __name__ == "__main__":

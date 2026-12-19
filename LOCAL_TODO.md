@@ -91,9 +91,10 @@ Tick them off, or delete this file once they're done.
 
 ## Watchdog: start the secretary again if it stops (2026-12-16)
 
-- [ ] In Termux (not Ubuntu): `cd ~/android-secretary && git pull && bin/watchdog install`.
+- [x] Scheduled 2026-12-19 (from Ubuntu works too; Android's own job list shows job 4747).
+  - In Termux (not Ubuntu): `cd ~/android-secretary && git pull && bin/watchdog install`.
       It should say "watchdog scheduled: every 15 minutes, also after a reboot".
-- [ ] `bin/watchdog status` should say "scheduled". `bin/automations doctor` shows it too.
+- [x] `bin/watchdog status` should say "scheduled" (it now asks Android's own list over adb). `bin/automations doctor` shows it too.
 - [ ] To try it: `tmux kill-session -t automations` (not `bin/automations stop`, which the watchdog
       respects), then wait up to 15 minutes. A 🔁 Secretary started again card should appear, and
       `bin/watchdog status` lists the restart.

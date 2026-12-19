@@ -214,13 +214,27 @@ def daemon() -> tuple[bool, str]:
 
 def watchdog() -> tuple[bool, str]:
     """bin/watchdog's schedule (Termux:API's job scheduler), which starts the daemon again if it's down."""
+    on = scheduled()
+    if on is None:
+        return False, "can't tell if it's scheduled (no adb, and Termux:API's list says nothing): bin/watchdog install"
+    return (True, "starts the daemon again if it stops (every 15 minutes)") if on \
+        else (False, "not scheduled: bin/watchdog install")
+
+
+def scheduled() -> bool | None:
+    """Whether Android holds bin/watchdog's job (4747). Termux:API's `--pending` list comes back empty on
+    this phone even when it does (2026-12-19), so Android's own list (adb) settles it; None if neither can."""
     try:
         r = subprocess.run([os.path.join(android.BIN, "termux-job-scheduler"), "--pending"],
                            capture_output=True, text=True, timeout=20)
+        if "4747" in r.stdout:
+            return True
     except (OSError, subprocess.TimeoutExpired):
-        return False, "can't read the job schedule: bin/watchdog install"
-    return (True, "starts the daemon again if it stops (every 15 minutes)") if "4747" in r.stdout \
-        else (False, "not scheduled: bin/watchdog install")
+        pass
+    out = android.adb_output("dumpsys jobscheduler", 60)
+    if out is None:
+        return None
+    return any("JOB #" in line and "/4747:" in line and "com.termux.api" in line for line in out.splitlines())
 
 
 CHECKS: list[tuple[str, bool, Check]] = [
