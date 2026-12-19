@@ -39,7 +39,8 @@ calendars = "@calendars"
 copy_cfg = "@calendar_copy"
 
 # ☀️ The morning pass ends with a brief: a line on the day and the two things most
-# worth doing (each keeps its own card).
+# worth doing (each keeps its own card), then 📨 the emails that need your reply or
+# action, most pressing first (inbox = true; Gmail, read only). Tapping it opens the first.
 [[rule]]
 name = "morning-brief"
 source = "clock"
@@ -50,6 +51,7 @@ type = "proposals_notice"
 calendars = "@calendars"
 copy_cfg = "@calendar_copy"
 brief = true
+inbox = true
 
 # ⏳ Waiting on others: each working morning, emails you sent that nobody has
 # answered (Gmail, read only; a later email from them, or the thing done, settles

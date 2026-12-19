@@ -82,6 +82,9 @@ ALT_BONUS = 3                       # each other line to the same stop as the fi
 RAIL = {"LIGHT_RAIL", "TRAM", "RAIL", "HEAVY_RAIL", "SUBWAY", "METRO_RAIL"}
 HOME = ""                           # private.toml [travel] home
 LIVE = "https://curlbus.app"
+JOIN = timedelta(minutes=10)        # the 🎥 card, this long before an online session (owner, 2026-12-19, after Muse)
+MEETING = re.compile(r"https://(?:[\w-]+\.)*(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|"
+                     r"whereby\.com|webex\.com)/[^\s<>\"')\]]+", re.I)   # only these sites' links are opened
 ONLINE = re.compile(r"^\s*(https?://|www\.)|meet\.google|zoom\.us|teams\.microsoft", re.I)
 
 FIELDS = "event_id:title:begin:end:allDay:calendar_id:eventLocation:selfAttendeeStatus:eventStatus"
@@ -290,6 +293,21 @@ def heads_up(ev: dict, now: datetime) -> dict:
             "minutes": 0, "begin": begin.isoformat(), "leave": (begin - HEADS_UP).isoformat(timespec="minutes"),
             "how": "", "backup": "", "live": None, "found": "", "heads_up": True,
             "planned_at": now.isoformat(timespec="minutes")}
+
+
+def join_link(ev: dict, notes: str = "") -> str:
+    """The video-call link in the event's place or notes, on a known meeting site; "" if none."""
+    for text in (ev.get("location") or "", notes or ""):
+        m = MEETING.search(text)
+        if m:
+            return m[0].rstrip(".,;")
+    return ""
+
+
+def join(ev: dict, link: str, now: datetime) -> dict:
+    """A 🎥 card JOIN minutes before an online session, which opens its link (no trip, no way home)."""
+    return {**heads_up(ev, now), "heads_up": False, "join": link,
+            "leave": (ev["begin"] - JOIN).isoformat(timespec="minutes")}
 
 
 def unclear(v: dict) -> bool:
@@ -551,7 +569,7 @@ def cards_due(d: dict, now: datetime) -> list[tuple[str, dict]]:
         if not t.get("leave"):
             continue
         leave, begin = datetime.fromisoformat(t["leave"]), datetime.fromisoformat(t["begin"])
-        if t.get("heads_up"):                 # one card, an hour before; no way home (where isn't known)
+        if t.get("heads_up") or t.get("join"):  # one card (an hour before / the join link); no way home
             if leave <= now < begin and not t.get("told_now") and not t.get("left"):
                 out.append(("now", {**t, "key": key}))
             continue
@@ -698,6 +716,10 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
         title = f"⚠️ {late.get('line', 'Your bus')} about {late.get('minutes', '?')} min late: {t['label']} at {begin:%H:%M}"
         lines = [f"Planned {late.get('planned', '')} from {spec.get('stop', '') if spec else ''}, now about "
                  f"{late.get('now', '')}.", t.get("backup") or ""]
+    elif t.get("join"):
+        mins = max(1, round((begin - now).total_seconds() / 60))
+        title = f"🎥 {t['label']} at {begin:%H:%M} (in {mins} min)"
+        lines = ["Tap to join: the link from the calendar event."]
     elif t.get("heads_up"):
         title = f"⏰ {t['label']} at {begin:%H:%M}"
         lines = ["Heads-up an hour before, in case it's in person: I couldn't tell where it is."]
@@ -761,6 +783,11 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
                         v["asked_mail"] = now.isoformat(timespec="minutes")
                 t = trips.get(ev["key"])
                 if not v.get("trip"):
+                    link = join_link(ev, v.get("notes", ""))
+                    if link:                     # online: its link, ten minutes before (owner, 2026-12-19)
+                        if t is None or (t.get("join") != link and not t.get("told_now")):
+                            trips[ev["key"]] = join(ev, link, now)
+                        continue
                     if in_doubt(v, ev):          # maybe in person: an hour's heads-up all the same (owner, 2026-12-15)
                         if t is None:
                             trips[ev["key"]] = heads_up(ev, now)
@@ -884,6 +911,8 @@ def buttons(t: dict, which: str = "now", cfg: dict | None = None) -> list[tuple[
     if which == "home":                          # Maps from where the phone is to home; the saved "Home" without one
         later = ("⏰ 30 min", f"{run} travel-snooze {key}")
         return [("🗺 Routes home", android.cmd_open_url(maps_url(maps_home(cfg or {})))), later, again]
+    if t.get("join"):
+        return [("🎥 Join", android.cmd_open_url(t["join"]))]
     out = [("🗺 Routes", android.cmd_open_url(maps_url(t["where"] or t["label"])))]   # from where the phone is
     if t.get("live"):
         out.append(again)

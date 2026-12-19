@@ -668,3 +668,91 @@ class SessionsInTheBriefTests(unittest.TestCase):
         self.assertIn("✓ 18:00 Practice Interview: still on (calendar and email checked)", lines[0])
         self.assertIn("⚠ 20:00 Coach session: moved to 21:00", lines[1])
         self.assertEqual(card.call_args.kwargs["priority"], "high")
+
+
+CANCEL = json.dumps({"kind": "calendar_cancel", "event": "E3", "title": "Remove Sunday's coaching? It was cancelled",
+                     "why": "The coach wrote that Sunday is off.", "sure": True})
+
+
+class CancelTests(unittest.TestCase):
+    """Owner, 2026-12-19 (after Muse): a cancellation in the mail, checked against the calendar."""
+
+    def setUp(self):
+        proposals.STATE.unlink(missing_ok=True)
+
+    def test_a_cancelled_event_is_offered_for_removal_and_always_asked(self):
+        [p] = proposals.parse(CANCEL, rows_now(), NOW)
+        self.assertEqual((p["kind"], p["name"], p["event"], p["sure"]), ("calendar_cancel", "Coaching", "ev2", False))
+        self.assertEqual((p["start"], p["end"]), ("2026-12-13T20:00", "2026-12-13T21:00"))
+        repeating = CANCEL.replace('"E3"', '"E2"')
+        self.assertEqual(proposals.parse(repeating, rows_now(), NOW), [])    # a repeating event: never
+        self.assertEqual(proposals.parse(CANCEL, rows_now(), SUN + timedelta(hours=3)), [])   # already past
+
+    def test_removed_only_when_really_removed_and_put_back_by_undo(self):
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(CANCEL, [], ""))
+        claimed = mock.Mock(return_value=Answer('{"result": "deleted"}', ["mcp__claude_ai_Google_Calendar__get_event"], ""))
+        self.assertEqual(proposals.do(p["id"], GOOGLE, ask=claimed)["state"], "failed")
+        real = mock.Mock(return_value=Answer('{"result": "deleted"}', ["mcp__claude_ai_Google_Calendar__delete_event"], ""))
+        done = proposals.do(p["id"], GOOGLE, ask=real)
+        self.assertEqual(done["state"], "done")
+        prompt, tools = real.call_args.args
+        self.assertIn('eventId="ev2"', prompt)
+        self.assertIn("any guest or attendee besides the owner", prompt)
+        self.assertNotIn("mcp__claude_ai_Google_Calendar__update_event", tools)
+        back = mock.Mock(return_value=Answer('{"result": "created", "id": "n1"}',
+                                             ["mcp__claude_ai_Google_Calendar__create_event"], ""))
+        self.assertEqual(proposals.undo(p["id"], GOOGLE, ask=back)["state"], "undone")
+        self.assertIn('title "Coaching", start 2026-12-13T20:00', back.call_args.args[0])
+
+    def test_the_cards(self):
+        [p] = proposals.parse(CANCEL, rows_now(), NOW)
+        p["id"] = "c1"
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.proposal_card(p)
+        self.assertIn('🗑 Removes "Coaching", Sun 13/12 20:00–21:00, from Personal', notify.call_args.args[1])
+        labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
+        self.assertEqual((labels[0], labels[-1]), ("✋ No", "✓ Remove it"))
+        proposals.store([p | {"id": "c1"}], NOW)
+        st = proposals._load()
+        st["items"] = {"c1": {**p, "state": "open"}}
+        proposals._save(st)
+        removed = Answer('{"result": "deleted"}', ["mcp__claude_ai_Google_Calendar__delete_event"], "")
+        with mock.patch.object(actions.android, "notify") as notify, \
+             mock.patch.object(actions.claude, "ask", return_value=removed), \
+             mock.patch.object(actions.plans, "_google_calendars", return_value=GOOGLE):
+            actions.proposal_do("c1")
+        last = notify.call_args
+        self.assertTrue(last.args[0].startswith("✅ Removed: Coaching"))
+        self.assertEqual([b[0] for b in last.kwargs["buttons"]], ["↩ Undo"])    # nothing left to view
+
+
+class ClashTests(unittest.TestCase):
+    """Owner, 2026-12-19: a new booking on top of something else is flagged, and asked about first."""
+
+    def test_an_add_on_top_of_an_event_says_so_and_asks(self):
+        add = json.dumps({"kind": "calendar_add", "name": "Dentist", "start": "2026-12-13T20:30",
+                          "end": "2026-12-13T21:15", "title": "Add the dentist?", "why": "Booked by text.", "sure": True})
+        [p] = proposals.parse(add, rows_now(), NOW)
+        self.assertEqual(p["clash"], "Coaching Sun 13/12 20:00–21:00")
+        self.assertFalse(p["sure"])
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.proposal_card({**p, "id": "d1"})
+        self.assertIn("⚠️ Clashes with Coaching Sun 13/12 20:00–21:00", notify.call_args.args[1])
+
+    def test_free_time_has_no_clash_and_an_event_already_there_is_not_offered(self):
+        add = json.dumps({"kind": "calendar_add", "name": "Dentist", "start": "2026-12-14T10:00",
+                          "end": "2026-12-14T10:30", "title": "Add the dentist?", "why": "Booked.", "sure": True})
+        [p] = proposals.parse(add, rows_now(), NOW)
+        self.assertNotIn("clash", p)
+        self.assertTrue(p["sure"])
+        again = add.replace("Dentist", "Coaching").replace("2026-12-14T10:00", "2026-12-13T20:00") \
+                   .replace("2026-12-14T10:30", "2026-12-13T21:00")
+        self.assertEqual(proposals.parse(again, rows_now(), NOW), [])
+
+    def test_a_move_counts_only_a_new_clash(self):
+        moved = CHANGE.replace("2026-12-13T18:00", "2026-12-13T19:30").replace("2026-12-13T19:30\", \"title",
+                                                                             "2026-12-13T20:30\", \"title")
+        [p] = proposals.parse(moved, rows_now(), NOW)
+        self.assertEqual(p["clash"], "Coaching Sun 13/12 20:00–21:00")
+        self.assertNotIn("clash", proposals.parse(CHANGE, rows_now(), NOW)[0])   # the weekly sync it already overlapped

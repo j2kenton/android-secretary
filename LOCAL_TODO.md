@@ -101,3 +101,29 @@ Tick them off, or delete this file once they're done.
 - [ ] If it never runs: check Android's battery settings let Termux:API run in the background
       (Unrestricted). With the phone idle for a long time, Android may run the check a little late.
 
+## Ideas from Muse, round 1 (2026-12-19)
+
+On main once merged: a ✓ Remove it card for an event the mail says was cancelled, "⚠️ Clashes with …" on a
+booking that lands on something else, a 🎥 join card ten minutes before an online session, and 📨 Needs you
+(emails that need a reply, ranked) on the ☀️ morning brief.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] Turn on 📨 Needs you: in your rules.toml, under the morning-brief rule's `proposals_notice` action, add
+      `inbox = true` (packs/google.toml has it). It's one more read-only Gmail pass each morning.
+- [ ] Next time a cancellation email comes for something in the calendar, check the ✨ card offers
+      ✓ Remove it, and that ↩ Undo puts it back.
+- [ ] Before the next online session, check the 🎥 card comes ten minutes before and its tap opens the call.
+
+## Ideas for later (Muse, not built yet)
+
+- A watch list: "tell me when this parcel, reply or renewal changes", one card when it does.
+- A dashboard: one page of everything the secretary is doing, what needs you first, refreshed each morning
+  (the ℹ️ Info docs could grow into it, or the history screen idea above).
+- Muting newsletters and alerts in Gmail itself (filters): changes your Gmail, so only with you. The Gmail
+  cleanup filters skill does it today.
+- Deliveries on the morning brief: the post-office parcels are known, but not when one is collected, so
+  they'd linger there. Needs a way to say "picked up" first.
+- A prep line on the 🎥 join card from the last session's notes (Wispr Flow).
+- Skipped as not fitting the secretary: the podcast, the interests feed, the "what I learned about you" read,
+  the 2FA nudge and Muse's own app tour.
+

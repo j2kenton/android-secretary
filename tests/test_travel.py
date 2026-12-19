@@ -415,7 +415,11 @@ class HeadsUpTests(unittest.TestCase):
                      rows=[{**UNSURE_EV, "key": "90@1797256800", "title": "Tenants' meeting"}])
         travel.watch(lambda w, t: None, NOW, {6}, {}, ask=lambda p: '{"trip": false, "sure": false}',
                      rows=[{**UNSURE_EV, "key": "91@1797256800", "location": "https://zoom.us/j/1"}])
-        self.assertEqual(travel._load().get("trips"), {})
+        trips = travel._load().get("trips")
+        self.assertEqual(list(trips), ["91@1797256800"])          # online: only its 🎥 join card
+        self.assertEqual((trips["91@1797256800"]["join"], trips["91@1797256800"]["heads_up"]), ("https://zoom.us/j/1", False))
+        del trips["91@1797256800"]
+        d = travel._load(); d["trips"] = {}; travel._save(d)
 
         def mail(ev, cfg, before):
             travel.look_in_mail(ev, cfg, before, ask=lambda p: '{"trip": false, "sure": true, "found": "a video call"}')
@@ -425,6 +429,33 @@ class HeadsUpTests(unittest.TestCase):
         travel.watch(lambda w, t: None, NOW + timedelta(minutes=5), {6}, {}, rows=[UNSURE_EV],
                      ask=lambda p: '{"trip": false, "sure": false}', mail=mail)
         self.assertNotIn(UNSURE_EV["key"], travel._load()["trips"])
+
+    def test_an_online_session_gets_its_join_link_ten_minutes_before(self):
+        """Owner, 2026-12-19 (after Muse): "connect early", with the link to hand."""
+        posted = []
+        online = lambda p: '{"trip": false, "sure": true}'     # noqa: E731
+        ev = {**UNSURE_EV, "title": "Coaching call", "location": "",
+              "notes": "Join: https://us02web.zoom.us/j/123?pwd=abc. See you!"}
+        travel.watch(lambda w, t: posted.append((w, t)), NOW, {6}, {}, rows=[ev], ask=online)
+        trip = travel._load()["trips"][ev["key"]]
+        self.assertEqual((trip["join"], trip["leave"]), ("https://us02web.zoom.us/j/123?pwd=abc", "2026-12-14T11:50"))
+        travel.watch(lambda w, t: posted.append((w, t)), datetime(2026, 12, 14, 11, 49), {6}, {}, rows=[ev], ask=online)
+        self.assertEqual(posted, [])
+        for minute in (50, 55):                                   # once
+            travel.watch(lambda w, t: posted.append((w, t)), datetime(2026, 12, 14, 11, minute), {6}, {}, rows=[ev],
+                         ask=online)
+        self.assertEqual([w for w, _ in posted], ["now"])
+        title, text = travel.card("now", posted[0][1], datetime(2026, 12, 14, 11, 50))
+        self.assertEqual(title, "🎥 Coaching call at 12:00 (in 10 min)")
+        [(label, cmd)] = travel.buttons(posted[0][1])
+        self.assertEqual(label, "🎥 Join")
+        self.assertIn("us02web.zoom.us/j/123", cmd)
+
+    def test_only_known_meeting_sites_are_joined(self):
+        self.assertEqual(travel.join_link({"location": "https://zoom.us.example.net/j/1"}), "")
+        self.assertEqual(travel.join_link({"location": ""}, "http://meet.google.com/abc"), "")   # https only
+        self.assertEqual(travel.join_link({"location": "meet https://meet.google.com/abc-defg-hij."}),
+                         "https://meet.google.com/abc-defg-hij")
 
     def test_the_judge_is_told_that_in_doubt_in_person_is_a_trip(self):
         self.assertIn("when in doubt, it's a trip", travel.JUDGE.replace("\\\n", ""))

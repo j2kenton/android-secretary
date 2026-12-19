@@ -25,6 +25,7 @@ from .. import edits
 from .. import proposals
 from .. import calls
 from .. import waiting
+from .. import needs_you
 from .. import reminders
 from .. import urgent as urg
 from .. import ideas
@@ -116,7 +117,7 @@ def _google_calendars(copy_cfg: dict | None = None) -> dict[str, str]:
 
 
 def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None = None, brief: bool = False,
-                     sessions_cfg: dict | None = None, **_):
+                     sessions_cfg: dict | None = None, inbox: bool = False, **_):
     """✨ The assistant looks over the coming week and what came in lately, and raises what a good
     secretary would (proposals.py), each on a card: "✓ Do it" / "✋ No". Never in a quiet time."""
     cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
@@ -134,7 +135,7 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
                  sum(1 for p in new if p.get("updated")))
         settle(new)
         if brief:
-            morning_brief(cals, _google_calendars(copy_cfg), sessions_cfg)
+            morning_brief(cals, _google_calendars(copy_cfg), sessions_cfg, inbox=inbox)
 
     if event.get("test"):
         return run()
@@ -242,6 +243,9 @@ def proposal_card(p: dict) -> None:
         text += f"\n{dg.LTR}📅 {p['name']}: {_span(p['old_start'], p['old_end'])} → {_span(p['start'], p['end'])}"
     elif p["kind"] == "calendar_add":
         text += f"\n{dg.LTR}📅 Adds \"{p['name']}\", {_span(p['start'], p['end'])}, to {p['calendar']}"
+    elif p["kind"] == "calendar_cancel":
+        both = " (and its copy)" if p.get("twins") else ""
+        text += f"\n{dg.LTR}🗑 Removes \"{p['name']}\", {_span(p['start'], p['end'])}, from {p['calendar']}{both}"
     else:                    # a follow-up: ℹ️ Info gathers it, "Remind me" sets the time (no snooze: that is the time)
         text += f"\n{dg.LTR}⏰ Reminds you {datetime.fromisoformat(p['when']):%a %d/%m %H:%M}"
         text += f"\n{dg.LTR}ℹ️ Info puts what you need in a Google Doc. Nothing is sent or paid."
@@ -251,9 +255,11 @@ def proposal_card(p: dict) -> None:
                   [("✋ No", f"{run} propose no {p['id']}"), ("ℹ️ Info", _later(f"{run} propose start {p['id']}")),
                    ("✓ Remind me", f"{run} propose do {p['id']}")], priority="default", on_tap=tap)
         return
+    if p.get("clash"):                      # owner, 2026-12-19: a booking on top of something else
+        text += f"\n{dg.LTR}⚠️ Clashes with {p['clash']}"
     if opener:
         text += f"\n{dg.LTR}📎 Tap for {opener[0]}"
-    yes = "✓ Add it" if p["kind"] == "calendar_add" else "✓ Move it"
+    yes = {"calendar_add": "✓ Add it", "calendar_cancel": "✓ Remove it"}.get(p["kind"], "✓ Move it")
     buttons = [(yes, _later(f"{run} propose do {p['id']}")), ("✋ No", f"{run} propose no {p['id']}")]
     cards._card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=cards.SNOOZE, about="",
                          on_tap=tap)
@@ -324,19 +330,24 @@ def _sessions_checked(cals: dict, sessions_cfg: dict | None, now: datetime | Non
     return lines
 
 
-def morning_brief(cals: dict, google: dict, sessions_cfg: dict | None = None) -> None:
+def morning_brief(cals: dict, google: dict, sessions_cfg: dict | None = None, inbox: bool = False) -> None:
     """☀️ Like Duet's morning note: a line on the day, today's sessions checked, then the two things most
-    worth doing, soonest first; each still has its own card with its buttons."""
+    worth doing, soonest first (each still has its own card with its buttons), and with `inbox` the emails
+    that need a reply or action, ranked (📨, needs_you.py; owner, 2026-12-19, after Muse). Tapping it opens
+    the first of those emails."""
     day, items = proposals.brief(cals, google)
     checked = _sessions_checked(cals, sessions_cfg)
-    if not day and not items and not checked:
+    mail = needs_you.check([p["title"] for p in items]) if inbox else []
+    if not day and not items and not checked and not mail:
         return
     lines = ([day] if day else []) + checked
     for p in items[:2]:
         lines.append(f"{dg.LTR}• {p['title']}: {p['why'][:110]}")
     if len(items) > 2:
         lines.append(f"{dg.LTR}+{len(items) - 2} more on their own cards")
-    cards._own_card("morning-brief", "☀️ Good morning", "\n".join(lines), priority="default")
+    lines += needs_you.lines(mail, dg.LTR)
+    tap = android.cmd_open_url(needs_you.url(mail)) if mail else None
+    cards._own_card("morning-brief", "☀️ Good morning", "\n".join(lines), priority="default", on_tap=tap)
 
 
 def settle(new: list[dict]) -> None:
@@ -374,7 +385,8 @@ def proposal_do(pid: str, auto: bool = False) -> int:
     opener = _proposal_opener(p)
     tap = opener[1] if opener else None
     if not auto:
-        doing = f"Adding it to your {p['calendar']} calendar…" if p["kind"] == "calendar_add" else "Moving it in your calendar…"
+        doing = {"calendar_add": f"Adding it to your {p['calendar']} calendar…",
+                 "calendar_cancel": "Removing it from your calendar…"}.get(p["kind"], "Moving it in your calendar…")
         cards._own_card(nid, f"⏳ {p['title']}", doing, priority="low", on_tap=tap)
     try:
         p = proposals.do(pid, _google_calendars())
@@ -382,16 +394,18 @@ def proposal_do(pid: str, auto: bool = False) -> int:
         p = proposals.update(pid, state="failed", note=str(e)[:200])
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     note = f"\n{dg.LTR}{p['note']}" if p.get("note") else ""
-    what = "Moved" if p["kind"] == "calendar_change" else "Added"
+    what = {"calendar_change": "Moved", "calendar_cancel": "Removed"}.get(p["kind"], "Added")
     if p["state"] == "done":
         where = " and ".join(t["calendar"] for t in p.get("changed") or []) or p["calendar"]
         because = f"\n{dg.LTR}{p['why']}" if auto else ""
         start_ms = int(datetime.fromisoformat(p["start"]).timestamp() * 1000)
         view = android.cmd_calendar_at(start_ms)    # owner, 2026-12-16: the button becomes "View event"
+        undo = ("↩ Undo", _later(f"{run} propose undo {pid}"))
+        gone = p["kind"] == "calendar_cancel"       # nothing left to view: it opens where the cancellation came from
         cards._own_card(nid, f"✅ {what}: {p['name']}"[:60], f"{_span(p['start'], p['end'])} · {where}{because}{note}",
-                  [("📅 View event", view), ("↩ Undo", _later(f"{run} propose undo {pid}"))],
+                  [undo] if gone else [("📅 View event", view), undo],
                   priority="default" if auto else "low",
-                  on_tap=view if not opener or opener[0] == "the event" else tap)   # from an event: the tap views it
+                  on_tap=tap if gone else view if not opener or opener[0] == "the event" else tap)
     elif auto:
         proposals.update(pid, state="open")            # asked about instead
         return 1

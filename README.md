@@ -70,7 +70,9 @@ What it does, in short:
   and "✋ No". While it works the card says so, then shows "📅 View event" and "↩ Undo". Something settled
   beyond doubt (both sides agreed the exact day and time) is done straight away and you're told, the same
   way. Calendar changes never email anyone and never touch repeating events, other people's invitations or
-  events with guests.
+  events with guests. When a message or email cancels something still in the calendar, the card offers
+  "✓ Remove it" (always asked, with "↩ Undo"), and when a new or moved booking would land on something
+  else, the card says "⚠️ Clashes with …" and asks first, even if it was settled.
 - **ℹ️ Info docs, unsent drafts and a morning brief** (after Claude Duet): a ✨
   follow-up card has "ℹ️ Info", which gathers what you need into one new Google
   Doc (what came in, what it found, before you pay, a draft reply in the
@@ -81,7 +83,10 @@ What it does, in short:
   private.toml). Nothing is ever sent, paid or shared, and tapping the card
   still opens where it came from. The noticing pass also reads what's written in each calendar event
   and your recent unsent Gmail drafts, and the 08:15 pass ends with a ☀️ card:
-  a line on the day and the two things most worth doing.
+  a line on the day, the two things most worth doing and, with `inbox = true`, 📨 the emails that need your
+  reply or action, most pressing first (Gmail, read only; tapping the card opens the first).
+- **🎥 Join card**: ten minutes before an online session (a Zoom, Meet, Teams, Whereby or Webex link in the
+  event's place or notes), a card whose tap opens the link.
 - **📞 Calls read overnight**: if your phone records calls, each night the
   day's recordings are transcribed on the phone itself (whisper.cpp, set up by
   [live-call-assistant](https://github.com/j2kenton/live-call-assistant)'s
