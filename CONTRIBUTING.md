@@ -8,7 +8,7 @@ See SETUP.md for the on-device Termux setup. Personal configuration lives in git
 
 ## Before opening a pull request
 
-- Run the test suite in `tests/` (for example `python -m pytest tests/` or the runner described in the README).
+- Run the test suite with `python -m unittest discover -s tests` (in Termux, or with Termux's Python), as described in the README.
 
 - Keep the change scoped to one thing, and explain the why in the PR description.
 - Match the existing code style rather than reformatting unrelated code.
