@@ -72,7 +72,9 @@ What it does, in short:
   way. Calendar changes never email anyone and never touch repeating events, other people's invitations or
   events with guests. When a message or email cancels something still in the calendar, the card offers
   "✓ Remove it" (always asked, with "↩ Undo"), and when a new or moved booking would land on something
-  else, the card says "⚠️ Clashes with …" and asks first, even if it was settled.
+  else, the card says "⚠️ Clashes with …" and asks first, even if it was settled (an invitation then
+  offers "✋ Leave it off"). An online lesson or call is added with its join link and what to bring
+  written on the event.
 - **ℹ️ Info docs, unsent drafts and a morning brief** (after Claude Duet): a ✨
   follow-up card has "ℹ️ Info", which gathers what you need into one new Google
   Doc (what came in, what it found, before you pay, a draft reply in the
@@ -87,6 +89,12 @@ What it does, in short:
   reply or action, most pressing first (Gmail, read only; tapping the card opens the first).
 - **🎥 Join card**: ten minutes before an online session (a Zoom, Meet, Teams, Whereby or Webex link in the
   event's place or notes), a card whose tap opens the link.
+- **🗓 Your week**: Sunday at 07:30, one card with the week's sessions ([sessions] calendars).
+- **🌧 Rain when leaving**: when rain is likely (50% or more) in the hour you'd leave for an appointment,
+  the leave time is 15 minutes earlier and the 🚌 card says why.
+- **🌙 After Shabbat**: with `email = true` on the after-quiet summary, its ✉️ lines are the mail that came in
+  during Shabbat that matters tonight or tomorrow (news on a request, a question, a change), and with
+  `calendars` and `sessions_cfg`, tomorrow's sessions come first.
 - **📞 Calls read overnight**: if your phone records calls, each night the
   day's recordings are transcribed on the phone itself (whisper.cpp, set up by
   [live-call-assistant](https://github.com/j2kenton/live-call-assistant)'s

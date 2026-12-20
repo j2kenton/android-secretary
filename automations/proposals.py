@@ -37,6 +37,7 @@ from datetime import datetime, timedelta
 from .paths import VAR
 from . import apps
 from . import calendar_copy as calcopy
+from . import travel
 from . import claude
 from . import memory
 from .redact import redact
@@ -117,7 +118,9 @@ Output one JSON object per line and nothing else (or NONE):
 {{"kind": "calendar_add", "name": "<the event's title>", "start": "...", "end": "...", "title": "...", "why": "..."}}
 {{"kind": "calendar_cancel", "event": "E5", "title": "<e.g. Remove Thursday's lesson? It was cancelled>", "why": "..."}}
   (a practice block adds "practice": true; a family matter, such as a child's class, school event or
-  appointment, or a family visit or celebration, adds "family": true, so it goes on the Family calendar)
+  appointment, or a family visit or celebration, adds "family": true, so it goes on the Family calendar;
+  an online one adds "link": its video-call link exactly as the message or email gives it, and anything to
+  bring or have ready adds "bring": a few words, e.g. "the course books"; owner, 2026-12-20)
 {{"kind": "follow_up", "title": "<the thing to do, at most 60 characters>", "due": "YYYY-MM-DDTHH:MM",
   "when": "YYYY-MM-DDTHH:MM", "why": "..."}}  (a payment adds "pay_with")
 Every object also gets "source": the ref of the line it came from most directly (an event E3, a lately line L12,
@@ -162,7 +165,7 @@ ADD = """Step 1: call ToolSearch with query "select:mcp__claude_ai_Google_Calend
 The owner approved adding one event to their calendar "{calendar}":
 1. list_events(calendarId="{calendar}") from {start} to {end} ({tz}). If an event with this title is already there
    then, create nothing: result "exists".
-2. Otherwise create_event on calendarId="{calendar}": title "{name}", start {start}, end {end}, time zone {tz};
+2. Otherwise create_event on calendarId="{calendar}": title "{name}", start {start}, end {end}, time zone {tz};{description}
    the calendar's default reminders; NO guests or attendees (not even the owner), no video-call link, no emails
    or notifications.
 Never change or delete any event.
@@ -469,6 +472,12 @@ def parse(text: str, rows: list[dict], now: datetime, lately: dict | None = None
                    for r in rows):
                 continue                                   # it's in the calendar already
             p.update(name=name, calendar="Family" if d.get("family") is True else "Personal")
+            link = str(d.get("link") or "").strip()
+            if link and travel.MEETING.fullmatch(link):          # a known meeting site's link, nothing else
+                p["link"] = link
+            bring = " ".join(str(d.get("bring") or "").split())[:120]
+            if bring:
+                p["bring"] = bring
         else:
             when, due = _time(d.get("when")), _time(d.get("due"))
             if due and due <= now:
@@ -861,12 +870,21 @@ def do(pid: str, google: dict[str, str], ask=None) -> dict:
         update(pid, changed=removed)
     else:
         d = _run("add", ADD.format(calendar=cal, name=p["name"].replace('"', "'"), start=p["start"], end=p["end"],
-                                   tz=tz), ask)
+                                   tz=tz, description=description(p)), ask)
         ok = d.get("result") == "created" and bool(str(d.get("id") or "").strip())
         if ok:
             p["created"] = str(d["id"]).strip()
     state = "done" if ok else "skipped" if d.get("result") in ("skipped", "exists") else "failed"
     return update(pid, state=state, note=str(d.get("note") or "")[:200], created=p.get("created"))
+
+
+def description(p: dict) -> str:
+    """The event's description, for ADD: its join link and what to bring (so the 🎥 card finds the link)."""
+    parts = ([f"Join: {p['link']}"] if p.get("link") else []) + ([f"Bring: {p['bring']}"] if p.get("bring") else [])
+    if not parts:
+        return ""
+    text = " | ".join(parts).replace('"', "'")
+    return f'\n   description "{text}" (exactly that, nothing else);'
 
 
 def undo(pid: str, google: dict[str, str], ask=None) -> dict:
@@ -887,7 +905,7 @@ def undo(pid: str, google: dict[str, str], ask=None) -> dict:
     elif p["kind"] == "calendar_cancel":           # put back as it was: its title and time, no guests
         back = p.get("changed") or [{"event": p["event"], "calendar": p["calendar"]}]
         results = [_run("add", ADD.format(calendar=google.get(t["calendar"], ""), name=p["name"].replace('"', "'"),
-                                          start=p["start"], end=p["end"], tz=tz), ask) for t in back]
+                                          start=p["start"], end=p["end"], tz=tz, description=""), ask) for t in back]
         ok = all(d.get("result") in ("created", "exists") for d in results)
         d = next((d for d in results if d.get("result") not in ("created", "exists")), {})
     else:

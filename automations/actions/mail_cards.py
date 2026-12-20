@@ -30,6 +30,7 @@ from .. import mail_review
 from .. import reminders
 from .. import calendars as cal
 from .. import parcels
+from .. import location
 from . import cards, basic, chat_cards, group_cards, triage
 
 log = logging.getLogger("automations")
@@ -217,7 +218,8 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
                         email: bool = False, email_since_hour: int = 17, email_max: int = 5,
                         ensemble_status: bool = False, school: dict | bool = False,
                         weather: dict | None = None, weather_tomorrow: bool = False,
-                        newsletters: dict | list[dict] | None = None, **_):
+                        newsletters: dict | list[dict] | None = None, email_from: datetime | None = None,
+                        first_lines: list[str] | None = None, **_):
     """The morning overview, as a summary card you page through like the others,
     one update at a time (summaries.py, "↪ To …" and "Next ›"): the weather (forwarded
     to the partner), then each notification
@@ -239,9 +241,12 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
     if email:
         since = datetime.now().replace(hour=email_since_hour, minute=0, second=0, microsecond=0)
         since -= timedelta(days=1)
+        prompt = dg.EMAIL_PROMPT
+        if email_from:                                 # after a quiet time: what came in during it
+            since, prompt = email_from, dg.AFTER_QUIET_PROMPT
         try:
-            ans = claude.ask(dg.EMAIL_PROMPT.format(since=int(since.timestamp()), max_items=email_max,
-                                                    about=owner.about()),
+            ans = claude.ask(prompt.format(since=int(since.timestamp()), max_items=email_max,
+                                           about=owner.about()),
                              dg.GMAIL_READ_TOOLS, require_tool=dg.GMAIL_READ_TOOLS[0])
             mail = []
             for item in dg.parse_email_items(ans.text, ans.tool_output, email_max):
@@ -271,6 +276,7 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
             lines.insert(0, weather_line)
         except (wx.WeatherError, KeyError) as e:
             log.warning("weather check failed: %s", e)
+    lines = list(first_lines or []) + lines          # e.g. tomorrow's sessions, after a quiet time
     newsletter_configs = [newsletters] if isinstance(newsletters, dict) else newsletters or []
     for config in newsletter_configs:
         try:
@@ -307,11 +313,14 @@ def _carded_keys(notifs: list[dict]) -> set[str]:
 
 
 def after_quiet(event, lat: float | None = None, lon: float | None = None, depression: float = shabbat.DEPRESSION,
-                  _state: dict | None = None, **digest):
+                  _state: dict | None = None, calendars: dict | None = None, sessions_cfg: dict | None = None,
+                  **digest):
     """The summary the owner gets on weekday mornings, once, as soon as a quiet
     time ends (quiet.py; Shabbat: at tzeit, see shabbat.py). Runs from a clock rule
     every few minutes; if the phone was off at the time, it runs at the first
-    check after. Weather is tomorrow's. No quiet times set: it never runs."""
+    check after. Weather is tomorrow's. No quiet times set: it never runs.
+    With email = true, the mail is what came in during it (from Friday's candle lighting), and with
+    calendars and sessions_cfg, tomorrow's sessions come first (owner, 2026-12-20, after Muse)."""
     state = _state if _state is not None else {}
     now = datetime.now()
     today = now.date().isoformat()
@@ -322,7 +331,25 @@ def after_quiet(event, lat: float | None = None, lon: float | None = None, depre
         return
     state["done"] = today
     log.info("quiet time over at %s: posting the summary", out.strftime("%H:%M"))
-    notification_digest(event, **{"title": "🌙 Shavua tov", "weather_tomorrow": True, **digest})
+    place = (lat, lon) if lat is not None and lon is not None else location.get()
+    began = shabbat.candle_lighting(now.date() - timedelta(days=1), *place) if place else out - timedelta(hours=26)
+    first = tomorrow_sessions(calendars or {}, sessions_cfg, now)
+    notification_digest(event, **{"title": "🌙 Shavua tov", "weather_tomorrow": True, "email_from": began,
+                                  "first_lines": first, **digest})
+
+
+def tomorrow_sessions(calendars: dict, sessions_cfg: dict | None, now: datetime | None = None) -> list[str]:
+    """"📅 Tomorrow 20:00 Practice interview", one line each, for the sessions calendars ([sessions])."""
+    from .. import sessions as sess
+    names = (sessions_cfg or {}).get("calendars") or []
+    ids = cal.own_ids({k: v for k, v in calendars.items() if isinstance(v, int)}, names) if names else []
+    if not ids:
+        return []
+    now = now or datetime.now()
+    day = now.date() + timedelta(days=1)
+    rows = sess.events(now, ids, timedelta(days=2)) or []
+    return [f"📅 Tomorrow {e['begin']:%H:%M} {e['title'][:50]}" for e in rows
+            if not e["cancelled"] and e["begin"].date() == day]
 
 
 

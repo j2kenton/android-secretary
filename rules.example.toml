@@ -92,6 +92,9 @@ school = "@school?"
 noise = "@noise"
 ignore_packages = ["com.google.android.gm"]
 weather = { lat = 32.08, lon = 34.78 }
+# email = true                        # ✉️ with Gmail connected: mail that came in during it, for tonight or tomorrow
+calendars = "@calendars?"             # 📅 tomorrow's sessions first ([sessions] calendars, if set)
+sessions_cfg = "@sessions?"
 
 # Friday midday (the weekend starts on Friday): up to three 💡 cards, ideas for
 # new automations from the week's notifications, each with "✅ Build it" (types

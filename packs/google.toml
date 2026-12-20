@@ -53,6 +53,18 @@ copy_cfg = "@calendar_copy"
 brief = true
 inbox = true
 
+# 🗓 Sunday morning: the week's sessions on one card ([sessions] calendars).
+[[rule]]
+name = "week-ahead"
+source = "clock"
+at = ["07:30"]
+days = ["sun"]
+
+[[rule.actions]]
+type = "week_ahead"
+calendars = "@calendars"
+sessions_cfg = "@sessions?"
+
 # ⏳ Waiting on others: each working morning, emails you sent that nobody has
 # answered (Gmail, read only; a later email from them, or the thing done, settles
 # it). When a nudge is due: a ✨ card; ▶ Start drafts the nudge, never sent.

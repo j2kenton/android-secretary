@@ -127,3 +127,32 @@ booking that lands on something else, a 🎥 join card ten minutes before an onl
 - Skipped as not fitting the secretary: the podcast, the interests feed, the "what I learned about you" read,
   the 2FA nudge and Muse's own app tour.
 
+## Ideas from Muse, round 2 (2026-12-20)
+
+On main: 🌙 the after-Shabbat summary can list the mail that came in during Shabbat and tomorrow's sessions,
+an invitation that clashes offers ✋ Leave it off, an online lesson is added with its join link and what to
+bring, 🗓 a Sunday card of the week's sessions, and 🌧 rain at the leave time makes it 15 minutes earlier.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] In your rules.toml, under the after-quiet-summary rule's `after_quiet` action, add:
+      `email = true`, `calendars = "@calendars"` and `sessions_cfg = "@sessions"` (rules.example.toml shows them).
+- [ ] If you run the 🗓 week card from your own rules.toml rather than packs/google.toml, copy its week-ahead rule.
+- [ ] 🌧 needs `[location]` in private.toml (it's there if Shabbat times work).
+
+## The dashboard (Muse, not built yet)
+
+One page, refreshed each morning, opened from the ☀️ brief. Outline from Muse's:
+- a header with when it was updated and "N things need you", with a button to go through them;
+- filters: All, Needs you, In progress;
+- items grouped by area (family, interview prep, projects, money), each with a one-line status, a
+  "Needs you" badge and a due date;
+- "Today at a glance": a few lines;
+- a countdown of the next few milestone dates;
+- "Coming up": the next events.
+Most of it can come from what the secretary already keeps (✨ proposals, ⏳ waiting on others, 📨 needs you,
+the calendar), as a page on the phone or a Google Doc. Left for a round of its own: grouping by area and
+picking milestones need the assistant, and how it opens from a card needs trying on the phone.
+
+- Watching a Marketplace listing for a price drop fits the watch list idea above, not built yet.
+- Skipped: the rehearsal suggestion and setting a default assistant (both Muse's own app).
+

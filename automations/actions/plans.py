@@ -243,6 +243,10 @@ def proposal_card(p: dict) -> None:
         text += f"\n{dg.LTR}📅 {p['name']}: {_span(p['old_start'], p['old_end'])} → {_span(p['start'], p['end'])}"
     elif p["kind"] == "calendar_add":
         text += f"\n{dg.LTR}📅 Adds \"{p['name']}\", {_span(p['start'], p['end'])}, to {p['calendar']}"
+        if p.get("link"):
+            text += f"\n{dg.LTR}🎥 With its join link, so the join card can open it"
+        if p.get("bring"):
+            text += f"\n{dg.LTR}🎒 Bring: {p['bring']} (written on the event)"
     elif p["kind"] == "calendar_cancel":
         both = " (and its copy)" if p.get("twins") else ""
         text += f"\n{dg.LTR}🗑 Removes \"{p['name']}\", {_span(p['start'], p['end'])}, from {p['calendar']}{both}"
@@ -260,7 +264,8 @@ def proposal_card(p: dict) -> None:
     if opener:
         text += f"\n{dg.LTR}📎 Tap for {opener[0]}"
     yes = {"calendar_add": "✓ Add it", "calendar_cancel": "✓ Remove it"}.get(p["kind"], "✓ Move it")
-    buttons = [(yes, _later(f"{run} propose do {p['id']}")), ("✋ No", f"{run} propose no {p['id']}")]
+    no = "✋ Leave it off" if p.get("clash") and p["kind"] == "calendar_add" else "✋ No"   # owner, 2026-12-20
+    buttons = [(yes, _later(f"{run} propose do {p['id']}")), (no, f"{run} propose no {p['id']}")]
     cards._card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=cards.SNOOZE, about="",
                          on_tap=tap)
 
@@ -348,6 +353,31 @@ def morning_brief(cals: dict, google: dict, sessions_cfg: dict | None = None, in
     lines += needs_you.lines(mail, dg.LTR)
     tap = android.cmd_open_url(needs_you.url(mail)) if mail else None
     cards._own_card("morning-brief", "☀️ Good morning", "\n".join(lines), priority="default", on_tap=tap)
+
+
+def week_ahead(event=None, calendars: dict | None = None, sessions_cfg: dict | None = None, **_) -> None:
+    """🗓 The week's sessions on one card, Sunday morning (owner, 2026-12-20, after Muse's "Sunday look-ahead
+    for the week's coaching sessions"): the sessions calendars ([sessions] calendars), the next 7 days, one line
+    each. Tapping it opens the calendar at the first. No sessions: no card."""
+    cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
+    ids = _session_ids(cals, sessions_cfg)
+    if not ids or urg.quiet_now():
+        return
+    now = datetime.now()
+    try:
+        rows = sess.events(now, ids, timedelta(days=7)) or []
+    except (android.AndroidError, OSError, ValueError) as e:
+        log.warning("week ahead: couldn't read the calendar (%s)", e)
+        return
+    week = [e for e in rows if not e["cancelled"] and e["begin"] > now]
+    if not week:
+        return
+    lines = [f"{dg.LTR}{e['begin']:%a %d/%m %H:%M} {e['title'][:50]}" for e in week[:12]]
+    if len(week) > 12:
+        lines.append(f"{dg.LTR}+{len(week) - 12} more")
+    n = len(week)
+    cards._own_card("week-ahead", f"🗓 Your week: {n} session{'s' if n > 1 else ''}", "\n".join(lines),
+                    priority="low", on_tap=android.cmd_calendar_at(int(week[0]["begin"].timestamp() * 1000)))
 
 
 def settle(new: list[dict]) -> None:

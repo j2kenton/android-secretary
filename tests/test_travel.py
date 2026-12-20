@@ -451,6 +451,29 @@ class HeadsUpTests(unittest.TestCase):
         self.assertEqual(label, "🎥 Join")
         self.assertIn("us02web.zoom.us/j/123", cmd)
 
+    def test_rain_when_leaving_makes_it_fifteen_minutes_earlier(self):
+        """Owner, 2026-12-20 (after Muse): "Rain starts around pickup today. I'd leave about 15 minutes earlier." """
+        near = lambda p: '{"trip": true, "where": "Herzl St 5", "label": "Barber", "minutes": 5, "sure": true}'  # noqa: E731
+        cfg = {"google_key": "k", "home": "Home St 1"}
+
+        def routes(o, d, when, key, **kw):
+            return [{"leave": datetime(2026, 12, 14, 11, 30), "depart": datetime(2026, 12, 14, 11, 35),
+                     "arrive": datetime(2026, 12, 14, 11, 38), "legs": "Bus 1 from A → B", "walk": 3,
+                     "rides": [], "changes": 0}]
+        asked = []
+        travel.watch(lambda w, t: None, NOW, {6}, cfg, rows=[DENTIST_EV], ask=near, routes=routes,
+                     wet=lambda t: asked.append(t) or 70)
+        trip = travel._load()["trips"][DENTIST_EV["key"]]
+        self.assertEqual(asked, [datetime(2026, 12, 14, 11, 30)])        # the hour of leaving
+        self.assertEqual((trip["leave"], trip["rain"]), ("2026-12-14T11:15", 70))
+        _, text = travel.card("ahead", {**trip, "key": DENTIST_EV["key"]}, datetime(2026, 12, 14, 10, 55))
+        self.assertIn("🌧 Rain likely then (70%), so I made it 15 minutes earlier.", text)
+        d = travel._load(); d["trips"] = {}; d["seen"] = {}; travel._save(d)
+        travel.watch(lambda w, t: None, NOW, {6}, cfg, rows=[DENTIST_EV], ask=near, routes=routes, wet=lambda t: 20)
+        trip = travel._load()["trips"][DENTIST_EV["key"]]
+        self.assertEqual(trip["leave"], "2026-12-14T11:30")
+        self.assertNotIn("rain", trip)
+
     def test_only_known_meeting_sites_are_joined(self):
         self.assertEqual(travel.join_link({"location": "https://zoom.us.example.net/j/1"}), "")
         self.assertEqual(travel.join_link({"location": ""}, "http://meet.google.com/abc"), "")   # https only

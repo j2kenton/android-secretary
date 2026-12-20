@@ -190,6 +190,7 @@ from .plans import (  # noqa: F401
     _expire_proposals,
     _sessions_checked,
     morning_brief,
+    week_ahead,
     settle,
     proposal_do,
     proposal_undo,
@@ -270,6 +271,7 @@ from .mail_cards import (  # noqa: F401
     notification_digest,
     _carded_keys,
     after_quiet,
+    tomorrow_sessions,
     parcel_watch,
 )
 
@@ -310,6 +312,7 @@ ACTIONS = {
     "weekly_ideas": weekly_ideas,
     "calendar_copy": calendar_copy,
     "proposals_notice": proposals_notice,
+    "week_ahead": week_ahead,
     "calls_overnight": calls_overnight,
     "waiting_check": waiting_check,
     "updates_check": updates_check,

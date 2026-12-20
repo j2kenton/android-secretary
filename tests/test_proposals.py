@@ -756,3 +756,48 @@ class ClashTests(unittest.TestCase):
         [p] = proposals.parse(moved, rows_now(), NOW)
         self.assertEqual(p["clash"], "Coaching Sun 13/12 20:00–21:00")
         self.assertNotIn("clash", proposals.parse(CHANGE, rows_now(), NOW)[0])   # the weekly sync it already overlapped
+
+
+
+class LinkAndBringTests(unittest.TestCase):
+    """Owner, 2026-12-20 (after Muse): an online lesson added with its join link and what to bring."""
+
+    def setUp(self):
+        proposals.STATE.unlink(missing_ok=True)
+
+    def test_written_on_the_event_and_said_on_the_card(self):
+        add = json.dumps({"kind": "calendar_add", "name": "First lesson", "start": "2026-12-14T08:30",
+                          "end": "2026-12-14T09:30", "title": "Add Monday's first lesson?", "why": "The teacher wrote.",
+                          "link": "https://zoom.us/j/555?pwd=x", "bring": "the course books"})
+        with mock.patch.object(proposals.calcopy, "instances", return_value=ROWS):
+            [p] = proposals.notice(CALS, GOOGLE, NOW, ask=lambda *a, **k: Answer(add, [], ""))
+        self.assertEqual((p["link"], p["bring"]), ("https://zoom.us/j/555?pwd=x", "the course books"))
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.proposal_card(p)
+        self.assertIn("🎥 With its join link", notify.call_args.args[1])
+        self.assertIn("🎒 Bring: the course books", notify.call_args.args[1])
+        made = mock.Mock(return_value=Answer('{"result": "created", "id": "n9"}',
+                                             ["mcp__claude_ai_Google_Calendar__create_event"], ""))
+        proposals.do(p["id"], GOOGLE, ask=made)
+        self.assertIn('description "Join: https://zoom.us/j/555?pwd=x | Bring: the course books"',
+                      made.call_args.args[0])
+
+    def test_a_link_to_anywhere_else_is_dropped(self):
+        add = json.dumps({"kind": "calendar_add", "name": "Call", "start": "2026-12-14T10:00", "end": "2026-12-14T10:30",
+                          "title": "Add the call?", "why": "Booked.", "link": "https://zoom.us.example.net/j/1"})
+        [p] = proposals.parse(add, rows_now(), NOW)
+        self.assertNotIn("link", p)
+        made = mock.Mock(return_value=Answer('{"result": "created", "id": "n1"}',
+                                             ["mcp__claude_ai_Google_Calendar__create_event"], ""))
+        proposals.store([p], NOW)
+        proposals.do(proposals.key(p), GOOGLE, ask=made)
+        self.assertNotIn("description", made.call_args.args[0])
+
+    def test_an_invitation_that_clashes_offers_leave_it_off(self):
+        add = json.dumps({"kind": "calendar_add", "name": "Hearing", "start": "2026-12-13T20:15",
+                          "end": "2026-12-13T21:15", "title": "Add the hearing?", "why": "An invitation by email."})
+        [p] = proposals.parse(add, rows_now(), NOW)
+        with mock.patch.object(actions.android, "notify") as notify:
+            actions.proposal_card({**p, "id": "h1"})
+        labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
+        self.assertEqual((labels[0], labels[-1]), ("✋ Leave it off", "✓ Add it"))

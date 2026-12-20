@@ -82,6 +82,8 @@ ALT_BONUS = 3                       # each other line to the same stop as the fi
 RAIL = {"LIGHT_RAIL", "TRAM", "RAIL", "HEAVY_RAIL", "SUBWAY", "METRO_RAIL"}
 HOME = ""                           # private.toml [travel] home
 LIVE = "https://curlbus.app"
+RAIN_PCT = 50                       # rain this likely in the hour of leaving ...
+RAIN_EARLIER = timedelta(minutes=15)  # ... leaves this much earlier (owner, 2026-12-20, after Muse)
 JOIN = timedelta(minutes=10)        # the 🎥 card, this long before an online session (owner, 2026-12-19, after Muse)
 MEETING = re.compile(r"https://(?:[\w-]+\.)*(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|"
                      r"whereby\.com|webex\.com)/[^\s<>\"')\]]+", re.I)   # only these sites' links are opened
@@ -308,6 +310,22 @@ def join(ev: dict, link: str, now: datetime) -> dict:
     """A 🎥 card JOIN minutes before an online session, which opens its link (no trip, no way home)."""
     return {**heads_up(ev, now), "heads_up": False, "join": link,
             "leave": (ev["begin"] - JOIN).isoformat(timespec="minutes")}
+
+
+def rain_at(when: datetime) -> int | None:
+    """The chance of rain (%) in the hour of `when` where the phone is ([location]); None if not known."""
+    from . import location, weather
+    place = location.get()
+    if not place:
+        return None
+    try:
+        data = weather.fetch(*place)
+    except weather.WeatherError:
+        return None
+    h = data.get("hourly") or {}
+    at = when.strftime("%Y-%m-%dT%H:00")
+    return next((int(p or 0) for t, p in zip(h.get("time") or [], h.get("precipitation_probability") or [])
+                 if t == at), None)
 
 
 def unclear(v: dict) -> bool:
@@ -736,13 +754,15 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
             lines.append(f"Not sure exactly where: I took {t['where']}.")
         if t.get("found"):
             lines.append(f"📧 From your email: {t['found']}")
+        if t.get("rain"):
+            lines.append(f"🌧 Rain likely then ({t['rain']}%), so I made it {RAIN_EARLIER.seconds // 60} minutes earlier.")
     if live:
         lines.append(live(spec))
     return title, "\n".join(x for x in lines if x)
 
 
 def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: dict | None = None,
-          rows=None, ask=None, routes=None, mail=None, late=None) -> list[str]:
+          rows=None, ask=None, routes=None, mail=None, late=None, wet=None) -> list[str]:
     """One tick (every minute): every LOOK_EVERY the calendar is read and new events judged and planned; then
     any card whose time has come is posted, `post(which, trip)`. An unclear verdict starts one look in the
     mail, `mail(ev, cfg, before)` (default: on its own thread), and its answer replaces the verdict on a later
@@ -802,12 +822,16 @@ def watch(post, now: datetime | None = None, ids: set[int] | None = None, cfg: d
                 if (ev["key"] in trips and (trips[ev["key"]].get("told_ahead") or trips[ev["key"]].get("told_now"))):
                     continue                     # its card is out: keep its times
                 p = plan(ev, v, cfg, routes)
+                rain = (wet or rain_at)(p["leave"]) if p["leave"] - now < timedelta(hours=36) else None
+                if rain is not None and rain >= RAIN_PCT:   # wet: leave a little earlier (owner, 2026-12-20)
+                    p["leave"] -= RAIN_EARLIER
                 trips[ev["key"]] = {"title": ev["title"], "label": v.get("label") or ev["title"][:40],
                                     "where": v.get("where", ""), "sure": v.get("sure", True),
                                     "minutes": v.get("minutes", 0), "begin": ev["begin"].isoformat(),
                                     "leave": p["leave"].isoformat(timespec="minutes"), "how": p["how"],
                                     "backup": p["backup"], "live": p.get("live"), "found": v.get("found", ""),
-                                    "planned_at": now.isoformat(timespec="minutes")}
+                                    "planned_at": now.isoformat(timespec="minutes"),
+                                    **({"rain": rain} if rain is not None and rain >= RAIN_PCT else {})}
                 trips[ev["key"]].update(again.get(ev["key"], {}))
                 log.info("travel: %s at %s: leave %s (%s)", trips[ev["key"]]["label"], ev["begin"].strftime("%H:%M"),
                          p["leave"].strftime("%H:%M"), p["how"])
