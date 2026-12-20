@@ -218,7 +218,7 @@ def _later(cmd: str) -> str:
     return f"(nohup sh -c {shlex.quote('sleep 2; ' + cmd)} >/dev/null 2>&1 &)"
 
 
-PAY_APPS = {"bank": "🏦 Bank", "bit": "💳 Bit", "paybox": "💳 PayBox"}
+PAY_APPS = {"bank": "🏦 Bank", "uk_bank": "🏦 UK bank", "bit": "💳 Bit", "paybox": "💳 PayBox"}
 
 
 def _pay_button(p: dict) -> tuple[str, str] | None:

@@ -175,6 +175,7 @@ Family = 2
 # package name (adb shell pm list packages). Leave out any you don't use.
 [pay]
 # bank = "com.example.bank"
+# uk_bank = "com.example.ukbank"      # a second bank, for payments in pounds or to a UK account
 # bit = "com.example.bit"
 # paybox = "com.example.paybox"
 

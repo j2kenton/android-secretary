@@ -52,7 +52,7 @@ LOOKBACK_DAYS = 3
 MAX_NEW = 3
 KEEP_DAYS = 60
 KINDS = ("calendar_change", "calendar_add", "calendar_cancel", "follow_up")
-PAY_WITH = ("bank", "bit", "paybox")    # the app it opens: private.toml [pay]
+PAY_WITH = ("bank", "uk_bank", "bit", "paybox")    # the app it opens: private.toml [pay]
 _RUNNING = threading.Lock()
 
 NOTICE = """You're the owner's secretary. {about}
@@ -91,8 +91,9 @@ What counts:
   evening before or a few hours ahead. At most one per event, and nothing generic.
   A payment the owner has to make (a bill, a fee, the building committee, a school payment): add "pay_with", how
   it's paid as the message or email says or plainly implies: "bank" (a bank transfer, account details, a
-  building committee or landlord), "bit" or "paybox" (when it names that app), "" if it's by card, on a website,
-  or unclear (owner, 2026-12-16: "it should take me to the app that I would use to pay").
+  building committee or landlord), "uk_bank" (a transfer in pounds or to a UK account: a sort code, a UK payee),
+  "bit" or "paybox" (when it names that app), "" if it's by card, on a website, or unclear (owner, 2026-12-16:
+  "it should take me to the app that I would use to pay").
   Also what an event's own notes ask for beforehand (a fast before a blood test, documents or a referral to
   bring, arriving early, something to prepare): work out the exact time it starts or is due and say it
   (e.g. "12-hour fast before Sunday's 08:40 test: no food after 20:40 Saturday"), reminding in good time.

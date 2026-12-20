@@ -457,6 +457,20 @@ class StartTests(unittest.TestCase):
             self.assertIn("com.example.bank", actions._pay_button(p)[1])
         self.assertIsNone(actions._pay_button(p))                      # no [pay] bank set: no button
 
+    def test_a_payment_in_pounds_opens_the_uk_bank(self):
+        """Owner, 2026-12-20: two banks, a local one and a UK one, each its own app."""
+        line = dict(TODO, title="Pay the council tax (sort code 12-34-56)", pay_with="uk_bank")
+        found = proposals.parse(json.dumps(line), rows_now(), NOW)
+        self.assertEqual(found[0]["pay"], "uk_bank")
+        p = dict(found[0], id="pay2", doc={"id": "x", "url": "https://docs.google.com/document/d/x/edit"}, draft=None)
+        apps = {"bank": "com.example.bank", "uk_bank": "com.example.ukbank"}
+        with mock.patch.object(actions.owner, "setting", side_effect=lambda t, k, d=None: apps.get(k, d) if t == "pay" else d), \
+             mock.patch.object(actions.android, "launcher", return_value=""):
+            label, cmd = actions._pay_button(p)
+        self.assertEqual(label, "🏦 UK bank")
+        self.assertIn("com.example.ukbank", cmd)
+        self.assertNotIn("com.example.bank ", cmd)
+
     def test_a_family_matter_goes_on_the_family_calendar(self):
         add = {"kind": "calendar_add", "name": "Parents' evening", "start": "2026-12-14T18:00", "end": "2026-12-14T19:00",
                "title": "Add parents' evening?", "why": "The school's email.", "family": True}

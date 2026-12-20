@@ -77,8 +77,8 @@ Tick them off, or delete this file once they're done.
       and look for claude.ai Google Drive). Without it, ℹ️ Info falls back to a Gmail draft with no recipients. (2026-12-20: `claude mcp list` shows it connected)
 - [ ] Tap ℹ️ Info on the next ✨ follow-up: the card should say "Preparing an info doc", then show
       📄 Info doc. A doc called "ℹ️ <the task>" should be in your Drive.
-- [ ] Add the apps you pay with under `[pay]` in private.toml (bank, bit, paybox: each app's package, from
-      `adb shell pm list packages | grep -i <name>`). A payment reminder then has a button for that app. (2026-12-20: Bit and PayBox; the bank app still to say)
+- [x] Add the apps you pay with under `[pay]` in private.toml (bank, bit, paybox: each app's package, from
+      `adb shell pm list packages | grep -i <name>`). A payment reminder then has a button for that app. (2026-12-20: done, two banks: bank and uk_bank)
 - [ ] Next time a family event is offered, check the card says "to Family" and the event lands there.
       It needs `family` set under `[calendar_copy]`; without it, it goes on Personal.
 
