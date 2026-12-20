@@ -78,7 +78,7 @@ Tick them off, or delete this file once they're done.
 - [ ] Tap ℹ️ Info on the next ✨ follow-up: the card should say "Preparing an info doc", then show
       📄 Info doc. A doc called "ℹ️ <the task>" should be in your Drive.
 - [ ] Add the apps you pay with under `[pay]` in private.toml (bank, bit, paybox: each app's package, from
-      `adb shell pm list packages | grep -i <name>`). A payment reminder then has a button for that app.
+      `adb shell pm list packages | grep -i <name>`). A payment reminder then has a button for that app. (2026-12-20: Bit and PayBox; the bank app still to say)
 - [ ] Next time a family event is offered, check the card says "to Family" and the event lands there.
       It needs `family` set under `[calendar_copy]`; without it, it goes on Personal.
 
@@ -109,8 +109,8 @@ booking that lands on something else, a 🎥 join card ten minutes before an onl
 (emails that need a reply, ranked) on the ☀️ morning brief.
 
 - [x] `git pull` in Termux, then `bin/automations restart`.
-- [ ] Turn on 📨 Needs you: in your rules.toml, under the morning-brief rule's `proposals_notice` action, add
-      `inbox = true` (packs/google.toml has it). It's one more read-only Gmail pass each morning.
+- [x] Turn on 📨 Needs you: in your rules.toml, under the morning-brief rule's `proposals_notice` action, add
+      `inbox = true` (packs/google.toml has it). It's one more read-only Gmail pass each morning. (on since 2026-12-20)
 - [ ] Next time a cancellation email comes for something in the calendar, check the ✨ card offers
       ✓ Remove it, and that ↩ Undo puts it back.
 - [ ] Before the next online session, check the 🎥 card comes ten minutes before and its tap opens the call.
@@ -137,7 +137,7 @@ bring, 🗓 a Sunday card of the week's sessions, and 🌧 rain at the leave tim
 - [x] `git pull` in Termux, then `bin/automations restart`.
 - [ ] In your rules.toml, under the after-quiet-summary rule's `after_quiet` action, add:
       `email = true`, `calendars = "@calendars"` and `sessions_cfg = "@sessions"` (rules.example.toml shows them).
-- [ ] If you run the 🗓 week card from your own rules.toml rather than packs/google.toml, copy its week-ahead rule.
+- [x] If you run the 🗓 week card from your own rules.toml rather than packs/google.toml, copy its week-ahead rule. (2026-12-20: added to rules.toml)
 - [x] 🌧 needs `[location]` in private.toml (it's there if Shabbat times work). (2026-12-20: it's there)
 
 ## The dashboard (Muse, not built yet)
