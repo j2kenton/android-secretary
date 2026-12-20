@@ -41,7 +41,7 @@ class Check(unittest.TestCase):
 
     def _run(self, state: str) -> int:
         (self.dir / "state").write_text(state + "\n")
-        return subprocess.run(["bash", str(self.dir / "bin" / "watchdog")], timeout=20,
+        return subprocess.run(["bash", str(self.dir / "bin" / "watchdog")], timeout=90,   # the update check runs these on a busy phone
                               capture_output=True).returncode
 
     def _starts(self) -> int:

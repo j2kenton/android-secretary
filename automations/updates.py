@@ -38,6 +38,7 @@ from .paths import ROOT, VAR, write_atomic
 STATE = VAR / "updates.json"
 LOG = VAR / "automations.log"
 NEXT = VAR / "updates" / "next"
+TESTS_OUT = VAR / "updates" / "last-tests.out"   # the new version's last test run, kept
 COOLDOWN_DAYS = 3
 SNOOZE_DAYS = 3
 PACKAGES_DAYS = 30
@@ -266,6 +267,10 @@ def _run_tests(sha: str) -> tuple[bool, str]:
         out = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=NEXT,
                              capture_output=True, text=True, timeout=TESTS_TIMEOUT)
         text = out.stderr + out.stdout
+        try:                                       # the whole run, to see why later (the card has the names only)
+            write_atomic(TESTS_OUT, text)
+        except OSError:
+            pass
         if out.returncode == 0:
             return True, (re.findall(r"^Ran (\d+) tests?", text, re.M) or ["?"])[-1]
         failed = re.findall(r"^(?:FAIL|ERROR): (\S+)", text, re.M)
