@@ -514,3 +514,69 @@ class CodexRecheck(unittest.TestCase):
         assistant.LIMIT_FILE.write_text(json.dumps({**st, "noted": time.time() - assistant.RECHECK}))
         self.assertEqual(assistant.codex_limited_until(), 0)            # an hour on: this run tries Codex
         self.assertTrue(assistant.codex_limited_until())                # the rest wait for its answer
+
+
+class AntigravityBackup(unittest.TestCase):
+    """Owner, 2026-12-20: on Neon, with Codex covering while Antigravity's quota is used up."""
+    TOML = CodexTiers.TOML.replace('provider = "codex"', 'provider = "agy"\nconnector_provider = "codex"')
+
+    def setUp(self):
+        import tomllib
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.enterContext(patch.object(assistant, "LIMIT_FILE", Path(d.name) / "codex-limit.json"))
+        self.enterContext(patch.object(assistant, "AGY_LIMIT_FILE", Path(d.name) / "agy-limit.json"))
+        self.enterContext(patch.object(assistant, "_cli_offset", return_value=0))
+        self.cfg = assistant.parse_settings(tomllib.loads(self.TOML))
+
+    def test_codex_with_its_own_tiers_is_the_backup(self):
+        self.assertEqual(self.cfg.fallback.provider, "codex")
+        self.assertEqual(self.cfg.fallback.agy_tier("opus").model, "gpt-6.2-sol")
+        self.assertIsNone(self.cfg.fallback.fallback)          # no loop between the two
+
+    def test_a_quota_refusal_is_noted_without_a_made_up_time(self):
+        proc = unittest.mock.MagicMock(returncode=1)
+        proc.communicate.return_value = ("", "RESOURCE_EXHAUSTED: quota exceeded")
+        with patch.object(subprocess, "Popen", return_value=proc):
+            with self.assertRaises(assistant.Limited) as e:
+                assistant._run(["agy"], "", 10, assistant.NAMES["agy"])
+        self.assertIn("Antigravity", str(e.exception))
+        self.assertIn("not known", str(e.exception))
+        self.assertTrue(assistant.agy_limited_until())
+        self.assertIs(json.loads(assistant.AGY_LIMIT_FILE.read_text())["known"], False)
+        self.assertEqual(assistant.codex_limited_until(), 0)   # Codex's own note untouched
+
+    def test_other_antigravity_failures_are_not_a_limit(self):
+        proc = unittest.mock.MagicMock(returncode=1)
+        proc.communicate.return_value = ("", "something else broke")
+        with patch.object(subprocess, "Popen", return_value=proc):
+            with self.assertRaises(assistant.AssistantError) as e:
+                assistant._run(["agy"], "", 10, assistant.NAMES["agy"])
+        self.assertNotIsInstance(e.exception, assistant.Limited)
+        self.assertEqual(assistant.agy_limited_until(), 0)
+
+    def test_refused_mid_run_the_work_goes_to_codex_then_straight_there(self):
+        calls = []
+
+        def run(c, p, t):
+            calls.append(c.provider)
+            if c.provider == "agy":
+                assistant._note_limit(assistant.UNKNOWN, assistant.AGY_LIMIT_FILE)
+                raise assistant.Limited(assistant.UNKNOWN, "Antigravity")
+            return f"{c.provider}:{c.model}"
+        with patch.object(assistant, "ask", side_effect=run):
+            self.assertEqual(claude.ask("p", [], model="haiku", config=self.cfg).text, "codex:gpt-6-luna")
+            claude.ask("p", [], config=self.cfg)
+        self.assertEqual(calls, ["agy", "codex", "codex"])
+
+    def test_both_out_fails_plainly(self):
+        def run(c, p, t):
+            raise assistant.Limited(assistant.UNKNOWN, assistant.NAMES[c.provider])
+        with patch.object(assistant, "ask", side_effect=run):
+            with self.assertRaises(claude.ClaudeError):
+                claude.ask("p", [], config=self.cfg)
+
+    def test_gmail_and_calendar_stay_on_codex(self):
+        with patch.object(assistant, "ask_tools", return_value=("OK", ["t"], "")) as tools:
+            claude.ask("p", ["mcp__claude_ai_Gmail__search_threads"], config=self.cfg)
+        tools.assert_called_once()

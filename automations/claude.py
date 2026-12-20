@@ -106,6 +106,8 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
     answer from imagination). A good run takes about 20-40s."""
     try:
         config = config if config is not None else assistant.settings()
+        if config.provider == "agy" and config.fallback and assistant.agy_limited_until():
+            config = config.fallback          # Antigravity's quota is used up: Codex until it's back
         if config.provider == "codex" and config.fallback and assistant.codex_limited_until():
             config = config.fallback          # Codex's plan is used up: the stand-in until it lifts
         provider = config.route(bool(tools or require_tool))

@@ -17,7 +17,7 @@
 # small_effort = "low"
 # A provider's own table holds its models instead (switching is then just `provider`); e.g. Antigravity,
 # whose model IDs carry the effort:
-# [assistant.agy]
+# [assistant.agy]                  # Antigravity: while its quota is used up, Codex stands in
 # model = "gemini-4-hydrogen-medium"
 # heavy_model = "gemini-4-carbon-high"
 # small_model = "gemini-4-hydrogen-low"

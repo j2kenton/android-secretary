@@ -25,6 +25,7 @@ AGY_MIN_TIMEOUT = 240                   # seconds: Antigravity's answers vary a 
 
 
 LIMIT_FILE = paths.VAR / "codex-limit.json"   # when Codex's ChatGPT usage limit lifts
+AGY_LIMIT_FILE = paths.VAR / "agy-limit.json"  # Antigravity's quota used up (it doesn't say until when)
 
 
 class AssistantError(RuntimeError):
@@ -41,7 +42,7 @@ class Settings:
     heavy_effort: str = ""
     small_model: str = ""          # Claude: for the tiny checks (rules that ask for "haiku")
     small_effort: str = ""
-    fallback: "Settings | None" = None   # Codex: who does the text work while its usage limit lasts
+    fallback: "Settings | None" = None   # who does the text work while the main one's limit lasts
 
     def claude_tier(self, asked: str) -> tuple[str, str]:
         """The Claude model and --effort for a call whose rule asked for `asked` ("opus" = a careful
@@ -98,7 +99,7 @@ def settings() -> Settings:
     return parse_settings(data)
 
 
-def parse_settings(data: dict) -> Settings:
+def parse_settings(data: dict, backup: bool = True) -> Settings:
     config = data.get("assistant", {})
     if not isinstance(config, dict):
         raise AssistantError("[assistant] must be a table in private.toml")
@@ -134,10 +135,12 @@ def parse_settings(data: dict) -> Settings:
             raise AssistantError(f"[assistant] {key} must be a string")
         tiers[key] = tiers[key].strip()
     fallback = None
-    if provider == "codex":      # while Codex's plan is used up: Antigravity's tiers if set up, else Claude's
+    if backup and provider == "codex":   # while Codex's plan is used up: Antigravity's tiers if set up, else Claude's
         other = "agy" if isinstance(data.get("assistant", {}).get("agy"), dict) else "claude"
         fallback = parse_settings({**data, "assistant": {**data["assistant"], "provider": other,
-                                                         "connector_provider": "claude"}})
+                                                         "connector_provider": "claude"}}, backup=False)
+    elif backup and provider == "agy":   # while Antigravity's quota is used up: Codex (owner, 2026-12-20)
+        fallback = parse_settings({**data, "assistant": {**data["assistant"], "provider": "codex"}}, backup=False)
     return Settings(provider, connectors, model.strip(), **tiers, fallback=fallback)
 
 
@@ -251,11 +254,12 @@ def parse_reply(provider: str, stdout: str) -> str:
 
 
 class Limited(AssistantError):
-    """Codex refused: the ChatGPT plan's usage limit is reached (until `until`, epoch seconds)."""
+    """Codex refused: the ChatGPT plan's usage limit is reached (until `until`, epoch seconds); or
+    Antigravity its quota (`name`)."""
 
-    def __init__(self, until: float):
+    def __init__(self, until: float, name: str = "Codex"):
         self.until = until
-        super().__init__("Codex's usage limit is reached" + (
+        super().__init__(f"{name}'s usage limit is reached" + (
             f" until {time.strftime('%a %d %b %H:%M', time.localtime(until))}" if until > 0 else ", until when not known"))
 
 
@@ -324,28 +328,34 @@ def _usage_limit(stdout: str, now: float | None = None, offset=None) -> float | 
 RECHECK = 3600     # seconds: while marked out, one run an hour tries Codex anyway (credits may be bought)
 
 
-def codex_limited_until() -> float:
+def codex_limited_until(file=None) -> float:
     """Epoch seconds until which Codex refuses for its usage limit; 0 if it doesn't, no longer, or it's
-    time to try again (owner, 2026-12-12: it came back two days early)."""
+    time to try again (owner, 2026-12-12: it came back two days early). `file`: another tool's note."""
+    file = file or LIMIT_FILE
     try:
-        st = json.loads(LIMIT_FILE.read_text(encoding="utf-8"))
+        st = json.loads(file.read_text(encoding="utf-8"))
         until, noted = float(st.get("until", 0)), float(st.get("noted", 0))
     except (OSError, ValueError, TypeError, AttributeError):
         return 0
     if until <= time.time():
         return 0
-    if time.time() - noted >= RECHECK:       # this run tries Codex; a refusal notes the limit again
-        _note_limit(until)
+    if time.time() - noted >= RECHECK:       # this run tries it; a refusal notes the limit again
+        _note_limit(until, file)
         return 0
     return until
 
 
-def _note_limit(until: float) -> None:
+def agy_limited_until() -> float:
+    """The same for Antigravity's quota: it doesn't say until when, so one run an hour tries it again."""
+    return codex_limited_until(AGY_LIMIT_FILE)
+
+
+def _note_limit(until: float, file=None) -> None:
     """Keep when Codex is back. UNKNOWN: it didn't say, so "not known" (and it's tried again in RECHECK)."""
     now = time.time()
     st = {"until": until, "noted": now} if until > 0 else {"until": now + RECHECK, "known": False, "noted": now}
     try:
-        write_atomic(LIMIT_FILE, json.dumps(st))
+        write_atomic(file or LIMIT_FILE, json.dumps(st))
     except OSError:
         pass
 
@@ -534,5 +544,9 @@ def _run(argv: list[str], message: str, timeout: float, name: str) -> str:
             _note_limit(until)
             raise Limited(until)
     if proc.returncode != 0:
-        raise AssistantError(_cli_failure(name, proc.returncode, stderr))
+        problem = _cli_failure(name, proc.returncode, stderr)
+        if name == NAMES["agy"] and problem.endswith("rate limit or quota error"):
+            _note_limit(UNKNOWN, AGY_LIMIT_FILE)
+            raise Limited(UNKNOWN, name)
+        raise AssistantError(problem)
     return stdout
