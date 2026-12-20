@@ -23,9 +23,10 @@ Tick them off, or delete this file once they're done.
 
 ## Emails marked read after their card
 
-- [ ] Check that an email on a 🗂 card gets marked read and Gmail's own notification goes.
+- [x] Check that an email on a 🗂 card gets marked read and Gmail's own notification goes. (2026-12-20: 166 marked read in the log over the week)
 - [ ] Marking read goes through the assistant's Gmail connector. If it fails in the log, check
-      which assistant `[assistant]` in private.toml uses for Gmail.
+      which assistant `[assistant]` in private.toml uses for Gmail. (2026-12-20: works on Codex; while Codex's
+      allowance is used up it goes through Claude, and the Gmail review fails then: 19 Dec 19:00 to 20 Dec 08:00)
 - [ ] To keep them unread: `read_after_card = false` under `[secretary]`, and under
       `[gmail_review]`.
 
@@ -72,8 +73,8 @@ Tick them off, or delete this file once they're done.
 
 ## ℹ️ Info docs instead of ▶ Start (2026-12-16)
 
-- [ ] Check that Claude Code on the phone has the Google Drive connector (in Ubuntu: `claude`, then `/mcp`,
-      and look for claude.ai Google Drive). Without it, ℹ️ Info falls back to a Gmail draft with no recipients.
+- [x] Check that Claude Code on the phone has the Google Drive connector (in Ubuntu: `claude`, then `/mcp`,
+      and look for claude.ai Google Drive). Without it, ℹ️ Info falls back to a Gmail draft with no recipients. (2026-12-20: `claude mcp list` shows it connected)
 - [ ] Tap ℹ️ Info on the next ✨ follow-up: the card should say "Preparing an info doc", then show
       📄 Info doc. A doc called "ℹ️ <the task>" should be in your Drive.
 - [ ] Add the apps you pay with under `[pay]` in private.toml (bank, bit, paybox: each app's package, from
@@ -98,8 +99,8 @@ Tick them off, or delete this file once they're done.
 - [ ] To try it: `tmux kill-session -t automations` (not `bin/automations stop`, which the watchdog
       respects), then wait up to 15 minutes. A 🔁 Secretary started again card should appear, and
       `bin/watchdog status` lists the restart.
-- [ ] If it never runs: check Android's battery settings let Termux:API run in the background
-      (Unrestricted). With the phone idle for a long time, Android may run the check a little late.
+- [x] If it never runs: check Android's battery settings let Termux:API run in the background
+      (Unrestricted). With the phone idle for a long time, Android may run the check a little late. (2026-12-19: not needed, Android ran it at 21:13)
 
 ## Ideas from Muse, round 1 (2026-12-19)
 
@@ -107,7 +108,7 @@ On main once merged: a ✓ Remove it card for an event the mail says was cancell
 booking that lands on something else, a 🎥 join card ten minutes before an online session, and 📨 Needs you
 (emails that need a reply, ranked) on the ☀️ morning brief.
 
-- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [x] `git pull` in Termux, then `bin/automations restart`.
 - [ ] Turn on 📨 Needs you: in your rules.toml, under the morning-brief rule's `proposals_notice` action, add
       `inbox = true` (packs/google.toml has it). It's one more read-only Gmail pass each morning.
 - [ ] Next time a cancellation email comes for something in the calendar, check the ✨ card offers
@@ -133,11 +134,11 @@ On main: 🌙 the after-Shabbat summary can list the mail that came in during Sh
 an invitation that clashes offers ✋ Leave it off, an online lesson is added with its join link and what to
 bring, 🗓 a Sunday card of the week's sessions, and 🌧 rain at the leave time makes it 15 minutes earlier.
 
-- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [x] `git pull` in Termux, then `bin/automations restart`.
 - [ ] In your rules.toml, under the after-quiet-summary rule's `after_quiet` action, add:
       `email = true`, `calendars = "@calendars"` and `sessions_cfg = "@sessions"` (rules.example.toml shows them).
 - [ ] If you run the 🗓 week card from your own rules.toml rather than packs/google.toml, copy its week-ahead rule.
-- [ ] 🌧 needs `[location]` in private.toml (it's there if Shabbat times work).
+- [x] 🌧 needs `[location]` in private.toml (it's there if Shabbat times work). (2026-12-20: it's there)
 
 ## The dashboard (Muse, not built yet)
 
