@@ -668,13 +668,16 @@ def reply_habits(event=None, **_) -> None:
                   priority="low")
 
 
-def ai_usage(event=None, force: bool = False, **_) -> None:
+def ai_usage(event=None, force: bool = False, morning: bool = False, **_) -> None:
     """🔋 A heads-up when an AI allowance (Claude Code, Codex, Antigravity's Gemini or Claude/GPT; the 5-hour and
     the weekly window) passes 80% used or runs out, once per window, with every other figure too; if it's the
     secretary's own, a button switches it: Antigravity <-> Codex, failing that Claude Code (usage.py; owner,
-    2026-12-14)."""
+    2026-12-14). `morning`: the card every morning, with the morning update (owner, 2026-12-22), not in a quiet
+    time."""
     from .. import usage
     import tomllib
+    if morning and urg.quiet_now():
+        return
     provider, models = "", {}
     try:
         provider = assistant.settings().provider
@@ -696,7 +699,7 @@ def ai_usage(event=None, force: bool = False, **_) -> None:
         last = usage.card_body(usage._load())[1]
         cards._own_card("ai-usage", "🔋 AI allowance: 🔄 refreshing…", last or "Reading the allowances…",
                         priority="default", alert_once=True)
-    new = usage.check(post, provider, models, force=force)
+    new = usage.check(post, provider, models, force=force, morning=morning)
     log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
 
 

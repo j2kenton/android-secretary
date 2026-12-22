@@ -78,6 +78,18 @@ ignore_packages = ["com.google.android.gm"]   # Gmail: its notifications are the
 weather = { lat = 32.08, lon = 34.78 }   # your town centre (here Tel Aviv), not your address: a line; a card if out of the ordinary
 # newsletters = "@newsletters"        # 📚 the best of the newsletters under a Gmail label (private.toml [newsletters])
 
+# 🔋 The AI allowance card every morning with the 06:10 summary (owner, 2026-12-22): fresh figures, whether
+# or not it was swiped or snoozed the day before; quiet, as the summary buzzes already. Not in a quiet time.
+[[rule]]
+name = "ai-usage-morning"
+source = "clock"
+at = ["06:10"]
+days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+
+[[rule.actions]]
+type = "ai_usage"
+morning = true
+
 # The same summary as soon as a quiet time ends (private.toml [quiet]; with
 # e.g. shabbat = true, as soon as it ends, worked out each week from [location]).
 # Tomorrow's weather. Without quiet times it never runs.

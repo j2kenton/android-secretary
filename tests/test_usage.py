@@ -168,6 +168,25 @@ class UsageTests(unittest.TestCase):
         usage.check(notify, showing=lambda: False, swiped=lambda at: False)
         self.assertEqual(len(cards), 2)                                 # 💤 30 min means 30 min
 
+    def test_every_morning_even_swiped_snoozed_or_with_nothing_low(self):
+        """Owner, 2026-12-22: "make the AI usage card come back every morning with my morning update"."""
+        cards = []
+        notify = lambda title, text, buttons, quiet=False: cards.append((title, quiet))       # noqa: E731
+        usage._put("Codex", [{"window": "week", "used": 0.2, "resets": time.time() + 86400}])
+        usage.check(notify, showing=lambda: False, swiped=lambda at: True)
+        self.assertEqual(cards, [])                                     # nothing low: no card otherwise
+        usage.snooze(0.5)
+        usage.check(notify, showing=lambda: False, swiped=lambda at: True, morning=True)
+        self.assertEqual(cards, [("🔋 AI allowance", True)])           # quiet: the morning summary buzzes
+        self.assertNotIn("snooze_until", usage._load())
+
+    def test_the_morning_card_waits_for_a_quiet_time_to_end(self):
+        from automations import actions
+        with mock.patch.object(actions.plans.urg, "quiet_now", return_value=True), \
+             mock.patch.object(usage, "check") as check:
+            actions.ai_usage({}, morning=True)
+        check.assert_not_called()
+
     def test_switch_changes_only_the_provider_line(self):
         root = Path(tempfile.mkdtemp())
         (root / "private.toml").write_text('[assistant]\nprovider = "agy"\nconnector_provider = "claude"\n\n'

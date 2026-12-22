@@ -358,26 +358,27 @@ def _swiped_since(at: float) -> bool:
 
 
 def check(notify, provider: str = "", models: dict[str, str] | None = None, force: bool = False,
-          showing=None, swiped=None) -> list[str]:
+          showing=None, swiped=None, morning: bool = False) -> list[str]:
     """Refresh, then a card for any window newly past WARN or used up (or, `force`, the 🔄 Refresh button: the
-    card anyway; or a 💤 snooze that ran out with something still low). Buttons: 🔄 Refresh, and 💤 (snooze
+    card anyway; or a 💤 snooze that ran out with something still low; or `morning`, with the morning update:
+    the card every morning, fresh figures, whether it was swiped or snoozed the day before; owner, 2026-12-22). Buttons: 🔄 Refresh, and 💤 (snooze
     SNOOZE_HOURS), which a 🔀 Switch replaces when the secretary's own allowance is the low one: Antigravity <->
     Codex, failing that Claude Code. Each button is (label, the automations command to run)."""
     models = models or {}
-    d = refresh(force=force)
+    d = refresh(force=force or morning)
     keys, body = card_body(d)
     told = set(d.get("told", []))
     new = [k for k in keys if k not in told]
     now = time.time()
     snoozed = d.get("snooze_until", 0)
-    if not force and now < snoozed:
+    if not (force or morning) and now < snoozed:
         return []
     woke = bool(snoozed) and keys                 # a snooze ran out, something still low: back
     # Gone without a swipe (owner, 2026-12-16: "where's my card for the AI usage?"; and "I don't mean any card I
     # swipe should come back"): put back, quietly. A swiped one waits for something new.
-    gone = bool(keys) and not (new or force or woke) and not (showing or _showing)() \
+    gone = bool(keys) and not (new or force or woke or morning) and not (showing or _showing)() \
         and not (swiped or _swiped_since)(d.get("posted_at", 0))
-    if not (new or force or woke or gone):
+    if not (new or force or woke or gone or morning):
         return []
     buttons = [("🔄 Refresh", "usage-card")]
     if provider:
@@ -390,7 +391,7 @@ def check(notify, provider: str = "", models: dict[str, str] | None = None, forc
         buttons.append(("💤 30 min" if SNOOZE_HOURS == 0.5 else f"💤 {SNOOZE_HOURS:g}h", f"usage-snooze {SNOOZE_HOURS:g}"))
     title = "🔋 AI allowance used up:" if any(k.endswith("|out") for k in keys) else \
         "🔋 AI allowance running low" if keys else "🔋 AI allowance"
-    notify(title, body, buttons, quiet=bool(gone))
+    notify(title, body, buttons, quiet=bool(gone) or (morning and not new))   # the morning card buzzes once
     d["posted_at"] = now
     d["told"] = sorted(told | set(keys))[-200:]
     d.pop("snooze_until", None)

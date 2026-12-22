@@ -179,3 +179,12 @@ one card with the calendar's own reminder for it.
 - [ ] On the next session-day morning, check the email card offers ⏰ times just before the session, and that
       the calendar's reminder replaces it rather than adding a second card.
 
+## 🔋 AI allowance card every morning (2026-12-22)
+
+Once merged: the 🔋 card comes back every morning at 06:10 with fresh figures, even if it was swiped or
+snoozed the day before, quietly (the morning summary already buzzes). Not on Shabbat.
+
+- [ ] `git pull` in Termux.
+- [ ] Copy the ai-usage-morning rule from rules.example.toml into your rules.toml (a clock rule at 06:10
+      with an `ai_usage` action and `morning = true`), then `bin/automations restart`.
+
