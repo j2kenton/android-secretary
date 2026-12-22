@@ -59,8 +59,11 @@ class CardTest(unittest.TestCase):
         self.assertIn("Codex 0.174.0 → 0.177.4", text)
         self.assertIn("One; Two; Three; …", text)
         self.assertIn("Termux: 12 package update(s)", text)
-        self.assertEqual([b[0] for b in buttons], ["⬆ Codex", "⬆ Secretary", "Later"])
-        self.assertEqual(buttons[0][1], "update codex 0.177.4")
+        self.assertEqual(buttons, [("⬆ Update both", "update all 0.177.4"), ("⏰ Tomorrow", "update remind")])
+        _, buttons = updates.card(self.CODEX, None, 0, "0.174.0")         # one thing: its own button
+        self.assertEqual(buttons[0], ("⬆ Update Codex", "update codex 0.177.4"))
+        _, buttons = updates.card(None, self.MINE, 0, "0.174.0")
+        self.assertEqual(buttons[0], ("⬆ Update secretary", "update secretary"))
 
     def test_a_copy_with_its_own_changes_gets_no_button_and_packages_never_do(self):
         text, buttons = updates.card(None, {**self.MINE, "blocked": "this copy has changes not committed yet"},
@@ -82,6 +85,13 @@ class CardTest(unittest.TestCase):
             updates.snooze(NOW + 4 * DAY)
             self.assertEqual(look(NOW + 5 * DAY), "")                    # Later: nothing for 3 days
             self.assertEqual(len(posted), 2)
+            updates.remind(NOW + 8 * DAY)
+            self.assertEqual(look(NOW + 8 * DAY + 3600), "")             # ⏰ Tomorrow: not today
+            self.assertIn("Codex", look(NOW + 9 * DAY))
+            updates.remind(NOW + 9 * DAY)                                # shown just now, ⏰ Tomorrow again
+            self.assertIn("Codex", look(NOW + 10 * DAY))                 # the next day: back, though nothing changed
+            self.assertEqual(look(NOW + 11 * DAY), "")                   # and then as usual
+            self.assertEqual(len(posted), 4)
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("curl") and shutil.which("sha256sum"), "needs a shell")

@@ -8,7 +8,9 @@ Checked once a day (rule "updates", action updates_check):
 - Termux's packages: once a month, how many updates are waiting. Only said, never offered on a
   button: a package update can move Python and stop the daemon, so it's done with the assistant.
 
-The buttons (bin/automations update codex|secretary|later) run in the background and say how it
+One button updates everything the card offers (owner, 2026-12-22: "one button will update both or update
+all", not one each, or the other is never offered again), and ⏰ Tomorrow brings the card back the next day.
+The buttons (bin/automations update all|codex|secretary|remind) run in the background and say how it
 went on a card:
 - Codex: the official package for this phone is downloaded, checked against the SHA-256 GitHub
   publishes for it, unpacked next to the installed version, and ~/.local/bin's links switched to
@@ -41,6 +43,7 @@ NEXT = VAR / "updates" / "next"
 TESTS_OUT = VAR / "updates" / "last-tests.out"   # the new version's last test run, kept
 COOLDOWN_DAYS = 3
 SNOOZE_DAYS = 3
+REMIND_HOURS = 20                             # ⏰ Tomorrow: the next daily look shows the card again
 PACKAGES_DAYS = 30
 WATCH_SECONDS = 300
 TESTS_TIMEOUT = 1200
@@ -359,12 +362,12 @@ def packages_waiting(run=subprocess.run) -> int | None:
 
 def card(codex: dict | None, mine: dict | None, packages: int, installed: str) -> tuple[str, list[tuple[str, str]]]:
     """(text, [(label, update-subcommand)]) for the ⬆ Updates card."""
-    lines, buttons = [], []
+    lines, offered = [], []
     if codex:
         out = datetime.fromtimestamp(codex["published"], timezone.utc).astimezone().strftime("%-d %b")
         lines.append(f"Codex {installed} → {codex['version']} (out since {out}). ⬆ installs it next to the old "
                      "one and tries a prompt; if that fails, it goes back.")
-        buttons.append(("⬆ Codex", f"update codex {codex['version']}"))
+        offered.append("codex")
     if mine:
         what = "; ".join(mine["commits"]) + ("; …" if mine["behind"] > len(mine["commits"]) else "")
         if mine["blocked"]:
@@ -373,12 +376,19 @@ def card(codex: dict | None, mine: dict | None, packages: int, installed: str) -
         else:
             lines.append(f"Secretary: {mine['behind']} new change(s): {what}. ⬆ tests them first, then "
                          "watches it run for a few minutes; any error and it goes back.")
-            buttons.append(("⬆ Secretary", "update secretary"))
+            offered.append("secretary")
     if packages:
         lines.append(f"Termux: {packages} package update(s) waiting. Do these with the assistant: one can move "
                      "Python and stop the secretary.")
+    buttons = []
+    if offered == ["codex", "secretary"]:       # one button for all of it, Codex first (the secretary restarts)
+        buttons.append(("⬆ Update both", f"update all {codex['version']}"))
+    elif offered == ["codex"]:
+        buttons.append(("⬆ Update Codex", f"update codex {codex['version']}"))
+    elif offered == ["secretary"]:
+        buttons.append(("⬆ Update secretary", "update secretary"))
     if buttons:
-        buttons.append(("Later", "update later"))
+        buttons.append(("⏰ Tomorrow", "update remind"))
     return "\n".join(lines), buttons
 
 
@@ -408,7 +418,8 @@ def check(post, now: float | None = None, get=None, packages=packages_waiting, r
         save(st)
         return ""
     key = json.dumps([codex and codex["version"], mine and mine["head"]])     # what makes it a new card
-    if not waiting and key == st.get("shown") and now - st.get("shown_at", 0) < SNOOZE_DAYS * 86400:
+    reminded = st.pop("remind", False) and bool(buttons)                       # ⏰ Tomorrow: again, as it is
+    if not waiting and not reminded and key == st.get("shown") and now - st.get("shown_at", 0) < SNOOZE_DAYS * 86400:
         st["packages"] = pkg
         save(st)
         return ""                                # the same card was up lately: not again every day
@@ -418,6 +429,14 @@ def check(post, now: float | None = None, get=None, packages=packages_waiting, r
     save(st)
     post(text, buttons)
     return text
+
+
+def remind(now: float | None = None) -> None:
+    """⏰ Tomorrow: the card comes back at the next daily look after REMIND_HOURS, even if nothing changed."""
+    st = _load()
+    st["snoozed"] = (now or time.time()) + REMIND_HOURS * 3600
+    st["remind"] = True
+    _save(st)
 
 
 def snooze(now: float | None = None) -> None:

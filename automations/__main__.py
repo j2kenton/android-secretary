@@ -153,9 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     ot.add_argument("--copy", action="store_true")
     ot.add_argument("--minutes", type=int)
     ot.add_argument("--show", action="store_true", help="just print them")
-    up = sub.add_parser("update", help="from the ⬆ Updates card: update Codex or the secretary (tested, undone on "
-                                       "failure), 'later', or 'check' to look now")
-    up.add_argument("what", choices=("codex", "secretary", "later", "check"))
+    up = sub.add_parser("update", help="from the ⬆ Updates card: update all of it, Codex or the secretary (tested, "
+                                       "undone on failure), 'remind' (tomorrow), 'later', or 'check' to look now")
+    up.add_argument("what", choices=("all", "codex", "secretary", "remind", "later", "check"))
     up.add_argument("version", nargs="?", default="")
     up.add_argument("--now", action="store_true", help="run here and wait (a tap starts it in the background)")
     sub.add_parser("usage", help="how much of each AI allowance is used (Claude Code, Codex, Antigravity)")
@@ -254,6 +254,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.what == "later":
             updates.snooze()
             return 0
+        if a.what == "remind":
+            updates.remind()
+            return 0
         if a.what == "check":
             text = updates.check(lambda text, buttons: None, record=False)
             print(text or "nothing new (or the card was shown lately)")
@@ -271,9 +274,15 @@ def main(argv: list[str] | None = None) -> int:
             if not mine:
                 notify("⏳ An update is already running", "This one wasn't started.")
                 return 1
-            name = "Codex" if a.what == "codex" else "the secretary"
+            name = {"codex": "Codex", "all": "Codex and the secretary"}.get(a.what, "the secretary")
             notify(f"⏳ Updating {name}…", "Checking it as it goes; a card says how it went.")
-            ok = updates.update_codex(notify, a.version) if a.what == "codex" else updates.update_self(notify)
+            if a.what == "all":                # Codex first: the secretary's update restarts it
+                codex_card = lambda title, text: android.notify(title, text, notif_id="updates-result-codex",   # noqa: E731
+                                                                 priority="default")    # each says how it went
+                ok = updates.update_codex(codex_card, a.version) if a.version else True
+                ok = updates.update_self(notify) and ok
+            else:
+                ok = updates.update_codex(notify, a.version) if a.what == "codex" else updates.update_self(notify)
         return 0 if ok else 1
     if a.cmd == "offer-times":                 # from a tap
         if a.show:

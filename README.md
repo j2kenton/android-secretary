@@ -716,6 +716,8 @@ is updated until you tap:
 - **Termux's packages**: a line once a month saying how many are waiting. No
   button: an update can move Python, so do these with the assistant.
 
+When both can be updated, one ⬆ Update both button does Codex and then the secretary; ⏰ Tomorrow brings
+the card back the next day.
 `bin/automations update check` looks without showing a card.
 
 ## Phone setup it relies on
