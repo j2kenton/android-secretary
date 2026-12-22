@@ -96,3 +96,25 @@ class MorningLines(Patched):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EventSnoozes(unittest.TestCase):
+    """Owner, 2026-12-22: a 07:00 card for an 08:00 mock interview offered "Tonight" and "Tomorrow"."""
+
+    def test_an_interview_email_card_snoozes_to_just_before_it_and_shares_the_events_card(self):
+        start = (datetime.now() + __import__("datetime").timedelta(minutes=60)).replace(second=0, microsecond=0)
+        row = {"id": "m1", "thread": "abc123def4567890", "route": "interviews", "title": "Mock interview at 8",
+               "line": "Join a few minutes early", "sender": "coach@example.com", "session": "",
+               "event": {"title": "Mock interview", "start": start.isoformat(timespec="minutes"), "minutes": 60}}
+        with mock.patch.object(actions.mail_review, "scan", side_effect=lambda cfg, post, live, booked: post(row)), \
+             mock.patch.object(android, "notifications", return_value=[]), \
+             mock.patch.object(mail_cards.cal, "where", return_value={"Personal": "Mock interview"}), \
+             mock.patch.object(actions.forward, "target", return_value="Me"), \
+             mock.patch.object(actions.forward, "_number", return_value="+15550001234"), \
+             mock.patch.object(cards.reminders, "outside_quiet", side_effect=lambda t: t), \
+             mock.patch.object(android, "notify") as notify:
+            actions.gmail_review({"test": True}, config={"routes": {"interviews": {}}}, calendars={"Personal": 6})
+        labels = [b[0] for b in notify.call_args.kwargs["buttons"]]
+        self.assertFalse(any("Tonight" in l or "Tomorrow" in l for l in labels))
+        self.assertIn(f"⏰ At {start - __import__('datetime').timedelta(minutes=15):%H:%M}", labels)
+        self.assertEqual(notify.call_args.kwargs["notif_id"], triage._matter_nid("📅 Mock interview"))

@@ -169,3 +169,13 @@ the text is left for cards with nothing to open. ↪ Forward leaves the card on 
 - [ ] Any card that still shows the copy pop-up: `grep "card without a place to open" var/automations.log`
       names it, so it can be given a source.
 
+## Snoozes that fit an event (2026-12-22)
+
+Once merged: a card about an event starting within 3 hours offers ⏰ 15 and 5 minutes before it starts,
+never "Tonight" or "Tomorrow". An interview or school email about an event already in your calendar shares
+one card with the calendar's own reminder for it.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] On the next session-day morning, check the email card offers ⏰ times just before the session, and that
+      the calendar's reminder replaces it rather than adding a second card.
+

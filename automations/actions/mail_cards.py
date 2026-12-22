@@ -169,9 +169,13 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
             if approve:
                 buttons.insert(0, approve)
         event = secretary._event(row.get("event")) if name in ("school", "interviews") else None
+        start = None
         if event:
             start = reminders.local_time(event["start"])
             found = cal.where(start, event["title"], calendars) if start is not None and calendars else None
+            same = next((v for v in (found or {}).values() if isinstance(v, str) and v and not v.startswith("?")), "")
+            if same:      # one card per event: the calendar's own reminder for it replaces this one, and back
+                nid = triage._matter_nid(triage._event_matter({"title": same}))
             status = cal.note(found)
             if status:
                 row = {**row, "line": f"{row['line']}\n{dg.LTR}📅 {status}"}
@@ -181,8 +185,10 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
                     buttons.insert(0, add)
         if row.get("times"):                   # asked when the owner is free: the real free times, copied to paste
             buttons.insert(0, ("📅 Copy free times", chat_cards.offer_times_cmd(copy=True)))
+        soon = start is not None and start > datetime.now()     # an event: ⏰ times before it starts, not "tonight"
         cards._card_with_reminders(nid, title, row["line"], buttons[:3], "high", which=cards.SNOOZE, about="",
-                             opens=("Open email", android.cmd_open_url(url)))      # tapping opens the email
+                             opens=("Open email", android.cmd_open_url(url)),      # tapping opens the email
+                             deadline=start if soon else None, starts=soon)
 
     def run():
         try:

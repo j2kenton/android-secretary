@@ -46,6 +46,8 @@ WEEKDAY = re.compile(r"\b(?:(next)\s+)?(" + "|".join(WEEKDAYS) + r")\b", re.I)
 LATER = timedelta(hours=1)
 SHORT = timedelta(minutes=15)
 MIN_LEAD = timedelta(minutes=30)
+SOON_EVENT = timedelta(hours=3)      # an event starting this soon: ⏰ times just before it (owner, 2026-12-22:
+BEFORE = (timedelta(minutes=15), timedelta(minutes=5))   # "Tonight"/"Tomorrow" on an 08:00 interview at 07:00)
 LAST_CALL = timedelta(minutes=5)     # too close for the others: a ⏰ this long before it starts (owner, 2026-12-16:
                                      # "the coaching remake card could have had a snooze", at 07:32 for 08:00)
 
@@ -137,6 +139,13 @@ def _dated_buttons(cmd: str, now: datetime, which: tuple[str, ...], deadline: da
     starts (not a time to act by): too close for the others, it gets a ⏰ LAST_CALL before it."""
     day = deadline.date()
     today = now.date()
+    if starts and deadline.time() != time.min and now < deadline <= now + SOON_EVENT:
+        near = {}                                # an event soon: just before it starts, nothing after it
+        for lead in BEFORE:
+            when = (deadline - lead).replace(second=0, microsecond=0)
+            if when >= now + timedelta(minutes=5) and outside_quiet(when) == when:
+                near[when] = f"At {when:%H:%M}"
+        return [(f"⏰ {label}", f"{cmd} {when.isoformat(timespec='minutes')}") for when, label in sorted(near.items())]
     tonight = datetime.combine(today, EVENING)
     eve = datetime.combine(day - timedelta(days=1), EVENING)
     cutoff = deadline - LATER

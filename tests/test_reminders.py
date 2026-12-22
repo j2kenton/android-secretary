@@ -52,7 +52,7 @@ class ReminderTests(unittest.TestCase):
     def test_the_last_call_time_offered_is_taken(self):
         now, deadline = datetime(2026, 12, 16, 7, 32), datetime(2026, 12, 16, 8, 0)
         reminders.offer("n", "❗ Coaching", "t", [], "high", None, now, deadline=deadline, starts=True)
-        [(label, cmd)] = reminders.buttons("n", now, None, deadline=deadline, starts=True)
+        [_, (label, cmd)] = reminders.buttons("n", now, None, deadline=deadline, starts=True)
         self.assertEqual(label, "⏰ At 07:55")
         self.assertEqual(reminders.snooze("n", cmd.rsplit(" ", 1)[1], now), datetime(2026, 12, 16, 7, 55))
         self.assertIsNone(reminders.snooze("n", "evening", now))             # the others keep their lead
@@ -68,8 +68,24 @@ class ReminderTests(unittest.TestCase):
         self.assertEqual(labels(14, 0), [])
         starts = lambda h, m=0: [b[0] for b in reminders.buttons(                                    # noqa: E731
             "n", datetime(2026, 11, 17, h, m), tue, deadline=deadline, starts=True)]
-        self.assertEqual(starts(12, 50), ["⏰ At 13:25"])     # an event's start: 5 min before (owner, 2026-12-16:
+        self.assertEqual(starts(12, 50), ["⏰ At 13:15", "⏰ At 13:25"])   # an event's start: just before (2026-12-16:
         self.assertEqual(starts(13, 22), [])                 # "could have had a snooze")
+
+    def test_an_event_soon_gets_times_just_before_it_never_tonight(self):
+        """Owner, 2026-12-22: a 07:00 card for an 08:00 interview offered "Tonight" and "Tomorrow"."""
+        now, start = datetime(2026, 12, 22, 7, 0), datetime(2026, 12, 22, 8, 0)
+        labels = [b[0] for b in reminders.buttons("n", now, None, ("evening", "morning"), deadline=start, starts=True)]
+        self.assertEqual(labels, ["⏰ At 07:45", "⏰ At 07:55"])
+        late = [b[0] for b in reminders.buttons("n", datetime(2026, 12, 22, 7, 48), None, deadline=start, starts=True)]
+        self.assertEqual(late, ["⏰ At 07:55"])
+        reminders.offer("n", "Interview", "t", [], "high", None, now, deadline=start, starts=True)
+        self.assertEqual(reminders.snooze("n", "2026-12-22T07:45", now), datetime(2026, 12, 22, 7, 45))
+        self.assertIsNone(reminders.snooze("n", "evening", now))                 # after it: never
+
+    def test_an_event_days_away_keeps_the_usual_times(self):
+        now, start = datetime(2026, 12, 22, 9, 0), datetime(2026, 12, 25, 10, 0)
+        labels = [b[0] for b in reminders.buttons("n", now, None, deadline=start, starts=True)]
+        self.assertIn("⏰ Remind me tonight", labels)
 
     def test_dated_button_stays_on_its_original_day(self):
         now = datetime(2026, 11, 17, 12)
