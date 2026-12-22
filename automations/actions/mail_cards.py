@@ -10,6 +10,7 @@ import re
 import threading
 import time
 from datetime import date, datetime, timedelta
+from urllib.parse import quote
 
 from .. import owner
 from ..paths import VAR
@@ -85,6 +86,16 @@ def _written(c: dict) -> date:
         return date.today()
 
 
+def _thread_url(thread: str) -> str:
+    return f"https://mail.google.com/mail/u/0/#all/{thread}"
+
+
+def _notif_opener(n: dict) -> str | None:
+    """What a line about a phone notification opens: its chat, the email, else the app it came from."""
+    return chat_cards._source_opener({"package": n.get("packageName", ""), "title": n.get("title") or "",
+                                      "text": n.get("content") or ""})
+
+
 def _email_card(item: dict, school: dict | None = None) -> bool:
     """An email from the morning Gmail check gets a card only for something Gmail
     can't do: a school approval (opens the school's app). Otherwise it's a line
@@ -95,7 +106,8 @@ def _email_card(item: dict, school: dict | None = None) -> bool:
     if not approve:
         return False
     sender, _, text = item["line"].partition(":")
-    cards._own_card(f"mail-{item['thread']}", f"✉️ {sender.strip()}", text.strip(), [approve])
+    cards._own_card(f"mail-{item['thread']}", f"✉️ {sender.strip()}", text.strip(), [approve],
+                    on_tap=android.cmd_open_url(_thread_url(item["thread"])))     # the tap: the email
     return True
 
 
@@ -232,10 +244,13 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
     noise = noise or {}
     notifs = android.notifications()
     carded = _carded_keys(notifs) | android.media_keys()   # a secretary card already shows these; players
-    headline, lines = dg.summarise([n for n in notifs if n.get("key") not in carded],
-                                   [*noise.get("packages", []), *ignore_packages],
-                                   [*noise.get("titles", []), *ignore_titles], 0,
-                                   noise.get("patterns", []), width=90)
+    headline, lines, came = dg.summarise_items([n for n in notifs if n.get("key") not in carded],
+                                               [*noise.get("packages", []), *ignore_packages],
+                                               [*noise.get("titles", []), *ignore_titles], 0,
+                                               noise.get("patterns", []), width=90)
+    # Tapping a line opens where it came from (owner, 2026-12-22: not a pop-up that only copies the text):
+    # its chat, the email, else its app.
+    opens = {l.replace(" · Snoozed: ", " · ⏰ "): _notif_opener(n) for l, n in came.items()}
     lines = [l.replace(" · Snoozed: ", " · ⏰ ") for l in lines]     # Gmail: back from snooze
     separate = []
     if email:
@@ -254,6 +269,7 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
                     separate.append(f"✉️ {item['line']}")
                 else:
                     mail.append(f"✉️ {item['line']}")
+                    opens[f"✉️ {item['line']}"] = android.cmd_open_url(_thread_url(item["thread"]))
             lines = mail + lines                     # most urgent first, above the notifications
         except claude.ClaudeError as e:
             log.warning("email check failed: %s", e)
@@ -277,10 +293,19 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
         except (wx.WeatherError, KeyError) as e:
             log.warning("weather check failed: %s", e)
     lines = list(first_lines or []) + lines          # e.g. tomorrow's sessions, after a quiet time
+    for l in first_lines or []:                     # a session: the calendar at it
+        if (hm := re.match(r"📅 Tomorrow (\d\d):(\d\d)", l)):
+            opens[l] = android.cmd_calendar_at(int((datetime.now() + timedelta(days=1)).replace(
+                hour=int(hm[1]), minute=int(hm[2]), second=0, microsecond=0).timestamp() * 1000))
     newsletter_configs = [newsletters] if isinstance(newsletters, dict) else newsletters or []
     for config in newsletter_configs:
         try:
-            lines += newsl.lines(config)
+            found = newsl.lines(config)
+            lines += found
+            if config.get("label"):                 # the tap: that label in Gmail
+                for l in found:
+                    opens[l] = android.cmd_open_url("https://mail.google.com/mail/u/0/#search/"
+                                                    + quote(f'label:"{config["label"]}"', safe=""))
         except claude.ClaudeError as e:
             log.warning("newsletters check failed for %s: %s", config.get("label"), e)
     status = []
@@ -294,7 +319,8 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
         f.write(f"{stamp}\n" + "".join(f"{l}\n" for l in (separate + lines + status) or ["(nothing)"]) + "\n")
     day = stamp[:10]
     items = [(f"m-{day}-" + hashlib.sha1(l.encode()).hexdigest()[:10], l,
-              {"to": forward.PARTNER} if l == weather_line else {}) for l in lines + status]
+              {"to": forward.PARTNER} if l == weather_line else {"open": opens[l]} if opens.get(l) else {})
+             for l in lines + status]
     if not lines:
         items = []                                 # just the Ensemble line: no card for that
         log.info("morning digest: nothing to show, no card posted")

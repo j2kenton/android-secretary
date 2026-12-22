@@ -43,7 +43,7 @@ def _school_card(r: dict, today=None, forward_to="", label: str = "", school: di
     original = " ".join((r.get("text") or "").split())       # the title is the line: the body shows the message itself
     body = f"{who}\n{original[:220]}{'…' if len(original) > 220 else ''}" if original else f"{line}\n{dg.LTR}{who}"
     cards._card_with_reminders(sch.item_id(r), f"🏫 {sch.label(r['date'], today)}: {line}",
-                         body, [button] if button else [],
+                         body, [button] if button else [], opens=_school_source(r),
                          day=date.fromisoformat(r["date"]), about=f"{line}\n{original}")
 
 
@@ -79,10 +79,18 @@ def school_app_collect(event, school: dict | None = None, **_):
         sch.collect_app(event, name)
 
 
+def _school_source(r: dict) -> tuple[str, str] | None:
+    """Where a school item came from, for its tap: the school's app, else its class group's chat."""
+    if r.get("package") and r.get("package") != "com.whatsapp":
+        return ("the app", android.cmd_open_app(r["package"]))
+    return _open_group_button(r) if r.get("group") else None
+
+
 def _school_summary_card(school: dict | None, today=None) -> list[tuple[str, str]]:
-    """The school notes of the last week not yet marked seen, oldest first."""
+    """The school notes of the last week not yet marked seen, oldest first. Tapping one opens its source."""
     rows = reversed(sch.notes(days=7))
-    items = [(sch.item_id(r), _note_line(cards._class_label(school, r.get("group", "")), sch.headline(r))) for r in rows]
+    items = [(sch.item_id(r), _note_line(cards._class_label(school, r.get("group", "")), sch.headline(r)),
+              {"open": src[1]} if (src := _school_source(r)) else {}) for r in rows]
     return summaries.post("school", "🏫 School summary", items + mail_review.summary_items("school"), nid="school-summary",
                           to=forward.PARTNER)
 

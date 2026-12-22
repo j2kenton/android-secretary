@@ -74,8 +74,15 @@ def summarise(notifs: list[dict], ignore_packages=(), ignore_titles=(),
     """-> (headline, lines): one line per item (at most `width` characters),
     "App · Title: text", newest first, repeats of the same title shown once.
     max_items=0: all of them, no "+N more". ("", []) if nothing."""
+    return summarise_items(notifs, ignore_packages, ignore_titles, max_items, patterns, width)[:2]
+
+
+def summarise_items(notifs: list[dict], ignore_packages=(), ignore_titles=(),
+                    max_items: int = 8, patterns=(), width: int = 55) -> tuple[str, list[str], dict[str, dict]]:
+    """summarise(), and the notification each line came from ({line: notification}), so tapping the line
+    can open where it came from (owner, 2026-12-22)."""
     keep = [n for n in notifs if not _ignored(n, set(ignore_packages), list(ignore_titles), patterns)]
-    lines, seen = [], set()
+    lines, seen, came = [], set(), {}
     for n in sorted(keep, key=lambda n: n.get("when") or "", reverse=True):
         app, title = app_name(n.get("packageName", "")), (n.get("title") or "").strip()
         if (app, title) in seen:
@@ -87,12 +94,13 @@ def summarise(notifs: list[dict], ignore_packages=(), ignore_titles=(),
         line = line if len(line) <= width else line[:width - 1].rsplit(" ", 1)[0] + "…"
         if line not in lines:     # WhatsApp shows a message both alone and in its group summary
             lines.append(line)
+            came[line] = n
     if not lines:
-        return "", []
+        return "", [], {}
     more = len(lines) - max_items if max_items else 0
     lines = (lines[:max_items] if max_items else lines) + ([f"+{more} more"] if more > 0 else [])
     n = len(lines)
-    return f"{n} thing{'s' * (n != 1)} waiting", lines
+    return f"{n} thing{'s' * (n != 1)} waiting", lines, came
 
 
 GMAIL_READ_TOOLS = ["mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread",

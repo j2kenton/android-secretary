@@ -88,11 +88,15 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
     if len(buttons) >= 3:                       # three share the width: about 9 characters each show
         buttons = [(_short(label), cmd) for label, cmd in buttons]
     # 🔄 refreshes the card in place: it stays up (owner, 2026-12-16: "If I refresh it, I would kind of expect it
-    # to stay there and refresh"); every other button also takes it away.
-    buttons = [(label, cmd if label.startswith("🔄") else f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}")
+    # to stay there and refresh"); so does ↪ forward (owner, 2026-12-22: "I'd still like it to keep the
+    # notification on screen"). Every other button takes it away.
+    buttons = [(label, cmd if label.startswith(KEEPS) else f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}")
                for label, cmd in buttons]
     android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap,
                    alert_once=alert_once)
+
+
+KEEPS = ("🔄", "↪")                      # buttons that leave the card up
 
 
 _OPENS = re.compile(r"(^|\s)Open\b|^(🗺|👁|📧|🔗)|\bView\b|\bRoutes\b", re.I)

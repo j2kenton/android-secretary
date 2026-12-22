@@ -77,8 +77,11 @@ def alert_card(event, title: str, content: str = "{body}", extract: str | None =
     buttons = []
     if url := ext.first_url(event.get("body", "")):
         buttons.append((link_label, f"{android.BIN}/termux-open-url {shlex.quote(url)}"))
+    number = event.get("number") or ""
+    tap = android.cmd_open_sms_thread(number) if number and event.get("source") == "sms" else None
     android.notify(cards._pick(title, fallback_title, event, matched), cards._fmt(content, event),
-                   notif_id=notif_id, buttons=buttons, priority="max", vibrate="300,150,300")
+                   notif_id=notif_id, buttons=buttons, priority="max", vibrate="300,150,300",
+                   on_tap=tap or (buttons[0][1] if buttons else None))     # the message, else its link
 
 
 def calendar_card(event, _state: dict | None = None, duration_minutes: int = 30,

@@ -72,10 +72,19 @@ def calendar_copy(event, calendars: dict | None = None, copy_cfg: dict | None = 
         if made or bad:
             lines = [_calrow(d) for d in made] + [f"Couldn't copy: {_calrow(d)}" for d in bad]
             cards._own_card("calendar-copy", f"📅 Copied to Family: {len(made)} (no reminders)" if made
-                      else "📅 Couldn't copy to Family", "\n".join(dg.LTR + l for l in lines), priority="low")
+                      else "📅 Couldn't copy to Family", "\n".join(dg.LTR + l for l in lines), priority="low",
+                      on_tap=_calendar_at((made or bad)[0]))
     ask = calcopy.to_ask([i for i in everything if i["id"] not in approved and i["id"] not in never])
     if ask:
         _calcopy_ask(ask)
+
+
+def _calendar_at(d: dict) -> str | None:
+    """The calendar at the event (a copy card's tap; owner, 2026-12-22)."""
+    try:
+        return android.cmd_calendar_at(int(datetime.fromisoformat(d["start"]).timestamp() * 1000))
+    except (KeyError, ValueError):
+        return None
 
 
 def _calrow(d: dict) -> str:
@@ -95,7 +104,8 @@ def _calcopy_ask(items: list[dict]) -> None:
             cards._own_card(nid, f"📅 Copy to Family? {d['title']}"[:60],
                       f"{_calrow(d)}{why}\n{dg.LTR}The copy has no reminders.",
                       [("✅ Copy", f"{run} calcopy yes {shlex.quote(d['id'])} && {run} fire calendar-copy"),
-                       ("✋ Don't copy", f"{run} calcopy no {shlex.quote(d['id'])}")], priority="default")
+                       ("✋ Don't copy", f"{run} calcopy no {shlex.quote(d['id'])}")], priority="default",
+                      on_tap=_calendar_at(d))
         return
     ids = shlex.quote(",".join(d["id"] for d in items))
     listing = "\n".join(f"{_calrow(d)}" + (f" ({d['why']})" if d.get("why") else "") for d in items)
@@ -107,7 +117,7 @@ def _calcopy_ask(items: list[dict]) -> None:
     cards._own_card("calcopy-batch", f"📅 Copy {len(items)} events to Family?", listing[:900] + f"\n{dg.LTR}Copies have no reminders.",
               [("✅ Copy all", f"{run} calcopy yes {ids} && {run} fire calendar-copy"),
                ("✋ None", f"{run} calcopy no {ids}"),
-               ("🤖 Choose", android.cmd_ask_assistant(prompt))], priority="default")
+               ("🤖 Choose", android.cmd_ask_assistant(prompt))], priority="default", on_tap=_calendar_at(items[0]))
 
 
 def _google_calendars(copy_cfg: dict | None = None) -> dict[str, str]:
@@ -406,7 +416,8 @@ def proposal_do(pid: str, auto: bool = False) -> int:
     if p["kind"] == "follow_up":
         when = datetime.fromisoformat(p["when"])
         pay = _pay_button(p)                     # it comes back with the app to pay in
-        reminders.offer(nid, f"⏰ {p['title']}", p["why"], [pay] if pay else [], "default", which=cards.SNOOZE)
+        reminders.offer(nid, f"⏰ {p['title']}", p["why"], [pay] if pay else [], "default", which=cards.SNOOZE,
+                        opens=_proposal_opener(p))      # when it comes back, the tap opens where it came from
         reminders.schedule(nid, when)
         proposals.update(pid, state="done")
         android.remove(nid)
@@ -440,7 +451,8 @@ def proposal_do(pid: str, auto: bool = False) -> int:
         proposals.update(pid, state="open")            # asked about instead
         return 1
     elif p["state"] == "skipped":
-        cards._own_card(nid, f"✋ Left as it was: {p['name']}"[:60], f"Nothing changed.{note}", priority="default")
+        cards._own_card(nid, f"✋ Left as it was: {p['name']}"[:60], f"Nothing changed.{note}", priority="default",
+                        on_tap=tap)
     else:
         cards._own_card(nid, f"⚠️ Couldn't do it: {p['title']}"[:60], f"Nothing changed.{note}",
                   [("↻ Try again", _later(f"{run} propose do {pid}"))], priority="default", on_tap=tap)

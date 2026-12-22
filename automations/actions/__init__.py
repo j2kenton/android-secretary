@@ -79,6 +79,7 @@ from .cards import (  # noqa: F401
     YES,
     _sides,
     _own_card,
+    KEEPS,
     _OPENS,
     _opens,
     _short,
@@ -151,6 +152,7 @@ from .group_cards import (  # noqa: F401
     _school_groups,
     school_collect,
     school_app_collect,
+    _school_source,
     _school_summary_card,
     _note_line,
     school_digest,
@@ -173,6 +175,7 @@ from .group_cards import (  # noqa: F401
 )
 from .plans import (  # noqa: F401
     calendar_copy,
+    _calendar_at,
     _calrow,
     _calcopy_ask,
     _google_calendars,
@@ -264,6 +267,8 @@ from .mail_cards import (  # noqa: F401
     reminders_due,
     _written,
     _bring_back,
+    _thread_url,
+    _notif_opener,
     _email_card,
     ai_newsletter_priority,
     gmail_review,

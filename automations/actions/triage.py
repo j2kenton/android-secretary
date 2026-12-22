@@ -102,7 +102,8 @@ def template_appeal_card(event, reasons: dict | None = None, where: dict | None 
     url = where.get("url") or meta_templates.SUPPORT_HOME
     cards._own_card(c["id"], c["title"], c["text"],
               [("✋ Not this one", "true"),
-               ("⚖ Appeal", f"{android.cmd_copy(c['reason'])}; {android.cmd_open_in(url, where.get('browser', ''))}")])
+               ("⚖ Appeal", f"{android.cmd_copy(c['reason'])}; {android.cmd_open_in(url, where.get('browser', ''))}")],
+              on_tap=android.cmd_open_in(url, where.get("browser", "")))      # the tap: the page, nothing copied
 
 
 def urgent_watch(event, urgent: dict | None = None, **_):
@@ -693,11 +694,13 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     suggestion = f"📅 {r['calendar']}" if r.get("calendar") else r["suggestion"]
     title, text = f"{icon} {r['summary']}", "\n".join(x for x in (suggestion, f"{dg.LTR}{r['app']} · {r['title']}") if x)
     priority = "high" if r["kind"] == "act_now" else "default"
+    src = chat_cards._source_opener(r)          # owner, 2026-12-22: the tap opens where it came from, always
+    opens = ("its source", src) if src else None
     if r["kind"] == "schedule":                 # the calendar does the reminding
-        cards._own_card(secretary.item_id(r), title, text, buttons, priority=priority)
+        cards._own_card(secretary.item_id(r), title, text, buttons, priority=priority, opens=opens)
     else:
         cards._card_with_reminders(secretary.item_id(r), title, text, buttons, priority, which=cards.SNOOZE,
-                             deadline=cards._message_deadline(r))
+                             deadline=cards._message_deadline(r), opens=opens)
 
 
 # A calendar app's reminders for one event (at 07:05 and 07:30 for an 08:00 session) were named two ways by the

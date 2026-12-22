@@ -157,3 +157,15 @@ picking milestones need the assistant, and how it opens from a card needs trying
 - Watching a Marketplace listing for a price drop fits the watch list idea above, not built yet.
 - Skipped: the rehearsal suggestion and setting a default assistant (both Muse's own app).
 
+## Taps open the source, ↪ keeps the card (2026-12-22)
+
+Once merged: tapping a card opens where it came from wherever that's known, and the pop-up that only copies
+the text is left for cards with nothing to open. ↪ Forward leaves the card on screen.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] Tap a few lines on tomorrow's ☀️ morning card: a WhatsApp line should open the chat, a Gmail line the
+      email (a search for it), another app's line that app, a ✉️ line the email, a 📚 line the newsletter label.
+- [ ] Press ↪ on a card: WhatsApp opens with the text, and the card should still be there afterwards.
+- [ ] Any card that still shows the copy pop-up: `grep "card without a place to open" var/automations.log`
+      names it, so it can be given a source.
+
