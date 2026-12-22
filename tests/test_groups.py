@@ -87,6 +87,18 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(groups.paused_until("Bus 11", datetime(2030, 1, 4, 16, 30)), "")     # resumed
             self.assertEqual(groups.paused_until("Building", datetime(2030, 1, 2, 9, 0)), "")
 
+    def test_a_group_with_a_new_name_each_year_is_known_by_its_pattern(self):
+        """Owner, 2026-12-22: a new family school group every school year, left alone like the last."""
+        cfg = {"patterns": {r"Family Trip \d{4}": "active", "[": "news", "Bad": 3}}
+        setting = lambda table, key, default=None: cfg.get(key, default) if table == "groups" else default
+        groups.assign("Family Trip 2031", "family")                     # its own assignment comes first
+        with mock.patch.object(groups.owner, "setting", side_effect=setting):
+            self.assertEqual(groups.profile_of("family trip 2032"), "active")
+            self.assertEqual(groups.profile_of("Family Trip 2031"), "family")
+            self.assertIsNone(groups.profile_of("Family Trip 2032 photos"))  # the whole name, not a part
+            self.assertIsNone(groups.profile_of("Bad"))                    # not a profile name: ignored
+            self.assertFalse(groups.watched("Family Trip 2032"))          # active: left alone
+
     def test_split_title(self):
         self.assertEqual(groups.split_title("‎Rakevet updates: Admin"), ("Rakevet updates", "Admin"))
         self.assertEqual(groups.split_title("Dana"), ("", ""))

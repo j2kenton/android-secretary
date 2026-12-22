@@ -140,7 +140,24 @@ def assign(group: str, profile: str, by: str = "owner", note: str = "") -> None:
 
 
 def profile_of(group: str) -> str | None:
-    return assignments().get(clean(group), {}).get("profile")
+    g = clean(group)
+    return assignments().get(g, {}).get("profile") or by_pattern(g)
+
+
+def by_pattern(group: str) -> str | None:
+    """private.toml [groups.patterns]: a regular expression for a whole group name -> its profile, for a
+    group that comes back under a new name (owner, 2026-12-22: a new family school group every school year,
+    "SCHOOL 2026-2027"). A group's own assignment comes first."""
+    patterns = owner.setting("groups", "patterns", {}) or {}
+    if not isinstance(patterns, dict):
+        return None
+    for pattern, profile in patterns.items():
+        try:
+            if isinstance(profile, str) and profile and re.fullmatch(pattern, group, re.I):
+                return profile
+        except re.error:
+            continue
+    return None
 
 
 def note_of(group: str) -> str:

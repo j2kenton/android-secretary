@@ -111,6 +111,9 @@ kids = "Noa: grade 1. Ari: grade 10. Ben: kindergarten."
 # [groups.paused]               # pause a profile or group until a time: skipped, still cleared
 # shuttle = "2030-01-04 16:30"
 
+# [groups.patterns]             # a whole group name (regular expression) -> profile, for a group that
+# 'Family Trip \d{4}' = "active" # comes back under a new name; a group's own assignment comes first
+
 # [groups.prayer_names]    # canonical name -> preferred Hebrew name, then any other aliases
 # "Example Synagogue" = ["בית כנסת לדוגמה", "Example Shul"]
 
