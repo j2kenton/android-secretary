@@ -114,6 +114,7 @@ from .basic import (  # noqa: F401
     vibrate,
     toast,
     log_event,
+    arrival_log,
 )
 from .chat_cards import (  # noqa: F401
     _source_opener,
@@ -329,4 +330,5 @@ ACTIONS = {
     "vibrate": vibrate,
     "toast": toast,
     "log": log_event,
+    "arrival_log": arrival_log,
 }

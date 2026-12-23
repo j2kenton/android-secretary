@@ -58,6 +58,10 @@ What it does, in short:
   The logs keep messages' own words 30 days: after that chat messages'
   words leave `var/secretary/triaged.jsonl` and `judged.jsonl`, and group
   messages' leave `var/groups/` (summaries and decisions stay).
+- **First arrival of the day**: a rule can keep, for each day, the first time
+  Family Link says a child has arrived at a place (school, say), at the time the
+  notification gives. Later arrivals that day and leaving are ignored, and nothing
+  is shown; `bin/automations arrivals` prints the record (automations/arrivals.py).
 - **✨ Proposals**: three times a day the assistant looks over the coming week
   of your calendar next to what came in lately, and raises what a good
   secretary would: a session booked for an hour that was agreed to run 90

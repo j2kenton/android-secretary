@@ -1,5 +1,5 @@
 """The simple actions: open an app, a plain notification, a reply, alert or
-calendar card, a buzz or a toast, and the weather card.
+calendar card, a buzz or a toast, the weather card, and noting the day's first arrival.
 """
 
 from __future__ import annotations
@@ -184,3 +184,12 @@ def toast(event, text: str, **_):
 
 def log_event(event, **_):
     log.info("event %s", event)
+
+
+def arrival_log(event, label: str = "", **_):
+    """Keep the day's first arrival (a Family Link "has arrived at" notification) in var/arrivals.json.
+    Nothing is shown; `bin/automations arrivals` prints the record (automations/arrivals.py)."""
+    from .. import arrivals
+    name = label or event.get("title", "") or "arrival"
+    if arrivals.note(name, f"{event.get('title', '')}\n{event.get('body', '')}"):
+        log.info("arrival noted: %s", name)

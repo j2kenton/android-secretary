@@ -169,6 +169,21 @@ source = "notification"
 type = "urgent_watch"
 urgent = "@urgent?"
 
+# A child's first arrival at school each day, from Family Link's "has arrived at"
+# notification: kept as a record, nothing shown. Later arrivals that day and
+# leaving are ignored. `bin/automations arrivals` prints it (automations/arrivals.py).
+# Off until the name and place are filled in.
+[[rule]]
+name = "child-arrives-at-school"
+enabled = false
+source = "notification"
+package = "com.google.android.apps.kids.familylink"
+regex = "^Dana has arrived at Hilltop School"
+
+[[rule.actions]]
+type = "arrival_log"
+label = "Dana at school"
+
 [[rule]]
 name = "secretary-collect"
 source = "notification"
