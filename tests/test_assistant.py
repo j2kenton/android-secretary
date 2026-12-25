@@ -137,7 +137,9 @@ class Routing(unittest.TestCase):
         config = self.config('[assistant]\nprovider = "antigravity"')
         with patch.object(assistant, "settings", return_value=config):
             command = android.cmd_ask_assistant("fictional\r\ninput")
-        self.assertIn("send-keys -t =agy -l 'fictional input'", command)
+        self.assertIn("send-keys -t =agy: -l 'fictional input'", command)
+        self.assertLess(command.index("=agy:"), command.index("=claude:"))      # another open session if that one isn't
+        self.assertIn("termux-toast", command)
         self.assertNotIn("Enter", command)
         self.assertNotRegex(command, r"[\r\n]")
 
@@ -149,7 +151,7 @@ class Routing(unittest.TestCase):
                 patch.object(actions.cards, "_own_card") as card:
             actions._questions_card()
         self.assertEqual(card.call_args.args[3][0][0], "🤖 Ask Codex")
-        self.assertIn("send-keys -t =codex -l 'Fictional question?'", card.call_args.args[3][0][1])
+        self.assertIn("send-keys -t =codex: -l 'Fictional question?'", card.call_args.args[3][0][1])
 
     def test_alternate_provider_error_is_not_retried(self):
         config = self.config('[assistant]\nprovider = "codex"')

@@ -82,7 +82,7 @@ class EnsembleCardTests(unittest.TestCase):
     def test_ask_claude_button_types_the_question_into_the_session(self):
         (label, cmd), _snooze = self.card("needs")
         self.assertEqual(label, "🤖 Ask Claude")
-        self.assertIn("send-keys -t claude -l '/ensemble-ops Ensemble needs you: bugs9, impl-high-review: paused, 1 card waiting.", cmd)
+        self.assertIn("send-keys -t =claude: -l '/ensemble-ops Ensemble needs you: bugs9, impl-high-review: paused, 1 card waiting.", cmd)
         self.assertNotIn("Enter", cmd)                       # the owner sends it
         self.assertIn("termux-notification-remove ensemble", cmd)    # and the card goes
 
@@ -90,7 +90,7 @@ class EnsembleCardTests(unittest.TestCase):
         with mock.patch.object(actions.assistant, "settings", return_value=actions.assistant.Settings("codex")):
             (label, cmd), _snooze = self.card("needs")
         self.assertEqual(label, "🤖 Ask Codex")
-        self.assertIn("send-keys -t =codex -l 'Use the ensemble-ops skill: Ensemble needs you", cmd)
+        self.assertIn("send-keys -t =codex: -l 'Use the ensemble-ops skill: Ensemble needs you", cmd)
         self.assertIn("termux-notification-remove ensemble", cmd)
 
     def test_quiet_unless_it_needs_the_owner(self):

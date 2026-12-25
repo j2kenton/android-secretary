@@ -568,9 +568,13 @@ what you do with the cards. Every card with an id notes on the phone, in
 title and the button, no message text; lines older than 90 days go). A card
 swiped away 4 times in 4 weeks and never opened, or one whose same button is
 pressed nearly every time, becomes an idea like "stop showing these" or "do
-that without the card". "✅ Build it" types the idea into the Claude session
-for you to read and send; "✋ No thanks" means it isn't offered again. Nothing
-changes by itself. See `automations/taps.py` and `automations/ideas.py`.
+that without the card". "✅ Build it" builds it in the background: the
+card turns into ⏳ Building, then 🛠 Ready, with what the rule would do and which
+past notifications it would have matched. Nothing is on until you tap "✅ Switch
+on", and "↩ Undo" ends it. A rule can hide notifications, swipe them away or keep
+them to one summary line; an idea that needs more is typed into the assistant's
+session for you to send. "✋ No thanks" means it isn't offered again. See
+`automations/taps.py`, `automations/ideas.py` and `automations/built.py`.
 
 Something significant gets a card of its own, however many notifications come
 about it: Claude names the matter each is about (a support case, a bill), and

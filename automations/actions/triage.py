@@ -11,6 +11,7 @@ from datetime import date, datetime
 
 from .. import paths
 from .. import android
+from .. import built
 from .. import claude
 from .. import jobmail
 from .. import digest as dg
@@ -219,7 +220,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     for r in records:
         # A capped sender's chat (a neighbourhood channel): marked read with
         # the app's own button, whatever it was. If it can't be, it stays in the shade.
-        if r.get("key") and r.get("package") in chat_cards.CHAT_APPS and sch.clean(r.get("title", "")).lower() in capped:
+        if r.get("key") and r.get("package") in chat_cards.CHAT_APPS \
+                and (r.get("lined") or sch.clean(r.get("title", "")).lower() in capped):
             r["marked"] = True
             chat_cards._clear({"key": r["key"], "package": r["package"], "title": r.get("title", "")})
     live = {n.get("tag") for n in android.notifications() if n.get("packageName") == "com.termux.api"}
@@ -227,7 +229,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     # A chat with a card (one already up, or one this batch makes) takes all
     # its messages, whatever their kind: never a card and a 🗂 line both.
     carded = (set(chats) | {chat_cards._chat_nid(r) for r in records if (r["kind"] in secretary.OWN_CARD or chat_cards._from_contact(r, capped))
-                            and not r.get("judged") and not r.get("held")}) - {None}
+                            and not r.get("judged") and not r.get("held") and not r.get("lined")}) - {None}
     for r in records:     # "ignore" (spam, promos): swiped too, no line; "later": on 🗂, so swiped
         if r.get("marked"):
             continue
@@ -528,6 +530,10 @@ def _cap_to_summary(records: list[dict], senders) -> None:
     (Truecaller's spam warning) is swiped without a line."""
     names = {sch.clean(x).lower() for x in senders}
     for r in records:
+        if built.mode(r.get("package", ""), r.get("title", ""), r.get("text") or "") == "line":
+            r["lined"] = True                  # switched on from a 💡 idea: always a line, never a card
+            r["kind"] = "later" if r["kind"] in secretary.OWN_CARD else "dismiss" if r["kind"] == "ignore" else r["kind"]
+            continue
         app = sch.clean(r.get("app", "")).lower()
         if app in names and r.get("judged"):
             if r.get("keep") == "card":

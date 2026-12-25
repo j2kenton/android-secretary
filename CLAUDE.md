@@ -70,6 +70,9 @@ it, and say what changed in a line or two. Setting up from scratch is in
 - `var/taps.log`: what the owner did with each card with an id (open, button,
   swipe), written by the card's own shell commands (`automations/taps.py`). The
   weekly 💡 Ideas card turns repeated patterns into suggestions; it only offers.
+- `var/secretary/built.json`: rules switched on from a 💡 card (`automations/built.py`): "✅ Build it" drafts
+  one in the background and tries it on past notifications, "✅ Switch on" starts it, "↩ Undo" ends it
+  (`bin/automations idea off ID`). Data only: which notifications, and hide / clear / line.
 - `var/assistant-notes.md` (private): the owner's standing instructions, shared
   by every assistant (Claude Code, Codex, Antigravity), since each keeps its own
   memory. Read it at the start; when the owner gives a lasting instruction

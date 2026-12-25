@@ -47,8 +47,12 @@ def is_noise(n: dict, noise: dict | None) -> bool:
     """`noise` is the [noise] (or [clear]) table from rules.toml: {packages,
     titles, patterns, by_package}. by_package = {package: [regex, ...]}: shapes
     that are noise only from that app (a promo's "Try now" from the Google app,
-    not a friend's message that happens to end that way)."""
+    not a friend's message that happens to end that way). What the owner switched on from
+    a 💡 Ideas card (built.py) counts too."""
+    from . import built
     noise = noise or {}
+    if built.mode(n.get("packageName", ""), n.get("title") or "", n.get("content") or "") in ("hide", "clear"):
+        return True
     scoped = (noise.get("by_package") or {}).get(n.get("packageName", ""), [])
     return _ignored(n, set(noise.get("packages", [])), list(noise.get("titles", [])),
                     list(noise.get("patterns", [])) + list(scoped))

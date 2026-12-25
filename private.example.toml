@@ -131,6 +131,7 @@ news = "Partner"
 [secretary]
 decided = ["Calendar: nothing is ever added by itself; things to schedule are checked against the calendars and offered on a card."]
 greetings_only = ["Aunt Vera"]
+never_clear = []                   # words (a sender's name) that a 💡 idea's rule may never cover
 summary_max = ["KIDZONE", "Blind"]   # senders, or apps by name: a line on 🗂 at most, never a card
 
 # Details a message may ask for (a clinic or a school asking for full name, date of birth, ID number,

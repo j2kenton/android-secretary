@@ -17,6 +17,7 @@ from .. import paths
 from ..paths import VAR, write_atomic
 from .. import android
 from .. import apps
+from .. import built
 from .. import digest as dg
 from .. import groups as grp
 from .. import school as sch
@@ -436,6 +437,14 @@ def clear_noise(event, clear: dict | None = None, **_):
     """Clear (snooze) a notification that matches the [clear] table: a short,
     exact list of known noise. Comes back -> cleared again."""
     n = {"packageName": event.get("package", ""), "title": event.get("title", ""), "content": event.get("body", "")}
+    how = built.mode(n["packageName"], n["title"], n["content"])
+    if how == "clear" and event.get("key"):          # built from an idea: swiped, never snoozed (built.py)
+        live = next((x for x in android.notifications() if x.get("key") == event["key"]), None)
+        if live and built.mode(n["packageName"], live.get("title") or "", live.get("content") or "") == "clear" \
+                and android.dismiss(n["packageName"], n["title"], event["key"]):    # still that one, not a newer message
+            log.info("swiped (built from an idea): %s", n["title"][:40])
+    if how in ("clear", "hide"):
+        return
     # A blank one is only cleared from a whole-app entry (some apps post blank ones).
     whole_app = n["packageName"] in (clear or {}).get("packages", [])
     if not event.get("key") or not (whole_app or n["title"] or n["content"]) or not dg.is_noise(n, clear):

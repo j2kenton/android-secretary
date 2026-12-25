@@ -47,7 +47,7 @@ REMOTE = "backup"                                       # a private repo; never 
 OUT = "backup.tar.gz.age"
 
 VAR_KEEP = ["groups/assign.json", "groups/offers.json", "groups/times.json", "groups/questions.jsonl",
-            "groups/roundup.json", "secretary/ideas.json", "calendar-copy.json", "whatsapp-jids.json",
+            "groups/roundup.json", "secretary/ideas.json", "secretary/built.json", "calendar-copy.json", "whatsapp-jids.json",
             "launchers.json", "email-lists.json", "parcels.json", "reminders/cards.json", "school/items.jsonl",
             "summaries", "state.json", "adb-serial"]
 MEMORY = Path("/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs"

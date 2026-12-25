@@ -16,6 +16,7 @@ from .. import owner
 from .. import paths
 from .. import android
 from .. import assistant
+from .. import built
 from .. import claude
 from .. import digest as dg
 from .. import ensemble
@@ -490,8 +491,70 @@ def weekly_ideas(event, secretary_cfg: dict | None = None, model: str = "sonnet"
     for n, d in enumerate(picked, 1):
         seen = f"\n{dg.LTR}Came up {d['seen']} times this week" if d.get("seen", 0) > 1 else ""
         cards._own_card(d["id"], f"💡 Idea {n}/{len(picked)}: {d['title']}", d["idea"] + seen,
-                  [("✅ Build it", f"{run} idea yes {d['id']}; {android.cmd_ask_assistant(ideas.build_prompt(d))}"),
+                  [("✅ Build it", _later(f"{run} idea yes {d['id']}")),
                    ("✋ No thanks", f"{run} idea no {d['id']}")], priority="low")
+
+
+HOW = {"hide": "No card and no summary line. The notification itself is left alone.",
+       "clear": "No card and no summary line, and it's swiped away.",
+       "line": "One line on the 🗂 summary, never a card."}
+
+
+def idea_build(nid: str) -> int:
+    """✅ Build it (owner, 2026-12-25: "I don't even know what's happening when I click the button"): a ⏳ card
+    straight away, the rule drafted and tried on the past weeks' notifications in the background, then a card
+    with what it does and ✅ Switch on. Nothing is on before that tap."""
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    d = ideas.answer(nid, True)
+    if not d:
+        android.toast("That idea isn't stored any more")
+        return 1
+    again = ("↻ Try again", _later(f"{run} idea yes {nid}"))
+    cards._own_card(nid, f"⏳ Building: {d['title']}", "Working out the rule and trying it on your past notifications. "
+                    "A card says when it's ready; nothing is switched on yet.", priority="low")
+    try:
+        rule, found = ideas.build(d)
+    except built.Invalid as e:                   # more than a simple rule: a session with the owner
+        log.info("idea %s needs a session: %s", nid, e)
+        cards._own_card(nid, f"✋ Not built: {d['title']}", f"This one needs working out together: {e}.\n{dg.LTR}"
+                        "🤖 types it into the assistant in Termux; you press Enter.",
+                        [("🤖 Work on it", android.cmd_ask_assistant(ideas.build_prompt(d))), again], priority="default")
+        return 1
+    except Exception as e:                       # noqa: BLE001  a card always says what happened
+        log.warning("idea %s: build failed: %s", nid, e)
+        why = str(e)[:150] if isinstance(e, claude.ClaudeError) else "Something went wrong."
+        cards._own_card(nid, f"⚠️ Not built: {d['title']}", f"Nothing was changed. {why}", [again], priority="default")
+        return 1
+    text = f"{HOW[rule['mode']]}\n{dg.LTR}It would have matched {len(found)} in the past weeks, e.g."
+    for r in found[-3:]:
+        text += f"\n{dg.LTR}• {_example(r)}"
+    needed = [r for r in found if r.get("kind") in ("act_now", "reply", "schedule")]
+    if needed:
+        text += f"\n{dg.LTR}⚠️ {len(needed)} of them had been marked as needing you, e.g. {_example(needed[-1])}"
+    log.info("idea %s built: %s, %d matched", nid, rule["mode"], len(found))
+    cards._own_card(nid, f"🛠 Ready: {d['title']}", text + f"\n{dg.LTR}Not on yet.",
+                    [("✅ Switch on", _later(f"{run} idea on {nid}")), ("✋ No thanks", f"{run} idea no {nid}")],
+                    priority="default")
+    return 0
+
+
+def _example(r: dict) -> str:
+    title, text = built.clean(r.get("title", "")), " ".join((r.get("text") or "").split())
+    return f"{title}: {text}"[:90]
+
+
+def idea_on(nid: str) -> int:
+    """✅ Switch on: the drafted rule starts at once (built.json is read when it changes); ↩ Undo ends it."""
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    rule = ideas.draft(nid)
+    if not rule:
+        android.toast("That build isn't stored any more")
+        return 1
+    built.switch_on(rule)
+    log.info("idea %s switched on", nid)
+    cards._own_card(nid, f"✅ On: {rule['title']}", HOW[rule["mode"]],
+                    [("↩ Undo", f"{run} idea off {nid}")], priority="low")
+    return 0
 
 
 

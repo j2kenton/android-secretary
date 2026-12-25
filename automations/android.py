@@ -577,10 +577,16 @@ def cmd_open_app(package: str) -> str:
 def cmd_ask_claude(prompt: str, session: str = "claude") -> str:
     """Type `prompt` into the assistant running in Termux's tmux
     session `session` (not sent: the owner reads it and presses Enter), then
-    bring Termux up. If that session isn't running, Termux just opens."""
+    bring Termux up. If that session isn't running, another assistant's that is;
+    with none, a toast says so. "=name:" is the exact session: without the
+    colon tmux looks for a pane of that name and finds nothing (2026-12-25)."""
     sock = f"$(ls -d {PREFIX}/var/run/tmux-*/default 2>/dev/null | head -n 1)"
     prompt = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", prompt)  # paste one line without terminal control keys
-    return (f"{BIN}/tmux -S {sock} send-keys -t {shlex.quote(session)} -l {shlex.quote(prompt)} 2>/dev/null; "
+    first = session.strip("=:")
+    names = [first] + [s for s in ("claude", "agy", "codex") if s != first]
+    typed = " || ".join(f"{BIN}/tmux -S {sock} send-keys -t {shlex.quote(f'={s}:')} -l {shlex.quote(prompt)} 2>/dev/null"
+                        for s in names)
+    return (f"{typed} || {BIN}/termux-toast 'No assistant session is open in Termux: nothing was asked'; "
             f"{BIN}/am start --user 0 -n com.termux/.app.TermuxActivity")
 
 

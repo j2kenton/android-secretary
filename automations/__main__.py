@@ -130,8 +130,8 @@ def main(argv: list[str] | None = None) -> int:
     sm.add_argument("number")
     sm.add_argument("text")
     sm.add_argument("--card", default="")
-    ide = sub.add_parser("idea", help="a 💡 Ideas card's button: yes (build it) or no (don't suggest it again)")
-    ide.add_argument("answer", choices=("yes", "no"))
+    ide = sub.add_parser("idea", help="a 💡 Ideas card's button: yes (build it), on, off, or no (don't suggest it again)")
+    ide.add_argument("answer", choices=("yes", "no", "on", "off"))
     ide.add_argument("nid")
     cc = sub.add_parser("calcopy", help="a 📅 Copy to Family? card's button: yes (copy it) or no (never)")
     cc.add_argument("answer", choices=("yes", "no"))
@@ -333,8 +333,16 @@ def main(argv: list[str] | None = None) -> int:
             return actions.proposal_start(a.id)
         return actions.proposal_do(a.id) if a.answer == "do" else actions.proposal_undo(a.id)
     if a.cmd == "idea":                        # from a tap: no config needed
-        from . import android, ideas
-        ideas.answer(a.nid, a.answer == "yes")
+        from . import actions, android, built, ideas
+        if a.answer == "yes":
+            return actions.idea_build(a.nid)
+        if a.answer == "on":
+            return actions.idea_on(a.nid)
+        if a.answer == "off":
+            built.switch_off(a.nid)
+            android.toast("Switched off again")
+        else:
+            ideas.answer(a.nid, False)
         android.remove(a.nid)
         return 0
     if a.cmd == "sms":                         # from a tap: no config needed
