@@ -172,6 +172,12 @@ def main(argv: list[str] | None = None) -> int:
     pr = sub.add_parser("propose", help="a ✨ proposal card's button: do it, no (never again), undo it, or start it (a draft)")
     pr.add_argument("answer", choices=("do", "no", "undo", "start"))
     pr.add_argument("id")
+    ca = sub.add_parser("calendar-add", help="a card's 📅 Add to calendar button: straight in, with View and Undo")
+    ca.add_argument("--title", required=True)
+    ca.add_argument("--start", required=True, metavar="YYYY-MM-DDTHH:MM")
+    ca.add_argument("--minutes", type=int, default=30)
+    ca.add_argument("--location", default="")
+    ca.add_argument("--calendar", choices=("Personal", "Family"), default="", help="unset: judged from the event")
     sub.add_parser("claude-last", help="the Claude Code conversation bin/claude-session resumes: folder and id")
     es = sub.add_parser("ensemble-snooze", help="the Ensemble card's 💤 button: no card until then; then a card only if still needed")
     es.add_argument("minutes", type=float, nargs="?", default=60)
@@ -323,6 +329,9 @@ def main(argv: list[str] | None = None) -> int:
         edits.answer(a.id, a.answer == "yes")
         android.remove("habit-" + a.id)
         return 0
+    if a.cmd == "calendar-add":                # from a tap
+        from . import actions
+        return actions.calendar_add(a.title, a.start, a.minutes, a.location, a.calendar)
     if a.cmd == "propose":                     # from a tap
         from . import actions, android, proposals
         if a.answer == "no":

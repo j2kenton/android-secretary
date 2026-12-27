@@ -87,9 +87,10 @@ def alert_card(event, title: str, content: str = "{body}", extract: str | None =
 def calendar_card(event, _state: dict | None = None, duration_minutes: int = 30,
                   title_prefixes: dict | None = None, calendar_app: str | None = android.GOOGLE_CALENDAR,
                   now: datetime | None = None, calendars: dict | None = None, **_):
-    """For a booked-appointment text: a card whose button opens the calendar's
-    new-event screen, prefilled (title, time, place, original text). Nothing is
-    saved until the owner taps Save there. Skips past and cancelled
+    """For a booked-appointment text: a card whose button adds it to the calendar
+    (cards.calendar_add_cmd), and whose tap opens the calendar's new-event screen,
+    prefilled (title, time, place, original text), to look it over first. Nothing
+    is added without one of them. Skips past and cancelled
     appointments, and offers each appointment time only once, however many
     reminders arrive for it.
 
@@ -123,10 +124,9 @@ def calendar_card(event, _state: dict | None = None, duration_minutes: int = 30,
     begin = int(appt.start.timestamp() * 1000)
     end = begin + duration_minutes * 60_000
     notif_id = f"cal-{key}"
-    add = "; ".join([
+    screen, add = ("; ".join([cmd, android.cmd_remove_notification(notif_id)]) for cmd in (
         android.cmd_calendar_insert(title, begin, end, appt.location, body, app=calendar_app),
-        android.cmd_remove_notification(notif_id),
-    ])
+        cards.calendar_add_cmd(title, appt.start.isoformat(timespec="minutes"), duration_minutes, appt.location, body)))
     when = appt.start.strftime("%a %d/%m %H:%M")
     found = cal.where(appt.start, appt.title, calendars) if calendars else None
     if cal.there(found):                # already in both: no card
@@ -134,7 +134,7 @@ def calendar_card(event, _state: dict | None = None, duration_minutes: int = 30,
         return
     where = f"\n{dg.LTR}📅 {cal.note(found)}" if found else ""
     android.notify(f"📅 {title}", f"{when}" + (f" · {appt.location}" if appt.location else "") + where,
-                   notif_id=notif_id, on_tap=add,
+                   notif_id=notif_id, on_tap=screen,
                    buttons=[("📅 Add to calendar", add)])
 
 

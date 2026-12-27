@@ -397,11 +397,11 @@ def parcel_watch(event, **_):
     rec = parcels.seen(p)
     last = date.fromisoformat(rec["last"])
     nid = "parcel-" + hashlib.sha1((p["id"] or p["branch"]).encode()).hexdigest()[:10]
-    begin = int(datetime.combine(last, datetime.min.time().replace(hour=9)).timestamp() * 1000)
     buttons = [("📦 Post office app", android.cmd_open_app(parcels.APP)),
-               ("📅 Add last day", android.cmd_calendar_insert(
-                   f"📦 Last day to collect parcel ({p['branch']})", begin, begin + 15 * 60_000,
-                   p["address"], f"Parcel {p['id']} at {p['branch']}. Estimated: check the post office app."))]
+               ("📅 Add last day", cards.calendar_add_cmd(
+                   f"📦 Last day to collect parcel ({p['branch']})", f"{last.isoformat()}T09:00", 15,
+                   p["address"], f"Parcel {p['id']} at {p['branch']}. Estimated: check the post office app.",
+                   calendar="Personal"))]
     where = "pickup point" if p["pickup_point"] else "post office"
     text = (f"Collect by {last.strftime('%a %d/%m')} (estimate: about 14 working days from the first notice"
             + (", less at a pickup point" if p["pickup_point"] else "") + ")\n"

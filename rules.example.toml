@@ -21,8 +21,9 @@ poll_seconds = 10
 in_use_poll_seconds = 3     # screen on and unlocked: check more often, and `soon` rules act at once
 
 # Booked-appointment texts (clinics, the post office, ...): a card
-# with "Add to calendar" that opens the calendar's new-event screen prefilled.
-# Nothing is saved until you tap Save. Past, cancelled and repeat reminders
+# with "Add to calendar", which adds it straight away with View and Undo (or, with no
+# [calendar_copy] calendars in private.toml, opens the calendar's new-event screen
+# prefilled, as a tap on the card itself does). Past, cancelled and repeat reminders
 # for the same time are skipped (automations/extract.py does the parsing).
 [[rule]]
 name = "appointment-to-calendar"

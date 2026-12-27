@@ -4,6 +4,7 @@ travel and the usage and habit cards.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import logging
 import re
@@ -430,9 +431,11 @@ def proposal_do(pid: str, auto: bool = False) -> int:
         doing = {"calendar_add": f"Adding it to your {p['calendar']} calendar…",
                  "calendar_cancel": "Removing it from your calendar…"}.get(p["kind"], "Moving it in your calendar…")
         cards._own_card(nid, f"⏳ {p['title']}", doing, priority="low", on_tap=tap)
+    unsure = False
     try:
         p = proposals.do(pid, _google_calendars())
     except claude.ClaudeError as e:
+        unsure = not e.untouched                 # e.g. no answer in time: it may have been done all the same
         p = proposals.update(pid, state="failed", note=str(e)[:200])
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     note = f"\n{dg.LTR}{p['note']}" if p.get("note") else ""
@@ -451,13 +454,46 @@ def proposal_do(pid: str, auto: bool = False) -> int:
     elif auto:
         proposals.update(pid, state="open")            # asked about instead
         return 1
+    elif p["state"] == "skipped" and p["kind"] == "calendar_add":       # ADD only skips one that's there already
+        cards._own_card(nid, f"📅 Already there: {p['name']}"[:60],
+                        f"{_span(p['start'], p['end'])} · {p['calendar']}. Nothing changed.",
+                        [("📅 View event", _calendar_at(p))], priority="low", on_tap=_calendar_at(p))
     elif p["state"] == "skipped":
         cards._own_card(nid, f"✋ Left as it was: {p['name']}"[:60], f"Nothing changed.{note}", priority="default",
                         on_tap=tap)
     else:
-        cards._own_card(nid, f"⚠️ Couldn't do it: {p['title']}"[:60], f"Nothing changed.{note}",
-                  [("↻ Try again", _later(f"{run} propose do {pid}"))], priority="default", on_tap=tap)
+        again = [("↻ Try again", _later(f"{run} propose do {pid}"))]
+        if p["kind"] == "calendar_add":          # or by hand: the calendar's own screen, filled in
+            begin, end = (int(datetime.fromisoformat(p[k]).timestamp() * 1000) for k in ("start", "end"))
+            again.append(("📅 By hand", android.cmd_calendar_insert(p["name"], begin, end, p.get("location", ""))))
+        said = "I can't tell whether it went through. ↻ Try again looks first, so nothing is done twice." if unsure \
+            else "Nothing changed."
+        cards._own_card(nid, f"⚠️ Couldn't do it: {p['title']}"[:60], said + note, again,
+                        priority="default", on_tap=tap)
     return 0 if p["state"] == "done" else 1
+
+
+def calendar_add(title: str, start: str, minutes: int = 30, location: str = "", calendar: str = "") -> int:
+    """A tap on "📅 Add to calendar" (cards.calendar_add_cmd): ⏳ straight away, then into the Family or Personal
+    calendar, and a card with 📅 View event and ↩ Undo. A second tap while it's being added does nothing."""
+    locks = paths.VAR / "calendar-add"
+    locks.mkdir(parents=True, exist_ok=True)
+    for old in locks.iterdir():
+        if time.time() - old.stat().st_mtime > 86400:
+            old.unlink(missing_ok=True)
+    pid = proposals.key({"kind": "calendar_add", "start": start, "name": title})
+    with (locks / pid).open("w") as lock:                # before anything kept is touched: Undo needs it right
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            android.toast("Already adding it")
+            return 0
+        p = proposals.tapped(title, start, minutes, location, calendar)
+        if not calendar:
+            cards._own_card(proposals.nid(p["id"]), f"⏳ {p['title']}", "Adding it to your calendar…", priority="low")
+            if _google_calendars().get("Family"):
+                proposals.update(p["id"], calendar=proposals.whose(p["name"], p["location"]))
+        return proposal_do(p["id"])
 
 
 def proposal_undo(pid: str) -> int:

@@ -662,10 +662,9 @@ def _booked_check(state: dict, calendars: dict[str, int]) -> None:
         start = datetime.fromisoformat(e["start"])
         lines.append(f"{dg.LTR}{start.strftime('%a %-d %b %H:%M')} {e['title']}"
                      + (f" · {h['calendar']}" if h.get("calendar") else ""))
-        begin = int(start.timestamp() * 1000)
         buttons.append(("📅 Add to calendar" if len(due) == 1 else f"📅 {start.strftime('%-d %b')}",
-                        android.cmd_calendar_insert(e["title"], begin, begin + e["minutes"] * 60_000,
-                                                    e.get("location", ""), h.get("text", ""))))
+                        cards.calendar_add_cmd(e["title"], e["start"], e["minutes"], e.get("location", ""),
+                                           h.get("text", ""))))
     title = "" if not due else f"📅 Booked: {due[0]['event']['title']}" if len(due) == 1 \
         else f"📅 {len(due)} bookings not in your calendar"
     card = "\n".join([title, *lines])

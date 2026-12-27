@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import logging
 import re
+import shlex
 from datetime import datetime
 
+from .. import owner
+from .. import paths
 from ..paths import VAR
 from .. import android
 from .. import apps
@@ -243,18 +246,33 @@ EMPTY_POST = re.compile(r"^(\d+ new messages?|(📷|🎥|🎤|🖼️?)?\s*(sent
 
 
 def _calendar_button(r: dict) -> tuple[str, str] | None:
-    """📅 Add to calendar, for a record with an event (its start, length and
-    place; the message itself as the description). Nothing is ever added
-    without this tap."""
+    """📅 Add to calendar, for a record with an event (its start, length and place).
+    Nothing is ever added without this tap."""
     e = r.get("event")
     if not e:
         return None
     try:
-        begin = int(datetime.fromisoformat(e["start"]).timestamp() * 1000)
+        datetime.fromisoformat(e["start"])
     except (KeyError, TypeError, ValueError):
         return None
-    return ("📅 Add to calendar", android.cmd_calendar_insert(
-        e["title"], begin, begin + int(e.get("minutes") or 30) * 60_000, e.get("location", ""), r.get("text", "")))
+    return ("📅 Add to calendar", calendar_add_cmd(e["title"], e["start"], int(e.get("minutes") or 30),
+                                               e.get("location", ""), r.get("text", "")))
+
+
+def calendar_add_cmd(title: str, start: str, minutes: int, location: str = "", text: str = "", calendar: str = "") -> str:
+    """An add button's command: the event goes straight into the calendar (plans.calendar_add: a card with 📅 View
+    event and ↩ Undo; owner, 2026-12-27, after Google Calendar's own screen kept saying "No calendars have been
+    synchronised"). `calendar`: "Personal" or "Family", else it's judged at the tap. That screen, prefilled, for
+    an event with no time of day and where no [calendar_copy] calendars are set up. `text` (the message) is only
+    for the screen: a stranger's words stay out of a run that can write to the calendar."""
+    if len(start) > 10 and (owner.setting("calendar_copy", "personal") or owner.setting("calendar_copy", "family")):
+        args = [f"--title={title}", f"--start={start}", f"--minutes={minutes}"]
+        args += [f"--location={location}"] if location else []
+        args += [f"--calendar={calendar}"] if calendar else []
+        run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+        return f"(nohup {run} calendar-add {' '.join(shlex.quote(a) for a in args)} >/dev/null 2>&1 &)"
+    begin = int(datetime.fromisoformat(start).timestamp() * 1000)
+    return android.cmd_calendar_insert(title, begin, begin + minutes * 60_000, location, text)
 
 
 def _message_deadline(r: dict) -> datetime | None:
