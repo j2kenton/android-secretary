@@ -340,7 +340,11 @@ connected in your ChatGPT account. A Codex run switches on only the few app
 tools that rule needs (say, search and read; or mark read), never send,
 forward or delete. Antigravity has no connectors of its own, so it borrows
 Codex's (Codex must stay signed in); `connector_provider = "claude"` in the
-same section lends it Claude's instead, and `"off"` leaves those rules off. Ensemble's card asks
+same section lends it Claude's instead, and `"off"` leaves those rules off.
+With Antigravity on Claude's connectors, Codex's stand in when Claude can't be
+reached, but never for a change Claude may already have made. The Gmail review
+always uses Codex's: Claude's don't return the mailing-list headers it checks
+before marking anything read. Ensemble's card asks
 the selected assistant, which has the `ensemble-ops` skill when it's installed
 for it. The Remote Control instructions here cover Claude Code.
 

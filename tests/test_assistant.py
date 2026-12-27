@@ -340,6 +340,80 @@ class CodexUsageLimit(unittest.TestCase):
         via_claude.assert_not_called()
 
 
+class ClaudeConnectorsFirst(unittest.TestCase):
+    """Owner, 2026-12-27: Gmail and Calendar through Claude where possible; "failing that, we can use Codex"."""
+
+    SEARCH = "mcp__claude_ai_Gmail__search_threads"
+    CREATE = "mcp__claude_ai_Google_Calendar__create_event"
+    CFG = assistant.Settings(provider="agy", connector_provider="claude",
+                             fallback=assistant.Settings(provider="codex", connector_provider="claude", model="terra"))
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.enterContext(patch.object(assistant, "LIMIT_FILE", Path(d.name) / "codex-limit.json"))
+        self.enterContext(patch.object(assistant, "AGY_LIMIT_FILE", Path(d.name) / "agy-limit.json"))
+        self.enterContext(patch.object(claude, "BLOCK_FILE", str(Path(d.name) / "blocked.json")))
+
+    def run_with(self, tools, claude_side, codex=("OK", [SEARCH, CREATE], "")):
+        with patch.object(claude, "_ask_once", side_effect=claude_side) as via_claude, \
+             patch.object(assistant, "ask_tools", return_value=codex) as via_codex:
+            try:
+                out = claude.ask("p", tools, attempts=1, config=self.CFG).text
+            except claude.ClaudeError as e:
+                out = e
+        return out, via_claude.call_count, via_codex
+
+    def test_claude_does_it_and_codex_is_not_asked(self):
+        out, n, codex = self.run_with([self.CREATE], [claude.Answer("OK", [self.CREATE], "")])
+        self.assertEqual((out, n), ("OK", 1))
+        codex.assert_not_called()
+
+    def test_a_failed_read_goes_to_codex_on_its_own_model(self):
+        out, _, codex = self.run_with(["ToolSearch", self.SEARCH], claude.ClaudeError("no answer within 120s"))
+        self.assertEqual(out, "OK")
+        self.assertEqual(codex.call_args.args[0].model, "terra")
+
+    def test_a_change_is_never_done_twice(self):
+        """Claude hung: the event may be there already, so Codex must not add it again."""
+        out, _, codex = self.run_with([self.CREATE], claude.ClaudeError("no answer within 120s"))
+        self.assertIsInstance(out, claude.ClaudeError)
+        codex.assert_not_called()
+        out, _, codex = self.run_with([self.CREATE], claude.ClaudeError("You've hit your limit", untouched=True))
+        self.assertEqual(out, "OK")                                   # refused before it did anything
+        codex.assert_called_once()
+
+    def test_a_tool_codex_lacks_stays_a_failure(self):
+        out, _, codex = self.run_with(["mcp__claude_ai_Gmail__list_drafts"], claude.ClaudeError("x", untouched=True))
+        self.assertIsInstance(out, claude.ClaudeError)
+        codex.assert_not_called()
+
+    def test_what_claudes_gmail_cannot_do_goes_straight_to_codex(self):
+        out, n, codex = self.run_with([self.SEARCH, "gmail_read_attachment"], [])
+        self.assertEqual((out, n), ("OK", 0))
+        codex.assert_called_once()
+        assistant._note_limit(4102444800.0)                           # used up: it waits, never a run without the headers
+        out, n, codex = self.run_with([self.SEARCH, "gmail_read_attachment"], [])
+        self.assertIsInstance(out, claude.ClaudeError)
+        self.assertEqual(n, 0)
+        codex.assert_not_called()
+
+    def test_codexs_wrapper_is_let_through_but_nothing_else(self):
+        """Codex 0.180 (2026-12-27): every app call comes inside a "tool_call" named exec; all of them failed."""
+        item = lambda **i: json.dumps({"type": "item.completed", "item": i})           # noqa: E731
+        done = [item(type="agent_message", text="1"), json.dumps({"type": "turn.completed"})]
+        allowed = assistant.codex_tools(["mcp__claude_ai_Google_Calendar__list_events"])
+        call = item(type="mcp_tool_call", tool="google_calendar.search_events", result={})
+        text, called, _ = assistant.parse_codex_tools("\n".join([item(type="tool_call", tool="exec"), call, *done]), allowed)
+        self.assertEqual((text, called), ("1", ["mcp__claude_ai_Google_Calendar__list_events"]))
+        for bad in (item(type="tool_call", tool="shell"), item(type="file_change"), item(type="command_execution"),
+                    item(type="mcp_tool_call", tool="google_calendar.create_event", result={})):
+            with self.assertRaises(assistant.AssistantError):
+                assistant.parse_codex_tools("\n".join([item(type="tool_call", tool="exec"), bad, *done]), allowed)
+        with self.assertRaises(assistant.AssistantError):             # a text-only run still has no tools at all
+            assistant.parse_reply("codex", "\n".join([item(type="tool_call", tool="exec"), *done]))
+
+
 class AdbHeals(unittest.TestCase):
     def test_a_dropped_adb_is_reconnected_but_not_hammered(self):
         android._healing.update(last=-android.HEAL_EVERY, busy=False)

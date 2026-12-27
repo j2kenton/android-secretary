@@ -65,7 +65,9 @@ it, and say what changed in a line or two. Setting up from scratch is in
   Termux, `bin/automations assistant` opens the selected session. Gmail and
   Calendar rules use the selected assistant's own connectors (Claude's, or
   Codex's apps, restricted per run: `assistant.CODEX_TOOLS`); Antigravity has
-  none and borrows Codex's (`connector_provider` can name `"claude"` instead).
+  none and borrows Codex's (`connector_provider` can name `"claude"` instead; then
+  Codex stands in when a Claude run fails and nothing can happen twice:
+  `claude._codex_can_stand_in`, and does what Claude's Gmail can't: `assistant.CODEX_ONLY`).
 - `var/`: what it remembers (decisions, logs: `var/automations.log`).
 - `var/taps.log`: what the owner did with each card with an id (open, button,
   swipe), written by the card's own shell commands (`automations/taps.py`). The

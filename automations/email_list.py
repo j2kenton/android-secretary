@@ -102,8 +102,19 @@ def note(key: str) -> None:
     _save(st)
 
 
+RETRY = timedelta(minutes=15)    # a failed read isn't tried again before this (2026-12-27: twice a minute for hours)
+
+
 def pending() -> list[str]:
-    return list(_load().get("pending", {}))
+    st, now = _load(), datetime.now().isoformat(timespec="minutes")
+    return [k for k in st.get("pending", {}) if st.get("retry", {}).get(k, "") <= now]
+
+
+def failed(key: str) -> None:
+    """The list couldn't be read: it stays pending, and waits RETRY."""
+    st = _load()
+    st.setdefault("retry", {})[key] = (datetime.now() + RETRY).isoformat(timespec="minutes")
+    _save(st)
 
 
 def parse(text: str, tool_output: str) -> list[dict]:
@@ -219,6 +230,7 @@ def finish(key: str, threads: list[str]) -> None:
     """The list was read: its threads are done (never shown twice) and wait to be marked read."""
     st = _load()
     st.get("pending", {}).pop(key, None)
+    st.get("retry", {}).pop(key, None)
     st["done"] = (st.get("done", []) + [t for t in threads if t not in st.get("done", [])])[-300:]
     st["to_mark"] = sorted(set(st.get("to_mark", [])) | set(threads))
     _save(st)

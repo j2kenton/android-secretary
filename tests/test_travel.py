@@ -226,6 +226,24 @@ class HomeCardTests(unittest.TestCase):
                                 {"home": "Area, Town", "home_address": "Some St 1, Town"}))
         self.assertIn("destination=Some+St+1%2C+Town", b["🗺 Routes home"])
 
+    def test_live_says_what_came_of_it(self):
+        """Owner, 2026-12-27: "clicking the live button here doesn't seem to do anything"."""
+        labels = lambda t: [x[0] for x in travel.buttons({"key": "61@1", "label": "x", **t}, "home", {})]  # noqa: E731
+        self.assertIn("🔄 Live", labels({"where": "x"}))
+        self.assertNotIn("🔄 Live", labels({"where": ""}))                # no place: nothing to look up
+        spec = {"lines": ["9"], "lat": 31.7, "lon": 35.2, "stop": "A"}
+        down = lambda url: 1 / 0                                           # noqa: E731
+        self.assertEqual(travel.live_text(spec, NOW, down), "")
+        self.assertIn("isn't answering", travel.live_text(spec, NOW, down, asked=True))
+        from automations.actions import plans
+        travel._save({"trips": {"k": {"label": "Dentist", "begin": "2026-12-14T12:00", "leave": "2026-12-14T11:00",
+                                      "where": ""}}})
+        with mock.patch.object(travel, "config", return_value={"google_key": "k", "home": "Home"}), \
+             mock.patch.object(plans.cards, "_own_card") as card:
+            plans.travel_card("k", "home")
+        self.assertIn("I don't know where this is", card.call_args.args[2])
+        self.assertRegex(card.call_args.args[2], r"🔄 Checked \d\d:\d\d$")
+
     def test_snoozed_the_card_comes_again_in_30_minutes_and_once(self):
         posted = []
         post = lambda which, t: posted.append((which, t["key"]))           # noqa: E731

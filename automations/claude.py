@@ -31,7 +31,11 @@ PROOT_DISTRO = assistant.PROOT_DISTRO
 
 
 class ClaudeError(RuntimeError):
-    pass
+    """No usable answer. `untouched`: the run is known to have changed nothing, so another assistant may do it."""
+
+    def __init__(self, *args, untouched: bool = False):
+        super().__init__(*args)
+        self.untouched = untouched
 
 
 class Blocked(ClaudeError):
@@ -113,20 +117,24 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
         provider = config.route(bool(tools or require_tool))
     except assistant.AssistantError as e:
         raise ClaudeError(str(e)) from e
-    if provider == "codex" and (tools or require_tool) and assistant.codex_limited_until():
+    connectors = bool(tools or require_tool)
+    only_codex = any(t in assistant.CODEX_ONLY for t in tools)      # Claude's Gmail has no equal for it
+    if connectors and only_codex:
+        provider = "codex"
+        if until := assistant.codex_limited_until():
+            raise ClaudeError(f"Only Codex's Gmail can do this one: {assistant.Limited(until)}")
+    if provider == "codex" and connectors and assistant.codex_limited_until():
         provider = "claude"           # Codex's plan is used up: Claude's own connectors until it lifts
-    if provider == "codex" and (tools or require_tool):    # Codex's own Gmail / Calendar
+    if provider == "codex" and connectors:                 # Codex's own Gmail / Calendar
         try:
-            text, called, output = assistant.ask_tools(config.agy_tier(model), prompt, tools, timeout)
+            return _ask_codex(config, prompt, tools, model, timeout, require_tool)
         except assistant.Limited as e:
+            if only_codex:
+                raise ClaudeError(str(e)) from e
             log.warning("%s; Gmail and Calendar go through Claude until then", e)
             provider = "claude"
         except assistant.AssistantError as e:
             raise ClaudeError(str(e)) from e
-        else:
-            if require_tool and require_tool not in called:
-                raise ClaudeError(f"Codex never called the stand-in for {require_tool} (called {called})")
-            return Answer(text, called, output)
     if provider != "claude":
         if provider == "agy":                    # its run times vary a lot (a group round-up: 25s to 3 min)
             timeout = max(timeout, assistant.AGY_MIN_TIMEOUT)
@@ -140,28 +148,70 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
             return ask(prompt, tools, model, timeout, attempts, require_tool, connect_wait, config=config.fallback)
         except assistant.AssistantError as e:
             raise ClaudeError(str(e)) from e
+    try:
+        return _ask_claude(config, prompt, tools, model, timeout, attempts, require_tool, connect_wait)
+    except ClaudeError as e:
+        if not (connectors and _codex_can_stand_in(config, tools, e)):
+            raise
+        log.warning("Claude couldn't reach Gmail or Calendar (%s); through Codex this time", str(e)[-120:])
+        try:
+            return _ask_codex(config, prompt, tools, model, timeout, require_tool)
+        except assistant.AssistantError as e2:
+            raise ClaudeError(f"{e}; and Codex: {e2}") from e2
+
+
+def _ask_codex(config: assistant.Settings, prompt: str, tools: list[str], model: str, timeout: float,
+               require_tool: str | None) -> Answer:
+    """A connector run through Codex's own apps, on Codex's own model tiers where they're set up."""
+    if config.provider == "agy" and config.fallback:
+        config = config.fallback
+    text, called, output = assistant.ask_tools(config.agy_tier(model), prompt, tools, timeout)
+    if require_tool and require_tool not in called:
+        raise ClaudeError(f"Codex never called the stand-in for {require_tool} (called {called})")
+    return Answer(text, called, output)
+
+
+def _codex_can_stand_in(config: assistant.Settings, tools: list[str], e: ClaudeError) -> bool:
+    """Whether Codex may do a connector run Claude failed at (owner, 2026-12-27: Claude where possible, "failing
+    that, we can use Codex"): Codex is the text side's stand-in too, has every tool, isn't used up, and nothing
+    can happen twice (the run only reads or takes a label off, or Claude never got as far as a change)."""
+    return (config.provider == "agy" and config.fallback is not None and config.fallback.provider == "codex"
+            and bool(assistant.codex_tools(tools))
+            and all(t == "ToolSearch" or t in assistant.CODEX_TOOLS for t in tools)
+            and (e.untouched or all(t in assistant.REPEATABLE for t in tools))
+            and not assistant.codex_limited_until())
+
+
+def _changed_nothing(called: list[str]) -> bool:
+    return all(t in assistant.REPEATABLE for t in called)
+
+
+def _ask_claude(config: assistant.Settings, prompt: str, tools: list[str], model: str, timeout: float,
+                attempts: int, require_tool: str | None, connect_wait: float) -> Answer:
     st = _block_state()
     if st.get("until", 0) > time.time():
         raise Blocked(f"API refusing us since {time.strftime('%H:%M', time.localtime(st['since']))}; "
-                      f"next try after {time.strftime('%H:%M', time.localtime(st['until']))}")
+                      f"next try after {time.strftime('%H:%M', time.localtime(st['until']))}", untouched=True)
     if config.provider == "claude":                  # the rule's tier, mapped by [assistant]
         model, effort = config.claude_tier(model)
     else:                                            # Claude only for connectors: the rule's own model
         model, effort = model or "opus", ""
     effort = effort if effort in CLAUDE_EFFORTS else ""
-    problem = ""
+    problem, untouched = "", True
     for _ in range(attempts):
         try:
             ans = _ask_once(prompt, tools, model, timeout, connect_wait, effort=effort)
         except ClaudeError as e:
             problem = str(e)
+            untouched = untouched and e.untouched
             if BLOCK_RE.search(problem):        # retrying straight away only adds to it
                 _set_blocked(problem)
-                raise Blocked(f"API refused: {problem[-120:]}") from e
+                raise Blocked(f"API refused: {problem[-120:]}", untouched=untouched) from e
             continue
+        untouched = untouched and _changed_nothing(ans.tools_called)
         if re.match(r"(Failed to authenticate|API Error: 40[13]|Please run /login)", ans.text):  # not a real answer
             _set_blocked(ans.text)
-            raise Blocked(f"API refused: {ans.text[-120:]}")
+            raise Blocked(f"API refused: {ans.text[-120:]}", untouched=untouched)
         _clear_blocked()
         if any(tag in ans.text for tag in ("<invoke", "<parameter", "</invoke")):
             problem = f"garbled answer {ans.text[:80]!r}"
@@ -169,7 +219,7 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
             problem = f"never called {require_tool} (called {ans.tools_called})"
         else:
             return ans
-    raise ClaudeError(f"no usable answer after {attempts} tries: {problem}")
+    raise ClaudeError(f"no usable answer after {attempts} tries: {problem}", untouched=untouched)
 
 
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -199,8 +249,9 @@ def _ask_once(prompt: str, tools: list[str], model: str, timeout: float,
         proc.communicate()
         raise ClaudeError(f"no answer within {timeout:.0f}s") from e
     if proc.returncode != 0:
-        result = parse_stream(stdout).text       # the CLI's own one-line reason, if it gave one
-        raise ClaudeError(result[:300] if result else (stderr or stdout).strip()[-300:] or f"exit {proc.returncode}")
+        ans = parse_stream(stdout)               # its text: the CLI's own one-line reason, if it gave one
+        raise ClaudeError(ans.text[:300] if ans.text else (stderr or stdout).strip()[-300:] or f"exit {proc.returncode}",
+                          untouched=_changed_nothing(ans.tools_called))
     return parse_stream(stdout)
 
 

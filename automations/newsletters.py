@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import replace
 from datetime import datetime
 
 from .paths import VAR
@@ -103,9 +104,31 @@ def threads_in(tool_output: str) -> set[str]:
         set(re.findall(r'"id"\s*:\s*"([0-9a-f]{12,})"\s*,\s*"messageCount"', tool_output))
 
 
+def _json_objects(tool_output: str):
+    """The JSON objects the tools returned, on one line each or spread over several."""
+    decoder, at = json.JSONDecoder(), 0
+    while (at := tool_output.find("{", at)) >= 0:
+        try:
+            doc, at = decoder.raw_decode(tool_output, at)
+        except ValueError:
+            at += 1
+            continue
+        if isinstance(doc, dict):
+            yield doc
+
+
 def _read_label_messages(tool_output: str, label_id: str) -> dict[str, list[str]]:
-    """Unread messages of this label present in both search and full reads."""
+    """Unread messages of this label present in both search and full reads (Codex's or Claude's Gmail)."""
     searched, read = set(), {}
+    for doc in _json_objects(tool_output):                  # Claude's: search_threads, get_thread, get_message
+        found = [m for t in doc.get("threads") or [] if isinstance(t, dict) for m in t.get("messages") or []]
+        searched.update(m.get("id") for m in found if isinstance(m, dict) and label_id in (m.get("labelIds") or []))
+        for m in doc.get("messages") or [doc]:
+            if not isinstance(m, dict) or not (m.get("plaintextBody") or m.get("htmlBody")):
+                continue
+            mid, thread, labels = str(m.get("id", "")), str(m.get("threadId", "")), m.get("labelIds") or []
+            if label_id in labels and re.fullmatch(r"[0-9a-f]{12,24}", mid) and re.fullmatch(r"[0-9a-f]{12,24}", thread):
+                read[mid] = (thread, "UNREAD" in labels)
     for line in tool_output.splitlines():
         try:
             result = json.loads(line).get("structured_content")
@@ -134,13 +157,38 @@ def _read_label_messages(tool_output: str, label_id: str) -> dict[str, list[str]
 
 
 def _modify_messages(ids: list[str], *, add=(), remove=()) -> None:
-    """Apply the authorized labels to exact message IDs in a separate connector request."""
+    """Apply the authorized labels to exact message IDs in a separate connector request: through the connectors'
+    own assistant, else the other one (the same labels twice change nothing more)."""
     config = assistant.settings()
-    if config.route(True) != "codex":
-        raise claude.ClaudeError("This action needs the message-level Gmail connector")
+    first = config.route(True)
     ids = sorted(set(ids))
     if not ids or any(not re.fullmatch(r"[0-9a-f]{12,24}", mid) for mid in ids):
         raise claude.ClaudeError("Missing or invalid Gmail message IDs")
+    ways = {"claude": _modify_by_claude, "codex": _modify_by_codex}
+    try:
+        ways.pop(first)(ids, add, remove, config)
+    except claude.ClaudeError as e:
+        [other] = ways.values()
+        log.info("mail labels: %s couldn't (%s); the other way", first, str(e)[-120:])
+        other(ids, add, remove, config)
+
+
+UPDATE_LABELS = "mcp__claude_ai_Gmail__update_message_labels"
+
+
+def _modify_by_claude(ids, add, remove, config) -> None:
+    calls = "\n".join(json.dumps({"messageId": mid, **({"addLabelIds": list(add)} if add else {}),
+                                  **({"removeLabelIds": list(remove)} if remove else {})}) for mid in ids)
+    prompt = (f'Step 1: call ToolSearch with query "select:{UPDATE_LABELS}" to load the tool.\n'
+              "Step 2: call update_message_labels once for each line below, with exactly those arguments:\n" + calls
+              + "\nDo not call any other tool. Reply DONE only if every call succeeded.")
+    result = claude.ask(prompt, ["ToolSearch", UPDATE_LABELS], model="haiku", timeout=180, attempts=1,
+                        require_tool=UPDATE_LABELS, config=replace(config, connector_provider="claude"))
+    if result.text.strip() != "DONE" or result.tools_called.count(UPDATE_LABELS) < len(ids):
+        raise claude.ClaudeError("Gmail did not confirm the label update")
+
+
+def _modify_by_codex(ids, add, remove, config) -> None:
     args = {"message_ids": ids, "add_labels": list(add), "remove_labels": list(remove)}
     prompt = ("Call Gmail batch_modify_email once with exactly these arguments: " + json.dumps(args)
               + ". Do not call any other tool. Reply DONE only if the operation succeeds.")

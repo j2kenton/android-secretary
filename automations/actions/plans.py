@@ -702,12 +702,15 @@ def travel_card(t, which: str, cfg: dict | None = None) -> int:
     """Post (or, from 🔄 Live, post again) a trip's card, with the live arrivals as they are now."""
     from .. import travel
     cfg = travel.config() if cfg is None else cfg
-    if isinstance(t, str):
+    asked = isinstance(t, str)                   # a tap: say what came of it, even when nothing changed
+    if asked:
         t = travel.trip(t)
         if not t:
             return 1
     now = datetime.now()
-    title, text = travel.card(which, t, now, cfg, live=lambda spec: travel.live_text(spec, now))
+    title, text = travel.card(which, t, now, cfg, live=lambda spec: travel.live_text(spec, now, asked=asked))
+    if asked:
+        text += f"\n🔄 Checked {now:%H:%M}"
     cards._own_card(travel.nid(t["key"]), title, text, travel.buttons(t, which, cfg), priority="high")
     return 0
 

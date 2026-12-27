@@ -423,6 +423,15 @@ CODEX_GUIDE = {
 }
 
 
+# No equal among Claude's own Gmail tools: its messages come without the List-Id and List-Unsubscribe headers
+# the Gmail review needs before it marks anything read. A run that names one goes to Codex.
+CODEX_ONLY = {"gmail_batch_modify_email", "gmail_read_attachment"}
+# Safe to do again on Codex after a Claude run that failed partway: these only read, or remove a label.
+REPEATABLE = {"ToolSearch", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__get_thread",
+              "mcp__claude_ai_Gmail__get_message", "mcp__claude_ai_Gmail__unlabel_thread",
+              "mcp__claude_ai_Google_Calendar__get_event", "mcp__claude_ai_Google_Calendar__list_events"}
+
+
 def codex_tools(tools: list[str]) -> list[tuple[str, str]]:
     """The Codex app tools standing in for these Claude tools (ToolSearch needs none)."""
     out = []
@@ -496,6 +505,9 @@ def parse_codex_tools(stdout: str, allowed: list[tuple[str, str]]) -> tuple[str,
                 result = item.get("result")
                 if result is not None:
                     outputs.append(json.dumps(result, ensure_ascii=False))
+        elif item.get("type") == "tool_call" and item.get("tool") == "exec":
+            continue       # Codex 0.180's wrapper around the app calls: no files or network of its own, and
+                           # whatever it runs comes as an event of its own, checked here like any other
         elif item.get("type") not in ("agent_message", "reasoning", "error"):
             raise AssistantError("Codex tried to use a tool or returned an unsupported event")
         elif kind == "item.completed" and item.get("type") == "agent_message":

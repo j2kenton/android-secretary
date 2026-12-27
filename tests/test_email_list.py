@@ -104,6 +104,22 @@ class TriageTests(Base):
         self.assertEqual(el.pending(), [])
         self.assertEqual(el.to_mark(), [])
 
+    def test_a_failed_read_waits_before_the_next_try(self):
+        """2026-12-27: with the connector down it was tried again twice a minute, for hours."""
+        from automations import actions
+        el.note("green hills")
+        with mock.patch.object(actions.secretary, "triage", return_value=[]), \
+             mock.patch.object(el, "read", side_effect=el.claude.ClaudeError("down")) as read, \
+             mock.patch.object(actions.android, "notifications", return_value=[]), \
+             mock.patch.object(actions.summaries, "post"):
+            actions.secretary_triage({}, email_lists=LISTS, groups={}, _state={})
+            actions.secretary_triage({}, email_lists=LISTS, groups={}, _state={})
+        read.assert_called_once()
+        self.assertEqual(el.pending(), [])
+        with mock.patch.object(el, "RETRY", -el.RETRY):
+            el.failed("green hills")
+        self.assertEqual(el.pending(), ["green hills"])               # its time has come
+
     def test_failed_mark_is_kept_for_later(self):
         from automations import actions
         el.note("green hills")

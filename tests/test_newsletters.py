@@ -113,6 +113,32 @@ class NewslettersTests(unittest.TestCase):
                              ["📚 Frontend Focus: new browser feature"])
         mark.assert_called_once_with([good])
 
+    def test_reads_claudes_gmail_the_same_way(self):
+        thread, mid, other = "abcdef0000000001", "1a33333333333331", "1a33333333333332"
+        labels = ["Label_123", "UNREAD"]
+        out = json.dumps({"threads": [{"id": thread, "messages": [
+            {"id": mid, "threadId": thread, "labelIds": labels},
+            {"id": other, "threadId": thread, "labelIds": labels}]}]}) + "\n" + json.dumps(
+            {"id": thread, "messages": [{"id": mid, "threadId": thread, "labelIds": labels, "plaintextBody": "Hi"},
+                                        {"id": other, "threadId": thread, "labelIds": labels}]}, indent=1)
+        self.assertEqual(nl._read_label_messages(out, "Label_123"), {thread: [mid]})     # only the one read in full
+        self.assertEqual(nl._read_label_messages(out, "Label_9"), {})
+
+    def test_labels_go_through_claude_and_else_codex(self):
+        ids = ["1a33333333333331", "1a33333333333332"]
+        cfg = nl.assistant.Settings("agy", "claude")
+        ok = nl.claude.Answer("DONE", [nl.UPDATE_LABELS] * 2, "")
+        with mock.patch.object(nl.assistant, "settings", return_value=cfg), \
+             mock.patch.object(nl.claude, "ask", return_value=ok) as ask:
+            nl._mark_messages_read(ids)
+        ask.assert_called_once()
+        self.assertIn('{"messageId": "1a33333333333331", "removeLabelIds": ["UNREAD"]}', ask.call_args.args[0])
+        half = nl.claude.Answer("DONE", [nl.UPDATE_LABELS], "")            # said DONE after one of two
+        with mock.patch.object(nl.assistant, "settings", return_value=cfg), \
+             mock.patch.object(nl.claude, "ask", side_effect=[half, ok]) as ask:
+            nl._mark_messages_read(ids)
+        self.assertEqual(ask.call_args.args[1], ["gmail_batch_modify_email"])
+
     def test_priority_marks_read_after_the_card_is_posted(self):
         thread = "abcdef0000000001"
         mid = "1a33333333333331"

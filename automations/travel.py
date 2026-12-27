@@ -692,8 +692,9 @@ def stop_code(spec: dict, get=_get) -> tuple[str, list | None]:
     return code, found
 
 
-def live_text(spec: dict | None, now: datetime, get=_get) -> str:
-    """"📡 Live: 516 in 7, 19 min · 509 in 4 min" for the lines in `spec` at its stop; "" if it can't be had."""
+def live_text(spec: dict | None, now: datetime, get=_get, asked: bool = False) -> str:
+    """"📡 Live: 516 in 7, 19 min · 509 in 4 min" for the lines in `spec` at its stop; "" if it can't be had,
+    or, when the owner `asked` (🔄 Live), a line that says so."""
     if not spec:
         return ""
     try:
@@ -707,7 +708,7 @@ def live_text(spec: dict | None, now: datetime, get=_get) -> str:
                 due.setdefault(line, []).append(mins)
     except Exception as e:                       # noqa: BLE001 - live is a bonus: none, quietly
         log.warning("travel: no live arrivals (%s)", e)
-        return ""
+        return "📡 Live: the live bus service isn't answering, so these are timetable times" if asked else ""
     if not due:
         return f"📡 Live: no {'/'.join(spec['lines'][:3])} on its way to the stop yet"
     parts = [f"{line} in {', '.join(str(m) for m in sorted(set(ms))[:2])} min"     # one bus, two reports: once
@@ -727,7 +728,8 @@ def card(which: str, t: dict, now: datetime, cfg: dict | None = None, live=None,
             lines = [f"From {t['label']}: {r['how']}", r["backup"], f"Home about {r['arrive']:%H:%M}"]  # me an idea")
         else:
             title = f"🏠 Home from {t['label']}"
-            lines = ["When you're ready: 🗺 Routes home" if start(cfg or {})[0] and (cfg or {}).get("google_key")
+            known = "" if t.get("where") else " (I don't know where this is, so I can't look up the bus)"
+            lines = [f"When you're ready: 🗺 Routes home{known}" if start(cfg or {})[0] and (cfg or {}).get("google_key")
                      else "Add home (and google_key) under [travel] in private.toml to see the bus home here."]
     elif which == "delay":
         late = t.get("late") or {}
@@ -934,7 +936,8 @@ def buttons(t: dict, which: str = "now", cfg: dict | None = None) -> list[tuple[
     again = ("🔄 Live", f"(nohup sh -c 'sleep 2; {run} travel-card {key} {which}' >/dev/null 2>&1 &)")
     if which == "home":                          # Maps from where the phone is to home; the saved "Home" without one
         later = ("⏰ 30 min", f"{run} travel-snooze {key}")
-        return [("🗺 Routes home", android.cmd_open_url(maps_url(maps_home(cfg or {})))), later, again]
+        out = [("🗺 Routes home", android.cmd_open_url(maps_url(maps_home(cfg or {})))), later]
+        return [*out, again] if t.get("where") else out    # no place, nothing to look up (owner, 2026-12-27)
     if t.get("join"):
         return [("🎥 Join", android.cmd_open_url(t["join"]))]
     out = [("🗺 Routes", android.cmd_open_url(maps_url(t["where"] or t["label"])))]   # from where the phone is

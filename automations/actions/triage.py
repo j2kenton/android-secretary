@@ -463,8 +463,8 @@ def _mark_read(state: dict, queue: str, what: str) -> None:
 def _email_lists(lists: dict, groups: dict, secretary_cfg: dict, state: dict) -> bool:
     """Mailing lists with new emails (see email_list.py): their posts join the
     day's line on 🗂 (True if it changed), those for the owner get a card, and
-    then the emails are marked read in Gmail. A failed read is tried again at
-    the next triage; a failed mark-read every 30 minutes."""
+    then the emails are marked read in Gmail. A failed read is tried again
+    after 15 minutes; a failed mark-read every 30 minutes."""
     changed = False
     for key in elist.pending():
         cfg = lists.get(key)
@@ -476,7 +476,9 @@ def _email_lists(lists: dict, groups: dict, secretary_cfg: dict, state: dict) ->
             posts = elist.read(key, cfg, cfg.get("owner", ""), kids=groups.get("kids", ""),
                                texted=group_cards._texted_offers(secretary_cfg.get("summary_max")))
         except claude.ClaudeError as e:
-            log.warning("email list %s: couldn't read it (tried again next time): %s", key, e)
+            log.warning("email list %s: couldn't read it (tried again in %d min): %s", key,
+                        elist.RETRY.seconds // 60, e)
+            elist.failed(key)
             continue
         for p in posts:
             if p["card"]:
