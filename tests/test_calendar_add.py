@@ -42,7 +42,7 @@ class TapTests(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.enterContext(mock.patch.object(proposals, "STATE", Path(d.name) / "p.json"))
         self.enterContext(mock.patch.object(paths, "VAR", Path(d.name)))
-        self.enterContext(mock.patch.object(proposals, "zone", return_value="Asia/Jerusalem"))
+        self.enterContext(mock.patch.object(proposals, "zone", return_value="Europe/London"))
         self.enterContext(mock.patch.object(plans, "_google_calendars", return_value=GOOGLE))
         self.card = self.enterContext(mock.patch.object(cards, "_own_card"))
 
