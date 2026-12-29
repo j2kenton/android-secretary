@@ -136,7 +136,7 @@ bring, 🗓 a Sunday card of the week's sessions, and 🌧 rain at the leave tim
 
 - [x] `git pull` in Termux, then `bin/automations restart`.
 - [ ] In your rules.toml, under the after-quiet-summary rule's `after_quiet` action, add:
-      `email = true`, `calendars = "@calendars"` and `sessions_cfg = "@sessions"` (rules.example.toml shows them).
+      `email = true` and `calendars = "@calendars"` (rules.example.toml shows them).
 - [x] If you run the 🗓 week card from your own rules.toml rather than packs/google.toml, copy its week-ahead rule. (2026-12-20: added to rules.toml)
 - [x] 🌧 needs `[location]` in private.toml (it's there if Shabbat times work). (2026-12-20: it's there)
 
@@ -188,3 +188,17 @@ snoozed the day before, quietly (the morning summary already buzzes). Not on Sha
 - [ ] Copy the ai-usage-morning rule from rules.example.toml into your rules.toml (a clock rule at 06:10
       with an `ai_usage` action and `morning = true`), then `bin/automations restart`.
 
+
+## 🌆 Tomorrow, the evening before (2026-12-29)
+
+Once merged: a card at 18:00 with the next day (its shape, the weather, the calendar, sessions checked against
+their email, school items). None on Friday; on Saturday night it's the first page of the 🌙 after-Shabbat summary.
+
+- [ ] `git pull` in Termux.
+- [ ] Copy the evening-summary rule from packs/google.toml into your rules.toml (a clock rule at 18:00 with an
+      `evening_summary` action, `calendars = "@calendars"` and `sessions_cfg = "@sessions?"`).
+- [ ] For Saturday nights: under the after-quiet-summary rule's `after_quiet` action, have
+      `calendars = "@calendars"`. Without it, Saturday's card comes at 18:00 when Shabbat is out by then, and not
+      at all in summer.
+- [ ] `bin/automations validate`, `bin/automations restart`, then `bin/automations fire evening-summary` to see
+      the card now.

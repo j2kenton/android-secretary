@@ -150,7 +150,7 @@ def _query(s: dict, hours: int) -> str:
     return f"newer_than:{max(1, -(-hours // 24))}d -in:sent -in:drafts " + ("{" + " ".join(terms) + "}" if terms else "")
 
 
-def mail_check(s: dict, now: datetime | None = None, ask=None, hours: int = 24) -> dict | None:
+def mail_check(s: dict, now: datetime | None = None, ask=None, hours: int = 24, strict: bool = False) -> dict | None:
     """Claude reads the mail about session `s`. {"what", "new_start", "thread"} if it changes it, else None."""
     now = now or datetime.now()
     if not s["people"] and not s["words"]:
@@ -163,6 +163,8 @@ def mail_check(s: dict, now: datetime | None = None, ask=None, hours: int = 24) 
                               when=s["begin"].strftime("%A %d %b %H:%M"), who=who, query=_query(s, hours)))
     except claude.ClaudeError as e:
         log.warning("sessions: couldn't read the mail about %s (%s)", s["title"], e)
+        if strict:                          # the caller tells "no change" from "couldn't look"
+            raise
         return None
     for line in reversed(ans.text.strip().splitlines()):
         try:

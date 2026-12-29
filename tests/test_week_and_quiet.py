@@ -1,5 +1,5 @@
 """🗓 The week's sessions on Sunday morning, and 🌙 after Shabbat: the mail that came in during it and
-tomorrow's sessions (owner, 2026-12-20, after Muse)."""
+tomorrow (owner, 2026-12-20, after Muse)."""
 
 import unittest
 from datetime import datetime, timedelta
@@ -47,25 +47,17 @@ class WeekAheadTests(unittest.TestCase):
 
 
 class AfterQuietTests(unittest.TestCase):
-    def test_tomorrows_sessions(self):
-        saturday = datetime(2026, 12, 19, 17, 30)
-        rows = [ev("Practice interview", datetime(2026, 12, 20, 20, 0)), ev("Later", datetime(2026, 12, 21, 9, 0))]
-        with mock.patch.object(plans.sess, "events", return_value=rows):
-            self.assertEqual(mail_cards.tomorrow_sessions(CALS, SESSIONS, saturday),
-                             ["📅 Tomorrow 20:00 Practice interview"])
-        self.assertEqual(mail_cards.tomorrow_sessions(CALS, None, saturday), [])
-
-    def test_mail_from_candle_lighting_and_sessions_first(self):
+    def test_mail_from_candle_lighting_and_tomorrow_first(self):
         out = datetime(2026, 12, 19, 17, 15)
         with mock.patch.object(mail_cards, "datetime", wraps=datetime) as dt, \
              mock.patch.object(mail_cards.quiet, "ends", return_value=out), \
              mock.patch.object(mail_cards.location, "get", return_value=(32.08, 34.78)), \
-             mock.patch.object(mail_cards, "tomorrow_sessions", return_value=["📅 Tomorrow 20:00 Practice"]), \
+             mock.patch.object(mail_cards, "_tomorrow_page", return_value=("📅 Tomorrow", "open")), \
              mock.patch.object(mail_cards, "notification_digest") as digest_call:
             dt.now.return_value = datetime(2026, 12, 19, 17, 20)
-            mail_cards.after_quiet({}, _state={}, email=True, calendars=CALS, sessions_cfg=SESSIONS)
+            mail_cards.after_quiet({}, _state={}, email=True, calendars=CALS, sessions_cfg=SESSIONS)   # an older rule's
         kw = digest_call.call_args.kwargs
-        self.assertEqual(kw["first_lines"], ["📅 Tomorrow 20:00 Practice"])
+        self.assertEqual(kw["first"], ("📅 Tomorrow", "open"))
         self.assertEqual(kw["email_from"].date(), datetime(2026, 12, 18).date())     # Friday
         self.assertTrue(15 <= kw["email_from"].hour <= 17)                           # candle lighting
         self.assertTrue(kw["email"])

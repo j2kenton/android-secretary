@@ -32,7 +32,8 @@ from .. import reminders
 from .. import calendars as cal
 from .. import parcels
 from .. import location
-from . import cards, basic, chat_cards, group_cards, triage
+from .. import tomorrow
+from . import cards, basic, chat_cards, group_cards, plans, triage
 
 log = logging.getLogger("automations")
 
@@ -237,7 +238,7 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
                         ensemble_status: bool = False, school: dict | bool = False,
                         weather: dict | None = None, weather_tomorrow: bool = False,
                         newsletters: dict | list[dict] | None = None, email_from: datetime | None = None,
-                        first_lines: list[str] | None = None, **_):
+                        first: tuple[str, str] | None = None, **_):
     """The morning overview, as a summary card you page through like the others,
     one update at a time (summaries.py, "↪ To …" and "Next ›"): the weather (forwarded
     to the partner), then each notification
@@ -246,7 +247,9 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
     Gmail, read-only, since `email_since_hour` yesterday) is a ✉️ line at the
     top; a card only for a school approval (an email stays an email). Each school item for today/tomorrow gets a card of its own.
     Lines hidden at 05:00 don't come back at 06:10. No card when nothing is
-    left. Text is saved to var/digests/<date>.txt."""
+    left. `first`: a page before the rest, and what its tap opens. Text is saved to var/digests/<date>.txt."""
+    if tomorrow.over(date.today()):                # last evening's 🌆 card, about today: this takes over
+        android.remove(tomorrow.NID)
     noise = noise or {}
     notifs = android.notifications()
     carded = _carded_keys(notifs) | android.media_keys()   # a secretary card already shows these; players
@@ -298,11 +301,9 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
             lines.insert(0, weather_line)
         except (wx.WeatherError, KeyError) as e:
             log.warning("weather check failed: %s", e)
-    lines = list(first_lines or []) + lines          # e.g. tomorrow's sessions, after a quiet time
-    for l in first_lines or []:                     # a session: the calendar at it
-        if (hm := re.match(r"📅 Tomorrow (\d\d):(\d\d)", l)):
-            opens[l] = android.cmd_calendar_at(int((datetime.now() + timedelta(days=1)).replace(
-                hour=int(hm[1]), minute=int(hm[2]), second=0, microsecond=0).timestamp() * 1000))
+    if first:                                       # e.g. tomorrow, after a quiet time
+        lines.insert(0, first[0])
+        opens[first[0]] = first[1]
     newsletter_configs = [newsletters] if isinstance(newsletters, dict) else newsletters or []
     for config in newsletter_configs:
         try:
@@ -345,14 +346,14 @@ def _carded_keys(notifs: list[dict]) -> set[str]:
 
 
 def after_quiet(event, lat: float | None = None, lon: float | None = None, depression: float = shabbat.DEPRESSION,
-                  _state: dict | None = None, calendars: dict | None = None, sessions_cfg: dict | None = None,
-                  **digest):
+                  _state: dict | None = None, calendars: dict | None = None, **digest):
     """The summary the owner gets on weekday mornings, once, as soon as a quiet
     time ends (quiet.py; Shabbat: at tzeit, see shabbat.py). Runs from a clock rule
     every few minutes; if the phone was off at the time, it runs at the first
     check after. Weather is tomorrow's. No quiet times set: it never runs.
     With email = true, the mail is what came in during it (from Friday's candle lighting), and with
-    calendars and sessions_cfg, tomorrow's sessions come first (owner, 2026-12-20, after Muse)."""
+    calendars, its first page is what's on tomorrow, instead of the 🌆 evening card (tomorrow.py; owner,
+    2026-12-20 and 2026-12-29)."""
     state = _state if _state is not None else {}
     now = datetime.now()
     today = now.date().isoformat()
@@ -365,24 +366,21 @@ def after_quiet(event, lat: float | None = None, lon: float | None = None, depre
     log.info("quiet time over at %s: posting the summary", out.strftime("%H:%M"))
     place = (lat, lon) if lat is not None and lon is not None else location.get()
     began = shabbat.candle_lighting(now.date() - timedelta(days=1), *place) if place else out - timedelta(hours=26)
-    first = tomorrow_sessions(calendars or {}, sessions_cfg, now)
     notification_digest(event, **{"title": "🌙 Shavua tov", "weather_tomorrow": True, "email_from": began,
-                                  "first_lines": first, **digest})
+                                  "first": _tomorrow_page(calendars or {}, now), **digest})
 
 
-def tomorrow_sessions(calendars: dict, sessions_cfg: dict | None, now: datetime | None = None) -> list[str]:
-    """"📅 Tomorrow 20:00 Practice interview", one line each, for the sessions calendars ([sessions])."""
-    from .. import sessions as sess
-    names = (sessions_cfg or {}).get("calendars") or []
-    ids = cal.own_ids({k: v for k, v in calendars.items() if isinstance(v, int)}, names) if names else []
-    if not ids:
-        return []
-    now = now or datetime.now()
+def _tomorrow_page(calendars: dict, now: datetime) -> tuple[str, str] | None:
+    """Tomorrow as one page of the 🌙 summary, and its tap; None with no calendars, or if the 🌆 card told it.
+    No assistant here (this waits on the main loop): changes come from the summary's own look at the mail."""
+    cals = {k: v for k, v in calendars.items() if isinstance(v, int)}
     day = now.date() + timedelta(days=1)
-    rows = sess.events(now, ids, timedelta(days=2)) or []
-    return [f"📅 Tomorrow {e['begin']:%H:%M} {e['title'][:50]}" for e in rows
-            if not e["cancelled"] and e["begin"].date() == day]
-
+    if not cals or tomorrow.told(day):
+        return None
+    rows = tomorrow.events(day, cals)
+    if rows is not None:
+        tomorrow.mark_told(day)
+    return "\n".join([f"📅 Tomorrow, {day:%a %d/%m}", *tomorrow.lines(day, rows, ltr=dg.LTR)]), plans.tomorrow_tap(day, rows)
 
 
 def parcel_watch(event, **_):

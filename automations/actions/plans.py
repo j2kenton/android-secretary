@@ -29,6 +29,9 @@ from .. import calls
 from .. import waiting
 from .. import needs_you
 from .. import reminders
+from .. import tomorrow
+from .. import location
+from .. import weather as wx
 from .. import urgent as urg
 from .. import ideas
 from .. import calendar_copy as calcopy
@@ -365,6 +368,70 @@ def morning_brief(cals: dict, google: dict, sessions_cfg: dict | None = None, in
     lines += needs_you.lines(mail, dg.LTR)
     tap = android.cmd_open_url(needs_you.url(mail)) if mail else None
     cards._own_card("morning-brief", "☀️ Good morning", "\n".join(lines), priority="default", on_tap=tap)
+
+
+def evening_summary(event, calendars: dict | None = None, sessions_cfg: dict | None = None,
+                    weather: dict | None = None, **_) -> None:
+    """🌆 The evening before (owner, 2026-12-29): what's on tomorrow, like the morning's cards: a line on the
+    day, the weather, then what's in the calendar, with the sessions checked against their email (tomorrow.py).
+    `weather`: {lat, lon}, else [location]. Tapping it opens the calendar at the first event. Not in a quiet time,
+    nor when tomorrow is one (Friday), nor when the 🌙 after-quiet summary already told tomorrow (Saturday)."""
+    cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
+    now = datetime.now()
+    day = now.date() + timedelta(days=1)
+    noon = datetime.combine(day, datetime.min.time()).replace(hour=12)
+    if not cals or urg.quiet_now(now) or urg.quiet_now(noon):
+        return
+    if tomorrow.told(day) and not event.get("test"):
+        log.info("evening summary: tomorrow was already told")
+        return
+
+    def run():
+        rows = tomorrow.events(day, cals)
+        out = [proposals.day_shape(rows, noon, "tomorrow")] if rows else []
+        place = (weather["lat"], weather["lon"]) if weather else location.get()
+        if place:
+            try:                                # its line compares with the day before: today
+                out.append(wx.check(*place, now=noon.replace(hour=6), morning=True)["line"].replace("yesterday", "today"))
+            except wx.WeatherError as e:
+                log.warning("evening summary: weather check failed: %s", e)
+        out = [dg.LTR + l for l in out if l] + tomorrow.lines(day, rows, _tomorrow_checked(cals, sessions_cfg, now), dg.LTR)
+        cards._own_card(tomorrow.NID, f"🌆 Tomorrow, {day:%a %d/%m}", "\n".join(out), priority="default",
+                        on_tap=tomorrow_tap(day, rows))
+        if rows is not None:
+            tomorrow.mark_told(day)
+
+    if event.get("test"):
+        return run()
+    threading.Thread(target=run, name="evening-summary", daemon=True).start()
+
+
+def tomorrow_tap(day, rows: list[dict] | None) -> str:
+    """The calendar at tomorrow's first timed event, else at that morning."""
+    first = next((r["begin"] for r in rows or [] if not r["all_day"]), None)
+    return android.cmd_calendar_at(first or int(datetime(day.year, day.month, day.day, 8).timestamp() * 1000))
+
+
+def _tomorrow_checked(cals: dict, sessions_cfg: dict | None, now: datetime, most: int = 3) -> dict:
+    """{(title, begin): "" (its email was read: still on) or the change} for tomorrow's first sessions. A change
+    gets its own high-priority card, as in the morning; one whose email couldn't be read is left out."""
+    ids = _session_ids(cals, sessions_cfg)
+    try:
+        rows = (sess.events(now, ids, timedelta(days=2)) or []) if ids else []
+    except (android.AndroidError, OSError, ValueError) as e:
+        log.warning("evening summary: couldn't read the sessions (%s)", e)
+        rows = []
+    out = {}
+    for e in [e for e in rows if not e["cancelled"] and e["begin"].date() == now.date() + timedelta(days=1)][:most]:
+        s = {**e, "words": sorted(sess.calendars.words(e["title"])), "people": sess.people(e["event_id"])}
+        try:
+            found = sess.mail_check(s, now, hours=48, strict=True)
+        except claude.ClaudeError:
+            continue
+        if found:
+            _session_card(s, found["what"], "From an email, read for tomorrow's summary.", found["thread"])
+        out[(e["title"], e["begin"])] = found["what"] if found else ""
+    return out
 
 
 def week_ahead(event=None, calendars: dict | None = None, sessions_cfg: dict | None = None, **_) -> None:

@@ -1,5 +1,5 @@
 # Pack "google": Gmail and Google Calendar, read through the assistant's own connectors: copy personal events
-# to a family calendar, ✨ proposals, the morning brief, and emails still waiting on an answer.
+# to a family calendar, ✨ proposals, the morning brief, the evening summary of tomorrow, and emails still waiting on an answer.
 #
 # Needs: the Gmail and Calendar connectors switched on for your assistant (claude.ai settings, or
 # Codex's apps); private.toml [calendars] (ids from adb) and [calendar_copy].
@@ -52,6 +52,20 @@ calendars = "@calendars"
 copy_cfg = "@calendar_copy"
 brief = true
 inbox = true
+
+# 🌆 The evening before: what's on tomorrow, like the morning's cards (a line on the day, the weather at
+# [location], the calendar, the [sessions] checked against their email, that day's school items). Not on
+# Friday, when tomorrow is a quiet time ([quiet] shabbat = true); on Saturday night the 🌙 after-quiet summary
+# has it as its first page instead (its rule needs calendars = "@calendars"). See automations/tomorrow.py.
+[[rule]]
+name = "evening-summary"
+source = "clock"
+at = ["18:00"]
+
+[[rule.actions]]
+type = "evening_summary"
+calendars = "@calendars"
+sessions_cfg = "@sessions?"
 
 # 🗓 Sunday morning: the week's sessions on one card ([sessions] calendars).
 [[rule]]

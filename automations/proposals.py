@@ -32,7 +32,7 @@ import re
 import subprocess
 import threading
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from .paths import VAR
 from . import apps
@@ -763,27 +763,35 @@ def start(pid: str, ask=None) -> dict:
 # --- ☀️ The morning brief ----------------------------------------------------------------------------
 
 DAY = """In one short, warm sentence (at most 20 words, no greeting, in English), the shape of the owner's day
-from their calendar for today below: how full it is and the main thing. Just the sentence.
-Today ({today}):
+from their calendar for {which} below: how full it is and the main thing. Just the sentence.
+{which} ({day}):
 {calendar}"""
 
 
 def brief(calendars: dict[str, int], google: dict[str, str], now: datetime | None = None, ask=None) -> tuple[str, list[dict]]:
     """(a line on today's shape, the open proposals soonest first) for the morning brief."""
     now = now or datetime.now()
-    day = ""
     rows = calendar_rows(now.replace(hour=0, minute=0), calendars, google, days=1)
-    if rows is not None:
-        try:
-            day = (ask or claude.ask)(DAY.format(today=now.strftime("%A %d %B"), calendar=_calendar_text(rows)), [],
-                                      model="haiku", timeout=120, attempts=1).text.strip().splitlines()[0][:160]
-        except (claude.ClaudeError, IndexError):
-            day = ""
+    return (day_shape(rows, now, ask=ask) if rows is not None else ""), _open_soonest()
 
-    def soon(p):
-        return p.get("start") or p.get("when") or "9999"
-    items = sorted((p for p in _load()["items"].values() if p.get("state") == "open"), key=soon)
-    return day, items
+
+def day_shape(rows: list[dict], day: datetime, which: str = "today", ask=None) -> str:
+    """One sentence on the day ("today", or "tomorrow" the evening before); "" with no answer."""
+    try:
+        return (ask or claude.ask)(DAY.format(which=which, day=day.strftime("%A %d %B"), calendar=_calendar_text(rows)), [],
+                                   model="haiku", timeout=120, attempts=1).text.strip().splitlines()[0][:160]
+    except (claude.ClaudeError, IndexError):
+        return ""
+
+
+def _open_soonest() -> list[dict]:
+    return sorted((p for p in _load()["items"].values() if p.get("state") == "open"),
+                  key=lambda p: p.get("start") or p.get("when") or "9999")
+
+
+def on(day: date) -> list[dict]:
+    """The open proposals about `day`, soonest first."""
+    return [p for p in _open_soonest() if (p.get("start") or p.get("when") or "").startswith(day.isoformat())]
 
 
 # --- doing ---------------------------------------------------------------------------------------

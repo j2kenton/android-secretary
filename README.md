@@ -93,12 +93,16 @@ What it does, in short:
   reply or action, most pressing first (Gmail, read only; tapping the card opens the first).
 - **🎥 Join card**: ten minutes before an online session (a Zoom, Meet, Teams, Whereby or Webex link in the
   event's place or notes), a card whose tap opens the link.
+- **🌆 Tomorrow**: at 18:00, one card with the next day: a line on its shape, the weather, what's in the
+  calendar (with what to bring, when the event says), your sessions checked against their email ("✓ still on",
+  or "⚠" and the change), that day's school items and ✨ suggestions. Tapping it opens the calendar there. With
+  Shabbat as a quiet time there's none on Friday, and on Saturday night it's the 🌙 summary's first page instead.
 - **🗓 Your week**: Sunday at 07:30, one card with the week's sessions ([sessions] calendars).
 - **🌧 Rain when leaving**: when rain is likely (50% or more) in the hour you'd leave for an appointment,
   the leave time is 15 minutes earlier and the 🚌 card says why.
 - **🌙 After Shabbat**: with `email = true` on the after-quiet summary, its ✉️ lines are the mail that came in
   during Shabbat that matters tonight or tomorrow (news on a request, a question, a change), and with
-  `calendars` and `sessions_cfg`, tomorrow's sessions come first.
+  `calendars`, what's on tomorrow is its first page.
 - **📞 Calls read overnight**: if your phone records calls, each night the
   day's recordings are transcribed on the phone itself (whisper.cpp, set up by
   [live-call-assistant](https://github.com/j2kenton/live-call-assistant)'s

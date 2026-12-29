@@ -18,7 +18,7 @@ the same name takes the pack's place. Each file says at its top what it needs.
 | --- | --- | --- |
 | `groups` | WhatsApp groups and Telegram channels you keep silent, read for you: what matters gets a card or a line on the 📰 summary | `[groups]` in private.toml; adb to clear what's read |
 | `school` | School WhatsApp groups read for what a parent must do, the school app's notes, a child's screen-time texts | `[school]`, `[contacts]`; adb |
-| `google` | Personal events copied to a family calendar, ✨ proposals, the morning brief, emails waiting on an answer | the assistant's Gmail and Calendar connectors; `[calendars]` |
+| `google` | Personal events copied to a family calendar, ✨ proposals, the morning brief, the evening summary of tomorrow, emails waiting on an answer | the assistant's Gmail and Calendar connectors; `[calendars]` |
 | `israel` | Clinics' "press 1 to confirm" texts, Israel Post parcel texts, when to leave by bus | `[travel]` for the buses |
 | `tasker` | Spam texts: the copy in Messages is marked read | Tasker and AutoNotification |
 | `calls` | Recorded calls transcribed on the phone overnight, read for what was agreed | call recording, whisper.cpp |
