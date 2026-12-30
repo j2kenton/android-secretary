@@ -27,6 +27,7 @@ from .. import quiet
 from .. import shabbat
 from .. import summaries
 from .. import newsletters as newsl
+from .. import ai_news
 from .. import mail_review
 from .. import reminders
 from .. import calendars as cal
@@ -136,6 +137,33 @@ def ai_newsletter_priority(event, newsletters: dict | None = None, **_):
     if event.get("test"):
         return check()
     threading.Thread(target=check, name="ai-newsletter-check", daemon=True).start()
+
+
+def ai_news_scan(event, config: dict | None = None, **_):
+    """Look for AI news on the web, ahead of the morning summary, which shows the headlines (ai_news.py). On the
+    slow lane. Run by hand (`bin/automations fire ai-news-scan`), it scans again and shows them at once."""
+    test = bool(event.get("test"))
+    try:
+        found = ai_news.scan(config or {}, again=test)
+    except (claude.ClaudeError, OSError) as e:
+        log.warning("AI headlines: the scan failed: %s", e)
+        if test:
+            android.notify("🤖 AI headlines", f"The scan didn't work: {str(e)[:200]}", notif_id="ai-news",
+                           priority="default")
+        return cards.FAILED
+    if found is None:
+        return
+    log.info("AI headlines: %d sources read, %d new items, %d headlines", found["sources"], found["new"],
+             len(found["lines"]))
+    if test:
+        stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+        items = [(f"ai-{stamp}-" + hashlib.sha1(p["line"].encode()).hexdigest()[:10], p["line"],
+                  {"open": android.cmd_open_url(p["url"])}) for p in found["lines"]]
+        if items:
+            summaries.post("ai-news", "🤖 AI headlines", items, priority="default")
+        else:
+            android.notify("🤖 AI headlines", f"Nothing worth a headline right now, out of {found['new']} new items.",
+                           notif_id="ai-news", priority="default")
 
 
 def gmail_review(event, config: dict | None = None, calendars: dict | None = None,
@@ -315,6 +343,9 @@ def notification_digest(event, title: str = "☀️ Morning", noise: dict | None
                                                     + quote(f'label:"{config["label"]}"', safe=""))
         except claude.ClaudeError as e:
             log.warning("newsletters check failed for %s: %s", config.get("label"), e)
+    for l, url in ai_news.lines([l for l in lines if l not in came]):     # 🤖 what the scan kept (ai_news.py)
+        lines.append(l)
+        opens[l] = android.cmd_open_url(url)
     status = []
     if ensemble_status:                            # only when it needs the owner
         st = ensemble.state()

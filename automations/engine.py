@@ -21,7 +21,7 @@ class Engine:
     SOON_PAUSE = 300        # seconds without "soon" runs after a rule's action failed
     # Rules with one of these run on the slow lane (lanes.py), off the main loop: each
     # may wait minutes for the assistant, and urgent alerts mustn't wait with it.
-    SLOW = frozenset({"secretary_triage", "group_digest"})
+    SLOW = frozenset({"secretary_triage", "group_digest", "ai_news_scan"})
 
     def __init__(self, rules: list[Rule], state_path: Path, dry_run: bool = False):
         self.rules = rules

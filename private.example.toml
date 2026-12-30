@@ -198,6 +198,15 @@ interests = "front-end developer (React, TypeScript); what changes their day-to-
 # mark_read_label_id = "Label_123"   # exact Gmail ID, only for a label you want marked read after processing
 # priority = true                   # optional hourly card tier via the ai_newsletter_priority action
 
+# 🤖 AI headlines on the morning card (packs/ai-news.toml). All optional.
+[ai_news]
+interests = "what a web developer who builds with AI would use; big moves by the AI labs near them"
+places = ["Springfield"]               # an AI lab's job opening here is an early sign worth a line
+# regions = ["israel"]                 # local tech news sites too (the one region so far)
+# max_lines = 4                        # at most; most days fewer
+# skip = ["Hacker News"]               # sources to leave out, by name (`bin/automations ai-news` lists them)
+# feeds = { "Example Blog" = "https://blog.example.com/feed.xml" }     # RSS or Atom feeds of your own
+
 # Optional Gmail review routes. Reference @mail_review from a gmail_review clock action.
 # Use gmail_review_summary for the daily summary, or weekly = true for the weekly one.
 # [mail_review.routes.learning]

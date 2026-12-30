@@ -1,0 +1,21 @@
+# Pack "ai-news": 🤖 the few AI headlines worth knowing, on the morning summary, from the secretary's own look at
+# the web just before it: the labs' own news and release notes, their job boards, new models, features spotted in
+# testing, and a few news sites. An early sign is marked 🔮. Each headline is a page of its own on the ☀️ card,
+# after the 📚 newsletter lines; a tap opens the source. None on a quiet day.
+#
+# Needs: nothing but the assistant, which gets short extracts and has no tools. private.toml [ai_news] says what
+# matters to you (optional). See automations/ai_news.py; `bin/automations ai-news` shows which sources can be read.
+#
+# Switch it on in rules.toml: packs = ["ai-news"] (with any others). A rule of the same name in
+# rules.toml takes the place of this one, so copy a rule there to change it.
+
+# Ahead of the 05:00 summary. The second time does something only if the first failed. Never in a quiet time:
+# after one, the next scan covers it. Try it now: `bin/automations fire ai-news-scan`.
+[[rule]]
+name = "ai-news-scan"
+source = "clock"
+at = ["04:20", "04:45"]
+
+[[rule.actions]]
+type = "ai_news_scan"
+config = "@ai_news?"

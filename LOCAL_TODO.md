@@ -202,3 +202,16 @@ their email, school items). None on Friday; on Saturday night it's the first pag
       at all in summer.
 - [ ] `bin/automations validate`, `bin/automations restart`, then `bin/automations fire evening-summary` to see
       the card now.
+
+
+## 🤖 AI headlines in the morning (2026-12-30)
+
+Once merged: a scan of the web at 04:20 leaves a few AI headlines for the 05:00 card, each a page of its own after
+the 📚 lines, with 🔮 on early signs. Not tried on the phone yet.
+
+- [ ] `git pull` in Termux.
+- [ ] Copy the ai-news-scan rule from packs/ai-news.toml into your rules.toml, and add an `[ai_news]` table to
+      private.toml (private.example.toml shows it).
+- [ ] `bin/automations validate`, `bin/automations restart`, then `bin/automations fire ai-news-scan`: a 🤖 card with
+      today's headlines should come within a few minutes.
+- [ ] `bin/automations ai-news` shows a ✓ or ✗ for each source. Any that stays ✗ can go in `skip`.

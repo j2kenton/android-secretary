@@ -25,7 +25,7 @@ class PackTests(unittest.TestCase):
 
     def test_every_pack_loads_with_the_core_and_the_example_settings(self):
         names = rules.packs()
-        self.assertEqual(names, ["backup", "calls", "ensemble", "google", "groups", "israel", "school", "tasker"])
+        self.assertEqual(names, ["ai-news", "backup", "calls", "ensemble", "google", "groups", "israel", "school", "tasker"])
         text = EXAMPLE.read_text(encoding="utf-8").replace("packs = []", f"packs = {names!r}".replace("'", '"'), 1)
         _, all_rules = load(self.write(text), ROOT / "private.example.toml")
         core = {r["name"] for r in tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))["rule"]}

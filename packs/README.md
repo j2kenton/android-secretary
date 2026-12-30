@@ -22,6 +22,7 @@ the same name takes the pack's place. Each file says at its top what it needs.
 | `israel` | Clinics' "press 1 to confirm" texts, Israel Post parcel texts, when to leave by bus | `[travel]` for the buses |
 | `tasker` | Spam texts: the copy in Messages is marked read | Tasker and AutoNotification |
 | `calls` | Recorded calls transcribed on the phone overnight, read for what was agreed | call recording, whisper.cpp |
+| `ai-news` | 🤖 A few AI headlines on the morning summary, from the labs' own pages, early signs included | nothing; `[ai_news]` says what matters to you |
 | `backup` | A nightly encrypted backup of your settings | your own age key in `backup.pub`, a private repo |
 | `ensemble` | One live card for the Ensemble VS Code extension | Ensemble on an ssh-reachable box |
 

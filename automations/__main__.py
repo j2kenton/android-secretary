@@ -21,7 +21,7 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import assistant, paths
+from . import assistant, owner, paths
 from .paths import VAR
 from . import android
 from .engine import Engine
@@ -187,6 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     mm = sub.add_parser("memory", help="the chat memory (memory.py): what's kept, or forget a chat")
     mm.add_argument("forget", nargs="?", choices=("forget",))
     mm.add_argument("name", nargs="?", help="the chat's name, as on its card")
+    sub.add_parser("ai-news", help="🤖 AI headlines: which sources can be read, what's new, and the last scan's lines")
     rs = sub.add_parser("resolve")
     rs.add_argument("n", type=int)
     f = sub.add_parser("fire")
@@ -387,6 +388,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Forgot {memory.forget(a.name)} entries about {a.name}.")
             return 0
         print(memory.overview())
+        return 0
+    if a.cmd == "ai-news":                     # read only: no assistant, nothing marked seen
+        from . import ai_news
+        print(ai_news.report({k: owner.setting("ai_news", k, []) for k in ("places", "regions", "skip")}
+                             | {"feeds": owner.setting("ai_news", "feeds", {})}))
         return 0
     if a.cmd == "remind":                      # from a tap: no config needed
         from . import android, reminders

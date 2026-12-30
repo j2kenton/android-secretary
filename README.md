@@ -97,6 +97,8 @@ What it does, in short:
   calendar (with what to bring, when the event says), your sessions checked against their email ("✓ still on",
   or "⚠" and the change), that day's school items and ✨ suggestions. Tapping it opens the calendar there. With
   Shabbat as a quiet time there's none on Friday, and on Saturday night it's the 🌙 summary's first page instead.
+- **🤖 AI headlines** (the `ai-news` pack): a few on the ☀️ morning card, from the AI labs' own pages and a few
+  news sites, with 🔮 on an early sign that isn't confirmed. A tap opens the source.
 - **🗓 Your week**: Sunday at 07:30, one card with the week's sessions ([sessions] calendars).
 - **🌧 Rain when leaving**: when rain is likely (50% or more) in the hour you'd leave for an appointment,
   the leave time is 15 minutes earlier and the 🚌 card says why.
@@ -162,7 +164,8 @@ a rule needs a judgement.
 swiped away), call recordings, and the real text of the codes and numbers it
 blanked. Apart from the assistant, the phone asks only for a weather forecast for
 your rounded location (Open-Meteo), bus times between the places you name in
-`[travel]` (the `israel` pack), and the latest Codex version (`doctor`, with
+`[travel]` (the `israel` pack), the public news pages and feeds the `ai-news` pack
+reads (and the pages they link to, for a description), and the latest Codex version (`doctor`, with
 Codex), and pushes an encrypted backup to your own private repo if you set one up.
 
 ## From anywhere
@@ -479,6 +482,16 @@ reads that label's emails from the last two days and any still unread from
 the last five, once a day (the 06:10 card reuses the 05:00 lines), and each
 newsletter is summarised only once. The same thread-id check applies, and
 nothing in Gmail is changed.
+
+With the `ai-news` pack, the card also gets a few 🤖 AI headlines, each a page of
+its own like the 📚 ones. A scan at 04:20 reads public pages (the AI labs' news,
+release notes and job boards, new models on Hugging Face, features spotted in
+testing, a few news sites) and the assistant, with no tools, picks what matters to
+you (private.toml `[ai_news]`). A 🔮 line is an early sign and says so: talks, a
+leak, a first job opening in a place you follow. A tap opens the source, whose
+address comes from the source itself, never from the assistant. Nothing is told
+twice, and a quiet day has none. `bin/automations fire ai-news-scan` shows them
+now; `bin/automations ai-news` lists which sources can be read from your phone.
 
 Text is also saved to `var/digests/<date>.txt`. Try it with
 `bin/automations fire morning-summary` (from Termux, not the proot shell).
