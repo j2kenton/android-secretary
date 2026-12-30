@@ -228,3 +228,16 @@ so rules.toml needs no change. Not tried on the phone yet.
       many answers held up. No line means no entry in the coming week leaves anything out.
 - [ ] On the first card, tap ✓ Add the name, check the entry in the calendar, then try ↩ Undo. Undoing a place it
       added (making it empty again) is the least certain part.
+
+
+## ⏰ Snoozes that fit a time someone gives (2026-12-30)
+
+Once merged: when a message says a time ("call me at 8", "אחרי 4", "in half an hour"), its card's first ⏰ is about
+then: at it for "call me at" and "after", 15 minutes before something that starts, an hour before something due or
+somewhere to be. It's read in the assistant run that already happens for the message, so rules.toml needs no change.
+Not tried on the phone yet, nor with a real assistant's answers.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] Next time someone writes a time, look at the first ⏰ on the card. One that's missing or wrong is worth a
+      screenshot. `grep "didn't hold up" var/automations.log` counts the times that were read and left out.
+- [ ] Neighbourhood bulletin cards (email lists) keep the usual ⏰ times for now.

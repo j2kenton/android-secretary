@@ -13,6 +13,7 @@ from email.utils import parseaddr
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import claude, digest, groups, newsletters, owner, quiet, school, summaries
+from . import said as say
 from .paths import VAR
 
 STATE = VAR / "mail-review.json"
@@ -68,6 +69,7 @@ Output JSON lines, one decision per individual Gmail message ID. If none, output
  "source_url":"exact source URL or empty", "session":"booking number without # or empty",
  "jobs":[{{"company":"company","role":"exact job title","tier":"focus|maybe|unlikely"}}],
  "event":{{"title":"exact title","start":"YYYY-MM-DDTHH:MM","minutes":30}} or null,
+ "when":{when} (for a card; "at" counts from the email's own date),
  "times":true only when it asks the owner when they're free or to suggest times (not when a time is already set),
  "schedule":{{"shul":"name","kind":"weekday|shabbat|holiday|general","parsha":"",
               "first_line":"exact","last_line":"exact","fixed":[{{"section":"","line":"exact"}}]}} or null}}
@@ -298,6 +300,10 @@ def _match_mail(answer, routes, seen, excluded=()):
                "event": None if key == "interviews" and re.search(r"\bcancell?ed\b", subject, re.I)
                         else decision.get("event"), "received": received, "times": decision.get("times") is True,
                "at": datetime.now().isoformat(timespec="seconds")}
+        when = say.read(decision.get("when"), f"{subject}\n{' '.join(_text_lines(evidence))}",
+                         datetime.fromtimestamp(received) if received else None)
+        if when:
+            row["when"] = when
         jobs = decision.get("jobs")
         if key == "jobs":
             given = [dict(j) for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else []
@@ -445,6 +451,7 @@ def scan(cfg, post, live, calendar_has):
         cutoff = (datetime.now() - timedelta(days=KEEP_DAYS)).isoformat()
         items = state["items"] = {mid: row for mid, row in state.get("items", {}).items() if row["at"] >= cutoff}
         result = claude.ask(PROMPT.format(
+            when=say.PROMPT,
             query=_query(routes), batch=MAX_BATCH, seen=", ".join(items) or "none", about=owner.about(),
             now=datetime.now().strftime("%A %Y-%m-%d %H:%M"),
             routes="\n".join(f"- {key}: {r['description']} Match: {r['query']}" for key, r in routes.items())

@@ -30,6 +30,7 @@ from . import script
 from . import digest as dg
 from . import groups
 from . import memory
+from . import said as say
 from .redact import redact
 
 log = logging.getLogger("automations")
@@ -89,6 +90,7 @@ For EACH notification, output one JSON object per line (no other text, no code f
            over (not when a time is already proposed or fixed); else false>,
  "booked": <true when it confirms something the owner booked, bought or accepted themselves (a booking or
             reservation confirmation, the calendar invitation that comes with it): a receipt, not news; else false>,
+ "when": {when},
  "matter": "<for act_now or reply: the matter it's about, a short English name, the same for every notification
             about the same one (now or earlier: e.g. the case opened and a reply on it), e.g. 'AWS support case
             123456789', 'Meta Business billing'; it names their shared card. Empty for a chat message>",
@@ -120,6 +122,7 @@ Be concrete: name the sender, the deadline, the reply to send, the event to crea
 same from a stranger, a business or a page. A tag or mention on social media (Facebook, Instagram, LinkedIn:
 "mentioned you", "tagged you") usually goes to all of someone's followers: ignore it, unless the sender is a
 contact or family.
+"at" is when it came. "when" answers for the conversation as it stands, so give a chat's on its LAST message here.
 "chat": n marks a message in a conversation (the same n, the same chat; oldest first). Give the LAST message of
 each chat that isn't "ignore", whatever its kind, a summary of the conversation so far, up to 110 chars: what all
 its messages here say and, when given, "earlier" (what it said before, already summarised: on its card or not yet
@@ -336,6 +339,8 @@ def parse(answer: str, count: int) -> dict[int, dict]:
                 if len(options) == 2 and options[0] != options[1]:
                     out[i]["replies"] = options
             out[i]["event"] = _event(d.get("event"))
+            if isinstance(d.get("when"), dict):
+                out[i]["when"] = d["when"]        # checked against the message in triage()
             if d.get("booked") is True:
                 out[i]["booked"] = True
             if d.get("household") is True:
@@ -449,7 +454,7 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
     chats: dict[str, int] = {}                  # chat -> its number in the prompt
     rows = []
     for i, it in enumerate(batch):
-        row = {"i": i, **{k: it[k] for k in ("app", "title", "text")},
+        row = {"i": i, **{k: it[k] for k in ("app", "title", "text", "at") if k in it},
                **({"context": it["context"]} if it.get("context") else {}),
                **({"contact": True} if in_contacts(it.get("title", ""), known) else {}),
                **({"judge": True} if it.get("package") in judge else {})}
@@ -469,7 +474,7 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
     listing = "\n".join(rows)
     judged = {it.get("package") for it in batch} & set(judge)
     taste = "\n".join(f"- {dg.app_name(p)}: {judge[p]}" for p in sorted(judged))
-    prompt = PROMPT.format(rules=", ".join(rule_names) or "none", kinds=" | ".join(KINDS), about=owner.about(),
+    prompt = PROMPT.format(when=say.PROMPT, rules=", ".join(rule_names) or "none", kinds=" | ".join(KINDS), about=owner.about(),
                            now=datetime.now().strftime("%A %Y-%m-%d %H:%M"),
                            decided="\n".join(f"- {d}" for d in decided) or "(none yet)",
                            judge=JUDGE.format(taste=taste) if judged else "") \
@@ -477,6 +482,7 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
     ans = claude.ask(prompt, [], model=model, connect_wait=0)
     found = parse(ans.text, len(batch))
     records = [{**it, **found[i]} for i, it in enumerate(batch) if i in found]
+    _check_when(records, chat_of)
     for r in records:                            # a link must really be in the notification
         if r.get("url") and r["url"] not in f"{r.get('text', '')} {r.get('context', '')}":
             r.pop("url")
@@ -509,6 +515,28 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
     left = items[len(batch):] + [it for it in skipped if it["tries"] < 3] + current[len(items):]
     write_atomic(QUEUE, "".join(json.dumps(it, ensure_ascii=False) + "\n" for it in left))
     return records
+
+
+def _check_when(records: list[dict], chat_of=None) -> None:
+    """Each record's "when" held against its message and what the chat said before (said.read): what doesn't
+    hold up goes, and the quoted words with it."""
+    for n, r in enumerate(records):
+        if "when" not in r:
+            continue
+        chat = chat_of(r) if chat_of else None
+        around = []
+        if chat:
+            around = [x.get("text", "") for x in records[:n] if chat_of(x) == chat]
+            around += memory.history(chat) if r.get("package") in CHAT_APPS else []
+        try:
+            sent = datetime.fromisoformat(r.get("at", ""))
+        except ValueError:
+            sent = None
+        when = say.read(r.pop("when"), f"{r.get('title', '')}\n{r.get('text', '')}", sent, "\n".join(around))
+        if when:
+            r["when"] = when
+        else:
+            log.info("secretary: a time read from a message didn't hold up, left out (%s)", r.get("app", ""))
 
 
 ICONS = {"act_now": "❗", "reply": "💬", "schedule": "📅", "automate": "⚙️",

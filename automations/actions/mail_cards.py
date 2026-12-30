@@ -30,6 +30,7 @@ from .. import newsletters as newsl
 from .. import ai_news
 from .. import mail_review
 from .. import reminders
+from .. import said as say
 from .. import calendars as cal
 from .. import parcels
 from .. import location
@@ -77,7 +78,7 @@ def _bring_back(c: dict, mark: bool, alert_once: bool = False) -> None:
                                c.get("which", ("evening", "morning")),
                                deadline=reminders.local_time(c.get("deadline") or ""),
                                opens=tuple(c["opens"]) if c.get("opens") else None, alert_once=alert_once,
-                               starts=bool(c.get("starts")))
+                               starts=bool(c.get("starts")), said=c.get("said"))
 
 
 def _written(c: dict) -> date:
@@ -214,10 +215,13 @@ def gmail_review(event, config: dict | None = None, calendars: dict | None = Non
                     buttons.insert(0, add)
         if row.get("times"):                   # asked when the owner is free: the real free times, copied to paste
             buttons.insert(0, ("📅 Copy free times", chat_cards.offer_times_cmd(copy=True)))
+        said = next((s for s in (row.get("when"), say.of_event(event, datetime.now()))    # the time it gives
+                     if say.ahead(s, datetime.now())), None)
         soon = start is not None and start > datetime.now()     # an event: ⏰ times before it starts, not "tonight"
         cards._card_with_reminders(nid, title, row["line"], buttons[:3], "high", which=cards.SNOOZE, about="",
                              opens=("Open email", android.cmd_open_url(url)),      # tapping opens the email
-                             deadline=start if soon else None, starts=soon)
+                             deadline=start if soon else None, starts=soon,
+                             said=said)
 
     def run():
         try:

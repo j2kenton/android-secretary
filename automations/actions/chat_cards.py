@@ -26,6 +26,7 @@ from .. import edits
 from .. import freetime
 from .. import script
 from .. import reminders
+from .. import said as say
 from .. import details
 from . import cards
 
@@ -155,10 +156,7 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
     body = "\n".join(dg.LTR + l for l in entry["lines"])
     if r["kind"] in secretary.OWN_CARD:
         entry["ask"] = r
-    deadlines = (cards._message_deadline(r), reminders.local_time(entry.get("deadline") or ""))
-    deadline = min((d for d in deadlines if d is not None), default=None)
-    if deadline:
-        entry["deadline"] = deadline.isoformat()
+    said, deadline = _said_in_chat(r, entry)
     ask = entry.get("ask") or r                # a "later" message after a question keeps the question
     if ask.get("suggestion") and ask["kind"] in secretary.OWN_CARD:
         body += f"\n{dg.LTR}→ {ask['suggestion']}"
@@ -168,7 +166,8 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
     if fill:                                   # asked for details: the answer filled in, for the owner to check
         body += f"\n{dg.LTR}📋 Asks for details: tap Fill to open the reply with them typed in."
     elif ask["kind"] == "reply" and (ask.get("reply") or ask.get("replies")) and ask.get("package") == "com.whatsapp":
-        whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body, deadline=deadline)
+        whatsapp_reply_card(ask, _contacts(book), nid=nid, head=head, body=body, deadline=deadline,
+                            said=said)
         return
     buttons = fill + ([_open_chat_button(entry["via"], book)] if entry.get("via") else [])
     add = cards._calendar_button(ask) if ask["kind"] == "schedule" else None
@@ -185,7 +184,32 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
     if not buttons:
         buttons = [(f"Open {r['app']}", android.cmd_open_app(r["package"]))]
     cards._card_with_reminders(nid, head, body, buttons, "high" if entry["urgent"] else "default", which=cards.SNOOZE,
-                         about="", deadline=deadline)
+                         about="", deadline=deadline, said=said)
+
+
+def _said_in_chat(r: dict, entry: dict) -> tuple[dict | None, datetime | None]:
+    """(the time the chat last gave, else the deadline its messages state) for the card's ⏰ times, kept in the
+    card's `entry`. The newest message to give a time wins ("make it 9"), one that gives none leaves it, and one
+    that calls it off ends it. A time that has passed is dropped, so an old one never leaves the card with no ⏰."""
+    now = datetime.now()
+    said = cards._said(r)
+    if said and said["kind"] == say.OFF:
+        entry.pop("said", None)
+        entry.pop("deadline", None)
+        return None, None
+    if said is None and say.ahead(entry.get("said"), now):
+        return entry["said"], None
+    entry.pop("said", None)
+    if said and say.ahead(said, now):
+        entry["said"] = said
+        entry.pop("deadline", None)
+        return said, None
+    before = reminders.local_time(entry.pop("deadline", None) or "")
+    deadlines = (cards._message_deadline(r), before if before and before > now else None)
+    deadline = min((d for d in deadlines if d is not None), default=None)
+    if deadline:
+        entry["deadline"] = deadline.isoformat()
+    return None, deadline
 
 
 def _reply_number(r: dict, book: dict) -> str | None:
@@ -243,12 +267,14 @@ def _chat_jid(title: str) -> str | None:
 
 def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
                         head: str | None = None, body: str | None = None,
-                        deadline: datetime | None = None) -> None:
+                        deadline: datetime | None = None, said: dict | None = None) -> None:
     """A suggested WhatsApp reply. "✏️ Open with reply" opens that chat: a
     contact's with the reply typed in, a group's (which can't be prefilled)
     with the reply copied, to paste. "💬 Open chat" just opens it. Either
     removes the card. Nothing is sent from here."""
-    nid = nid or "reply-" + secretary.item_id(r)
+    if nid is None:                             # a card of its own, not a chat's: its own time
+        nid = "reply-" + secretary.item_id(r)
+        said, deadline = cards._times(r)
     title = r["title"].strip()
     name = dg.LTR + title
     _learn_jid(title)
@@ -285,7 +311,7 @@ def whatsapp_reply_card(r: dict, book: dict[str, str], nid: str | None = None,
                                                             hebrew=script.dominant(r.get("text", "")) == "HEBREW")))
     cards._card_with_reminders(nid, head or f"💬 {name}", f"{body or r['summary']}\nSuggested: {suggested}",
                          buttons, "default", which=cards.SNOOZE,
-                         about="", deadline=deadline or cards._message_deadline(r))
+                         about="", deadline=deadline, said=said)
 
 
 def offer_times_cmd(number: str | None = None, jid: str | None = None, hebrew: bool = False,

@@ -27,7 +27,9 @@ What it does, in short:
   to calendar", after a look at your calendars: it says what's already there,
   including an entry at that time with another title ("Family has "D: Dr Cohen"
   then: the same?"). A group post asking you to bring or do something gets
-  "⏰ Remind me" buttons. A card still up once its ⏰ time has passed is
+  "⏰ Remind me" buttons. When a message says a time ("call me at 8", "אחרי 4",
+  "in half an hour"), the first ⏰ is about then, or just before something that
+  starts or is due (`automations/said.py`). A card still up once its ⏰ time has passed is
   updated in place, without a sound, with a time that still works before the
   event, or with none when it's too late. Nothing is added without your tap.
 - **A secretary** that suggests how each notification could be handled, so

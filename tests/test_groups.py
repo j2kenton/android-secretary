@@ -18,7 +18,7 @@ class GenericPromptTests(unittest.TestCase):
         with mock.patch.object(groups.owner, "setting", side_effect=setting):
             rules, _, _ = groups.offer_context()
             parts = groups.PRAYER_TIMES if groups.owner.setting("groups", "prayer_times", False) else groups.NO_PRAYER_TIMES
-            return groups.DIGEST.format(now="N", offer_rules=rules, about=groups.owner.about(), profiles="P", surfaced="S",
+            return groups.DIGEST.format(now="N", when="W", offer_rules=rules, about=groups.owner.about(), profiles="P", surfaced="S",
                                         messages="M", **{k: v.format(shabbat="X", times="T") for k, v in parts.items()})
 
     def test_generic_by_default(self):

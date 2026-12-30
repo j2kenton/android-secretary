@@ -17,6 +17,7 @@ from .. import apps
 from .. import digest as dg
 from .. import school as sch
 from .. import reminders
+from .. import said as say
 from .. import extract as ext
 
 log = logging.getLogger("automations")
@@ -205,18 +206,25 @@ def _card_with_reminders(nid: str, title: str, text: str, buttons: list[tuple[st
                          priority: str = "high", day=None, which=("evening", "morning"),
                          about: str | None = None, opens: tuple[str, str] | None = None,
                          deadline: datetime | None = None, on_tap: str | None = None,
-                         alert_once: bool = False, starts: bool = False) -> None:
+                         alert_once: bool = False, starts: bool = False, said: dict | None = None) -> None:
     """A card with "⏰ Remind me tonight / tomorrow" after its own buttons (as
     many as fit in three: a reminder never pushes out the card's own button).
     A reminder takes the card away and brings it back then, with the same
     buttons and the same tap (reminders.py). Only this card is snoozed: the
-    app's own notification is never touched (a snoozed chat hides its next messages)."""
+    app's own notification is never touched (a snoozed chat hides its next messages).
+    `said`: the time the message gives (said.py): the first ⏰ is about then, and stands for the deadline."""
     now = datetime.now()
-    if deadline is None:
+    if said and said.get("at"):
+        deadline, starts = say.bounds(said)
+    elif deadline is None:
         deadline = reminders.deadline_in(about if about is not None else _without_times(f"{title}\n{text}"), now, day)
+        if deadline and deadline <= now and day is None:       # a time that's over is no deadline
+            deadline = None
     reminders.offer(nid, title, text, buttons, priority, day, now, which=tuple(which), deadline=deadline, opens=opens,
-                    starts=starts)                 # starts: the deadline is an event's start (a last-call ⏰)
-    shown = (list(buttons) + reminders.buttons(nid, now, day, which, deadline=deadline, starts=starts))[:3]
+                    starts=starts, said=said)      # starts: the deadline is an event's start (a last-call ⏰)
+    # A button the tap stands for isn't shown (_own_card), so it doesn't take the place of the ⏰ the message asked for.
+    room = 3 + (say.ahead(said, now) and on_tap is None and any(l == OPEN_CHAT or _opens(l, c) for l, c in buttons))
+    shown = (list(buttons) + reminders.buttons(nid, now, day, which, deadline=deadline, starts=starts, said=said))[:room]
     gone = [t for label, cmd in shown if label.startswith("⏰") and (t := reminders.expires(cmd, now))]
     reminders.set_check(nid, min(gone, default=None))     # then offer times that still work (pop_stale)
     _own_card(nid, title, text, shown, priority=priority, opens=opens, on_tap=on_tap, alert_once=alert_once)
@@ -275,13 +283,31 @@ def calendar_add_cmd(title: str, start: str, minutes: int, location: str = "", t
     return android.cmd_calendar_insert(title, begin, begin + minutes * 60_000, location, text)
 
 
+def _said(r: dict) -> dict | None:
+    """The time a message gives, for its card's first ⏰: the one read from its words, else an event's start."""
+    return r.get("when") or say.of_event(r.get("event"), datetime.now())
+
+
 def _message_deadline(r: dict) -> datetime | None:
-    """Use a calendar start or a deadline stated in the message."""
+    """Use a calendar start or a deadline stated in the message. A time already over when it was written ("sorry I
+    missed you at 15:00"), or a bare "today", is no deadline: the card keeps its usual ⏰ times."""
     event = r.get("event") or {}
     start = reminders.local_time(event.get("start") or "")
     written = reminders.local_time(r.get("at") or "") or datetime.now()
     summary = r.get("summary") or r.get("line") or ""
-    return start or reminders.deadline_in(summary, written) or reminders.deadline_in(r.get("text", ""), written)
+    if start:
+        return start
+    found = reminders.deadline_in(summary, written) or reminders.deadline_in(r.get("text", ""), written)
+    return found if found and found > written else None
+
+
+
+def _times(r: dict) -> tuple[dict | None, datetime | None]:
+    """(the time a message gives, else the deadline it states) for the ⏰ times of a card of its own."""
+    said = _said(r)
+    if said and said["kind"] == say.OFF:
+        return None, None
+    return (said, None) if say.ahead(said, datetime.now()) else (None, _message_deadline(r))
 
 
 

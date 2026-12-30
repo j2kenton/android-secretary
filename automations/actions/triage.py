@@ -24,6 +24,7 @@ from .. import sessions as sess
 from .. import summaries
 from .. import mail_review
 from .. import reminders
+from .. import said as say
 from .. import urgent as urg
 from .. import calendars as cal
 from .. import parcels
@@ -706,8 +707,9 @@ def secretary_card(r: dict, book: dict, school: dict | None = None) -> None:
     if r["kind"] == "schedule":                 # the calendar does the reminding
         cards._own_card(secretary.item_id(r), title, text, buttons, priority=priority, opens=opens)
     else:
+        said, deadline = cards._times(r)
         cards._card_with_reminders(secretary.item_id(r), title, text, buttons, priority, which=cards.SNOOZE,
-                             deadline=cards._message_deadline(r), opens=opens)
+                             deadline=deadline, opens=opens, said=said)
 
 
 # A calendar app's reminders for one event (at 07:05 and 07:30 for an 08:00 session) were named two ways by the
@@ -734,10 +736,20 @@ def matter_card(matter: str, rs: list[dict], matters: dict, book: dict, school: 
     lines = (prev.get("lines", []) + [f"{r['at'][11:16]} {r['summary']}" for r in rs])[-6:]
     url = next((r["url"] for r in reversed(rs) if r.get("url")), prev.get("url", ""))
     kind = "act_now" if any(r["kind"] == "act_now" for r in rs) or prev.get("kind") == "act_now" else rs[-1]["kind"]
-    deadlines = [cards._message_deadline(r) for r in rs] + [reminders.local_time(prev.get("deadline") or "")]
-    deadline = min((d for d in deadlines if d is not None), default=None)
-    matters[matter] = {"lines": lines, "url": url, "kind": kind, "deadline": deadline.isoformat() if deadline else None}
     last = rs[-1]
+    now, before = datetime.now(), reminders.local_time(prev.get("deadline") or "")
+    times = [cards._times(r) for r in rs]
+    said = next((s for s, _ in reversed(times) if s), None)       # the newest to give a time
+    if any((r.get("when") or {}).get("kind") == say.OFF for r in rs):
+        before = None
+    elif said is None and say.ahead(prev.get("said"), now):
+        said = prev["said"]
+    if said and said["kind"] == "from" and last.get("package") in CALENDAR_APPS:
+        said = {**said, "kind": "starts"}                         # a calendar's own reminder: its time is a start
+    deadline = None if said else min((d for d in [*(d for _, d in times), before if before and before > now else None]
+                                      if d is not None), default=None)
+    matters[matter] = {"lines": lines, "url": url, "kind": kind, "deadline": deadline.isoformat() if deadline else None,
+                       **({"said": said} if said else {})}
     icon = {"act_now": "❗", "reply": "💬"}[kind]
     title = f"{icon} {last['summary']}" if len(lines) == 1 else f"{icon} {matter} ({len(lines)})"
     body = [] if len(lines) == 1 else [f"{dg.LTR}{l}" for l in lines]
@@ -748,5 +760,5 @@ def matter_card(matter: str, rs: list[dict], matters: dict, book: dict, school: 
     buttons.append(cards._approval_button([last.get("title"), last.get("text"), last.get("summary")], school)
                    or chat_cards._open_chat_button(last, book))
     cards._card_with_reminders(_matter_nid(matter), title, "\n".join(body), buttons,
-                         "high" if kind == "act_now" else "default", which=cards.SNOOZE, deadline=deadline,
+                         "high" if kind == "act_now" else "default", which=cards.SNOOZE, deadline=deadline, said=said,
                          starts=last.get("package") in CALENDAR_APPS)   # an event: a ⏰ just before it, too

@@ -424,9 +424,10 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
                     body += f"\n{dg.LTR}📅 {cal.note(found)}"
                 if not cal.there(found):
                     buttons.insert(0, cards._calendar_button({"event": ev, "text": r["text"]}))
-            if ev or r.get("todo"):                # something to do or attend: "⏰ Remind me" too, where there's room
+            said, deadline = cards._times(r)
+            if ev or r.get("todo") or said:        # something to do or attend: "⏰ Remind me" too, where there's room
                 cards._card_with_reminders(r["nid"], f"📣 {r['title']}", body, buttons, "high", which=("evening", "morning"),
-                                     opens=_open_group_button(r), deadline=cards._message_deadline(r))
+                                     opens=_open_group_button(r), deadline=deadline, said=said)
             else:
                 cards._own_card(r["nid"], f"📣 {r['title']}", body, buttons, opens=_open_group_button(r))
     if any(r["do"] == "summary" for r in decided):

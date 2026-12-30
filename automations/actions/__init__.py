@@ -100,6 +100,8 @@ from .cards import (  # noqa: F401
     calendar_add_cmd,
     _calendar_button,
     _message_deadline,
+    _said,
+    _times,
     SMS_APPS,
     TELEGRAM,
 )
@@ -128,6 +130,7 @@ from .chat_cards import (  # noqa: F401
     _from_contact,
     _chat_name,
     _chat_nid,
+    _said_in_chat,
     chat_card,
     _contacts,
     _open_chat_button,

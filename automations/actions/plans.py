@@ -299,8 +299,11 @@ def proposal_card(p: dict) -> None:
     no = "✋ Leave it off" if p.get("clash") and p["kind"] == "calendar_add" else \
         "✋ Leave it" if p["kind"] == "calendar_detail" else "✋ No"   # owner, 2026-12-20
     buttons = [(yes, _later(f"{run} propose do {p['id']}")), (no, f"{run} propose no {p['id']}")]
+    # Its own time bounds the ⏰: "Tonight" for something starting at 18:00 would be too late to answer.
+    start = min((t for k in ("old_start", "start") if (t := reminders.local_time(p.get(k) or ""))), default=None)
+    ahead = start is not None and start > datetime.now()
     cards._card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=cards.SNOOZE, about="",
-                         on_tap=tap)
+                         on_tap=tap, deadline=start if ahead else None, starts=ahead)
 
 
 def proposal_start(pid: str) -> int:

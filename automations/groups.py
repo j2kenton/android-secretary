@@ -27,6 +27,7 @@ from . import claude
 from . import script
 from . import owner
 from . import memory
+from . import said as say
 from .redact import redact
 from .school import _read, _write, clean
 
@@ -318,6 +319,7 @@ For EACH message output one JSON object per line, nothing else:
           said>, "location": "<as written, or empty>"}}; never guess a date or time; otherwise null>,
  "todo": <for card: true when it asks the owner or their family to do, bring or send something by some time
          ("bring X tomorrow", "send the form by Thursday"); otherwise false>,
+ "when": <for card, else null: {when}>,
  "question": "<for ask: a short yes/no question to the owner about whether this kind of message matters to them>",
  "replies": [<for card: only when the message asks the group something the owner may answer and the answer is
              plain (a yes/no like "did the bus come?", a fact stated in these messages{times_replies}): up to 2
@@ -710,7 +712,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
         listed += "\nShul aliases: " + "; ".join(f"{name}: {', '.join(aliases)}" for name, aliases in names.items())
     offer_rules, offers, seen_texts = offer_context(kids, texted)
     times_parts = PRAYER_TIMES if prayer_times else NO_PRAYER_TIMES
-    ans = claude.ask(DIGEST.format(now=now.strftime("%A %Y-%m-%d %H:%M"), offer_rules=offer_rules, about=owner.about(),
+    ans = claude.ask(DIGEST.format(when=say.PROMPT, now=now.strftime("%A %Y-%m-%d %H:%M"), offer_rules=offer_rules, about=owner.about(),
                                    profiles="\n".join(f"- {p}: {describe(p, profiles)}" for p in sorted(used)),
                                    surfaced="\n".join(f"- {s}" for s in surfaced) or "(nothing)",
                                    **{k: v.format(shabbat=shabbat_of(now.strftime("%Y-%m-%d %H:%M")), times=listed)
@@ -760,6 +762,12 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
                "replies": [x.strip()[:120] for x in d.get("replies")
                            if isinstance(x, str) and x.strip() and script.same_language(m["text"], x)][:2]
                           if do == "card" and isinstance(d.get("replies"), list) else []}
+        if do == "card" and d.get("when"):
+            before = [x.get("full_text", x["text"]) for x in new[:i] if x["group"] == m["group"]]
+            before += next((c.get("history", []) for k, c in context.items() if new[k]["group"] == m["group"]), [])
+            when = say.read(d["when"], m.get("full_text", m["text"]), datetime.fromisoformat(m["at"]), "\n".join(before))
+            if when:
+                rec["when"] = when
         if d.get("uses_times"):
             rec["replies"], source, rec["times_until"] = _schedule_replies(d["uses_times"], times, m["text"])
             if source:
