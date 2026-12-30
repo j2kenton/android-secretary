@@ -33,6 +33,7 @@ from .. import tomorrow
 from .. import location
 from .. import weather as wx
 from .. import urgent as urg
+from .. import vague
 from .. import ideas
 from .. import calendar_copy as calcopy
 from .. import calendars as cal
@@ -149,6 +150,10 @@ def proposals_notice(event, calendars: dict | None = None, copy_cfg: dict | None
         log.info("proposals: %d new, %d updated", sum(1 for p in new if not p.get("updated")),
                  sum(1 for p in new if p.get("updated")))
         settle(new)
+        try:                                     # 🏷 entries that don't say whose or where (owner, 2026-12-30)
+            settle(vague.check(cals, _google_calendars(copy_cfg)))
+        except claude.ClaudeError as e:
+            log.warning("vague entries: no answer (%s); again next time", e)
         if brief:
             morning_brief(cals, _google_calendars(copy_cfg), sessions_cfg, inbox=inbox)
 
@@ -265,6 +270,15 @@ def proposal_card(p: dict) -> None:
     elif p["kind"] == "calendar_cancel":
         both = " (and its copy)" if p.get("twins") else ""
         text += f"\n{dg.LTR}🗑 Removes \"{p['name']}\", {_span(p['start'], p['end'])}, from {p['calendar']}{both}"
+    elif p["kind"] == "calendar_detail":
+        if p["new_name"] != p["name"]:
+            text += f"\n{dg.LTR}🏷 \"{p['name']}\" → \"{p['new_name']}\""
+        if p.get("place"):
+            text += f"\n{dg.LTR}📍 Adds the place: {p['place']}"
+        if len({t["calendar"] for t in p["targets"]}) > 1:
+            text += f"\n{dg.LTR}In both your calendars. Nothing else on the entry changes."
+        if p.get("also"):
+            text += f"\n{dg.LTR}🗓 Also that day: {', '.join(p['also'])}"
     else:                    # a follow-up: ℹ️ Info gathers it, "Remind me" sets the time (no snooze: that is the time)
         text += f"\n{dg.LTR}⏰ Reminds you {datetime.fromisoformat(p['when']):%a %d/%m %H:%M}"
         text += f"\n{dg.LTR}ℹ️ Info puts what you need in a Google Doc. Nothing is sent or paid."
@@ -278,8 +292,12 @@ def proposal_card(p: dict) -> None:
         text += f"\n{dg.LTR}⚠️ Clashes with {p['clash']}"
     if opener:
         text += f"\n{dg.LTR}📎 Tap for {opener[0]}"
-    yes = {"calendar_add": "✓ Add it", "calendar_cancel": "✓ Remove it"}.get(p["kind"], "✓ Move it")
-    no = "✋ Leave it off" if p.get("clash") and p["kind"] == "calendar_add" else "✋ No"   # owner, 2026-12-20
+    yes = {"calendar_add": "✓ Add it", "calendar_cancel": "✓ Remove it",
+           "calendar_detail": "✓ Add the place" if p.get("new_name") == p.get("name")
+           else "✓ Add both" if p.get("place") else "✓ Add the name",
+           }.get(p["kind"], "✓ Move it")
+    no = "✋ Leave it off" if p.get("clash") and p["kind"] == "calendar_add" else \
+        "✋ Leave it" if p["kind"] == "calendar_detail" else "✋ No"   # owner, 2026-12-20
     buttons = [(yes, _later(f"{run} propose do {p['id']}")), (no, f"{run} propose no {p['id']}")]
     cards._card_with_reminders(proposals.nid(p["id"]), f"✨ {p['title']}", text, buttons, "default", which=cards.SNOOZE, about="",
                          on_tap=tap)
@@ -496,7 +514,8 @@ def proposal_do(pid: str, auto: bool = False) -> int:
     tap = opener[1] if opener else None
     if not auto:
         doing = {"calendar_add": f"Adding it to your {p['calendar']} calendar…",
-                 "calendar_cancel": "Removing it from your calendar…"}.get(p["kind"], "Moving it in your calendar…")
+                 "calendar_cancel": "Removing it from your calendar…",
+                 "calendar_detail": "Completing the entry in your calendar…"}.get(p["kind"], "Moving it in your calendar…")
         cards._own_card(nid, f"⏳ {p['title']}", doing, priority="low", on_tap=tap)
     unsure = False
     try:
@@ -506,15 +525,17 @@ def proposal_do(pid: str, auto: bool = False) -> int:
         p = proposals.update(pid, state="failed", note=str(e)[:200])
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     note = f"\n{dg.LTR}{p['note']}" if p.get("note") else ""
-    what = {"calendar_change": "Moved", "calendar_cancel": "Removed"}.get(p["kind"], "Added")
+    what = {"calendar_change": "Moved", "calendar_cancel": "Removed", "calendar_detail": "Completed"}.get(p["kind"], "Added")
     if p["state"] == "done":
         where = " and ".join(t["calendar"] for t in p.get("changed") or []) or p["calendar"]
         because = f"\n{dg.LTR}{p['why']}" if auto else ""
+        if p["kind"] == "calendar_detail" and any(t.get("place") for t in p.get("changed") or []):
+            because += f"\n{dg.LTR}📍 {p['place']}"
         start_ms = int(datetime.fromisoformat(p["start"]).timestamp() * 1000)
         view = android.cmd_calendar_at(start_ms)    # owner, 2026-12-16: the button becomes "View event"
         undo = ("↩ Undo", _later(f"{run} propose undo {pid}"))
         gone = p["kind"] == "calendar_cancel"       # nothing left to view: it opens where the cancellation came from
-        cards._own_card(nid, f"✅ {what}: {p['name']}"[:60], f"{_span(p['start'], p['end'])} · {where}{because}{note}",
+        cards._own_card(nid, f"✅ {what}: {p.get('new_name') or p['name']}"[:60], f"{_span(p['start'], p['end'])} · {where}{because}{note}",
                   [undo] if gone else [("📅 View event", view), undo],
                   priority="default" if auto else "low",
                   on_tap=tap if gone else view if not opener or opener[0] == "the event" else tap)

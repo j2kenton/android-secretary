@@ -93,9 +93,11 @@ def norm(title: str) -> str:
 
 
 def matches(a: str, b: str) -> bool:
-    """Same event title: equal, or one cut short ("J: Dentist" for "J: Dentist - Dr Levi - Ramat Aviv")."""
+    """Same event title: equal, one cut short ("J: Dentist" for "J: Dentist - Dr Levi - Ramat Aviv"), or one with
+    whose it is put before it ("Noa: Dr Fox" for "Dr Fox"; vague.py)."""
     x, y = norm(a), norm(b)
-    return bool(x and y) and (x == y or x.startswith(y) or y.startswith(x) or cal.same(a, b))
+    return bool(x and y) and (x == y or x.startswith(y) or y.startswith(x) or x.endswith(f": {y}")
+                              or y.endswith(f": {x}") or cal.same(a, b))
 
 
 NOTE_ROW = re.compile(r"^\d+ event_id=(?P<event>\d+), eventLocation=(?P<place>.*?), description=(?P<notes>.*)\Z", re.S)

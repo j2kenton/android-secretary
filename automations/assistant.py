@@ -418,7 +418,8 @@ CODEX_GUIDE = {
     "mcp__claude_ai_Google_Calendar__create_event": "create_event -> Google Calendar create_event (attendees=[], "
         "add_google_meet=false, notify=false unless the task says otherwise).",
     "mcp__claude_ai_Google_Calendar__update_event": "update_event -> Google Calendar update_event (event_id, "
-        "calendar_id, start_time and end_time with timezone_str, notify=false; leave every other field out).",
+        "calendar_id, and only the fields the task changes: start_time and end_time with timezone_str, title or "
+        "location; notify=false; leave every other field out).",
     "mcp__claude_ai_Google_Calendar__delete_event": "delete_event -> Google Calendar delete_event (notify=false).",
 }
 

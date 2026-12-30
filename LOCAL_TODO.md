@@ -215,3 +215,16 @@ the 📚 lines, with 🔮 on early signs. Not tried on the phone yet.
 - [ ] `bin/automations validate`, `bin/automations restart`, then `bin/automations fire ai-news-scan`: a 🤖 card with
       today's headlines should come within a few minutes.
 - [ ] `bin/automations ai-news` shows a ✓ or ✗ for each source. Any that stays ✗ can go in `skip`.
+
+
+## 🏷 Calendar entries that don't say whose they are (2026-12-30)
+
+Once merged: when an entry says only the doctor, and an email or text about that appointment says who it's for (or
+where it is, when the entry has no place), a ✨ card offers to add it. It runs with the ✨ passes you have already,
+so rules.toml needs no change. Not tried on the phone yet.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] `bin/automations fire proposals`, then `grep "vague" var/automations.log`: how many entries it looked up, and how
+      many answers held up. No line means no entry in the coming week leaves anything out.
+- [ ] On the first card, tap ✓ Add the name, check the entry in the calendar, then try ↩ Undo. Undoing a place it
+      added (making it empty again) is the least certain part.

@@ -27,7 +27,8 @@ copy_cfg = "@calendar_copy"
 # secretary would (an event booked shorter than agreed, something arranged that
 # isn't in the calendar, homework or a promise to remember). Each is a card:
 # "✓ Do it" makes that one change (with ↩ Undo), "✋ No" never again. Never in a
-# quiet time. See automations/proposals.py.
+# quiet time. See automations/proposals.py. Each pass also offers to complete an entry that
+# doesn't say whose appointment it is, or where, when an email or text does (automations/vague.py).
 [[rule]]
 name = "proposals"
 source = "clock"

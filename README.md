@@ -79,6 +79,12 @@ What it does, in short:
   else, the card says "⚠️ Clashes with …" and asks first, even if it was settled (an invitation then
   offers "✋ Leave it off"). An online lesson or call is added with its join link and what to bring
   written on the event.
+- **🏷 Entries that don't say enough**: when a calendar entry says only "Dr Levison" and an email or text about that
+  appointment says it's for Noa, a ✨ card says where it read that and offers "✓ Add the name" ("Noa: Dr Levison"),
+  and the place if the entry has none. Nothing else on it changes, "↩ Undo" puts it back, and "✋ Leave it" means it
+  isn't raised again. It searches Gmail (read only) beyond the inbox, since reminders often skip it, but only when an
+  entry leaves something out: once a day for each, and on every ✨ pass in its last two days. The email must give the
+  same day, time and doctor or place; if two people could fit, nothing is offered (automations/vague.py).
 - **ℹ️ Info docs, unsent drafts and a morning brief** (after Claude Duet): a ✨
   follow-up card has "ℹ️ Info", which gathers what you need into one new Google
   Doc (what came in, what it found, before you pay, a draft reply in the
