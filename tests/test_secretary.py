@@ -216,10 +216,13 @@ class SecretaryTests(unittest.TestCase):
         with mock.patch.object(secretary.claude, "ask", return_value=secretary.claude.Answer(answer, [], "")), \
              mock.patch.object(actions.android, "dismiss", return_value=True) as dismiss, \
              mock.patch.object(actions.android, "snooze") as snooze, \
-             mock.patch.object(actions.android, "notifications", return_value=[]), \
+             mock.patch.object(actions.android, "notifications", return_value=[
+                 {"key": f"k{i}", "packageName": p, "title": t, "content": b} for i, (t, b, p) in enumerate(evs)]), \
+             mock.patch.object(actions.chat_cards, "_clear", return_value=True) as clear, \
              mock.patch.object(actions.summaries, "post") as post:
             actions.secretary_triage({}, _state={})
-        self.assertEqual([c.args[2] for c in dismiss.call_args_list], ["k4", "k5"])  # spam: no line; statement: on 🗂
+        self.assertEqual([c.args[0]["key"] for c in clear.call_args_list], ["k4", "k5"])  # spam: no line; statement: on 🗂
+        dismiss.assert_not_called()                     # texts are marked read, not swiped (test_texts_read.py)
         snooze.assert_not_called()
         lines = [x[1] for x in post.call_args.args[2]]
         self.assertEqual(len(lines), 1)

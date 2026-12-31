@@ -468,7 +468,9 @@ def mark_read(package: str, title: str, key: str = "") -> bool:
         actions = notification_actions(key)
         if actions is not None:
             match = next((a for a in actions if a.strip().lower() == button.lower()), None)
-            if not match:
+            if not match:                  # says which it has: another wording would show here
+                log.info("no \"%s\" button on this %s notification (it has: %s)", button, package,
+                         ", ".join(a.strip()[:20] for a in actions[:4]) or "none")
                 return False
             button = match
     _cleared(chat)

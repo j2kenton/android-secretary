@@ -20,6 +20,7 @@ from .. import school as sch
 from .. import secretary
 from .. import memory
 from .. import forward
+from ..redact import redact
 from .. import sessions as sess
 from .. import summaries
 from .. import mail_review
@@ -235,8 +236,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
         if r.get("marked"):
             continue
         if any(_glanced(r, k) for k in ("dismiss", "ignore", "later")) and r.get("key") \
-                and r.get("package") != cards.GMAIL \
-                and chat_cards._chat_nid(r) not in carded:  # Gmail's are left as they are
+                and r.get("package") not in (cards.GMAIL, *cards.SMS_APPS) \
+                and chat_cards._chat_nid(r) not in carded:  # Gmail's are left as they are; a text: _texts_read
             android.dismiss(r.get("package", ""), r.get("title", ""), r["key"])
     book: dict = {}
     folded = set()
@@ -271,6 +272,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     state["matters"] = {m: v for m, v in state.get("matters", {}).items() if _matter_nid(m) in live}
     for matter, rs in matters.items():
         matter_card(matter, rs, state["matters"], book, school)
+    _texts_read([r for r in records if not r.get("marked")], chats, capped, secretary_cfg or {})
 
     # Everything else: one informational card, newest first, kept for `hold_hours`.
     rest = [{**r, "ts": now} for r in records if id(r) not in folded and r.get("package") != cards.GMAIL and
@@ -297,6 +299,58 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
                      {"to": _forward_to(r), "open": chat_cards._source_opener(r), "summary": r.get("summary"),
                       "full": r.get("full") or r.get("text"), "original": r.get("text") if r.get("full") else None})
                     for r in shown], nid="secretary")
+
+
+def _texts_read(records: list[dict], chats: dict, capped: set[str], cfg: dict) -> None:
+    """Text messages (SMS) dealt with are marked read in the Messages app, with their notification's own
+    "Mark as read" (owner, 2026-12-31: they were only swiped away, so they stayed unread there).
+
+    On 🗂, or of no value: marked read; if that doesn't work, swiped as before. On a card of its own: marked read
+    like an email (_seen_on_card), but not while anything on that card needs the owner (act now, an answer), not
+    with the words an email stays unread for, and not from a contact: a person's text stays unread until the owner
+    opens it, like their WhatsApp. One-time codes and bookings still being checked are left alone."""
+    texts: dict[str, list[dict]] = {}
+    for r in records:
+        if r.get("package") in cards.SMS_APPS and r.get("key"):
+            texts.setdefault(r["key"], []).append(r)        # one notification per conversation
+    if not texts:
+        return
+    live = {n.get("key"): n for n in android.notifications()}
+    for key, rs in texts.items():
+        r, entry = rs[-1], chats.get(chat_cards._chat_nid(rs[-1]))
+        if key not in live or not _same_text(live[key], r):          # read already, or a newer text: its turn comes
+            continue
+        if any(x.get("judged") or x.get("held") or _has_code(x) for x in rs):
+            continue
+        if entry and (cfg.get("read_after_card", True) is False or entry.get("needs")
+                      or any(chat_cards._from_contact(x, capped) for x in rs)
+                      or any(KEEP_UNREAD.search(f"{x.get('summary', '')}\n{x.get('text', '')}") for x in rs)):
+            continue
+        if not entry and any(x["kind"] in secretary.OWN_CARD for x in rs):      # its card isn't a chat's: left as it is
+            continue
+        name = android.chat_filter(r.get("title", "")).lower()
+        others = {android.chat_filter(n.get("title", "")).lower() for k, n in live.items()
+                  if k != key and n.get("packageName") == r["package"]} - {name}
+        if any(name in o for o in others):
+            log.info("text not marked read: another conversation's name holds this one's, Tasker would press both")
+            continue
+        if not chat_cards._clear({"key": key, "package": r["package"], "title": r.get("title", "")}) \
+                and not entry and any(_glanced(r, k) for k in ("dismiss", "ignore", "later")):
+            android.dismiss(r["package"], r.get("title", ""), key)
+
+
+def _has_code(r: dict) -> bool:
+    """A text with a one-time code: redact.py found one, or it speaks of a code and has such a number. The word
+    alone isn't enough (a shop's coupon, Hebrew "points")."""
+    text = f"{r.get('title', '')} {r.get('text', '')}"
+    return "[code]" in text or bool(ONE_TIME_CODE.search(text) and re.search(r"\b\d{4,8}\b", text))
+
+
+def _same_text(n: dict, r: dict) -> bool:
+    """Whether the live notification still shows the text that was triaged (a conversation's is updated in place)."""
+    def plain(s: str) -> str:
+        return re.sub(r"[\W_]+", "", redact(s or ""))
+    return plain(n.get("content", ""))[:60] in plain(r.get("text", ""))
 
 
 def _forward_to(r: dict) -> str:

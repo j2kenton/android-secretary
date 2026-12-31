@@ -241,3 +241,15 @@ Not tried on the phone yet, nor with a real assistant's answers.
 - [ ] Next time someone writes a time, look at the first ⏰ on the card. One that's missing or wrong is worth a
       screenshot. `grep "didn't hold up" var/automations.log` counts the times that were read and left out.
 - [ ] Neighbourhood bulletin cards (email lists) keep the usual ⏰ times for now.
+
+
+## ✉ Texts marked read (2026-12-31)
+
+Once merged: a text the secretary has dealt with is marked read in Messages, not just swiped away. It uses the
+Tasker "Mark read" task that WhatsApp uses, so there's nothing to add there or in rules.toml. Not tried on the
+phone yet.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] After a shop's or a bank's text arrives, check it shows as read in Messages, and look in the log:
+      `grep -E "marked read|mark read|button on this" var/automations.log | tail -20`
+- [ ] Texts swiped away before this stay unread: clear those once in Messages itself.

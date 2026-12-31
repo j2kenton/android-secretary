@@ -445,3 +445,4 @@ def parcel_watch(event, **_):
     if due:
         reminders.schedule(nid, due)
     cards._own_card(nid, title, text, buttons, priority="default")
+    chat_cards._clear(event)                     # its card is up, and comes back: the text is marked read

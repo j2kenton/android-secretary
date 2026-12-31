@@ -146,6 +146,7 @@ def chat_card(r: dict, book: dict, chats: dict, school: dict | None = None) -> N
             entry.setdefault("call_lines", []).append(line)
             entry["call_lines"] = entry["call_lines"][-6:]
     entry["urgent"] = entry["urgent"] or r["kind"] == "act_now"
+    entry["needs"] = entry.get("needs") or r["kind"] in ("act_now", "reply")     # while it's up: its texts stay unread
     if call:
         entry["called"] = True
     else:                                      # where they last wrote: "Open chat" goes there
@@ -357,7 +358,7 @@ def _learn_jid(title: str) -> None:
         android.whatsapp_jids(refresh=True)
 
 
-def _clear(event) -> None:
+def _clear(event) -> bool:
     """Get a watched message out of the way: mark it read via Tasker (the app's
     own button), and if the notification is still there a few seconds later,
     snooze it (adb). Either can be missing; then it just stays.
@@ -369,21 +370,23 @@ def _clear(event) -> None:
     dismissed: if it can't be marked read (tried twice), it stays in the shade
     and the log says so. Only a notification that went once its "Mark as read"
     was pressed counts as cleared (better a notification left up than a chat
-    left unread with nothing to show for it)."""
+    left unread with nothing to show for it).
+
+    Returns whether it went because its "Mark as read" was pressed."""
     import time
     key, pkg, title = event.get("key"), event.get("package", ""), event.get("title", "")
     if not key:
-        return
+        return False
     name = android.chat_filter(title) or key
     if pkg in android.NEVER_SNOOZE and not is_chat_notification(pkg, key):
-        return          # WhatsApp's summary: clearing it would take the chats under it too
+        return False    # WhatsApp's summary: clearing it would take the chats under it too
 
     def gone(wait: float) -> bool:
         time.sleep(wait)
         return not any(n.get("key") == key for n in android.notifications())
 
     if gone(0):         # already gone (read, swiped): "marked read" would be a guess
-        return
+        return False
 
     for _attempt in range(2):                    # a second try: most misses were timing
         if not android.mark_read(pkg, title, key):
@@ -391,16 +394,17 @@ def _clear(event) -> None:
         if gone(4):
             log.info("marked read: %s", name)
             _clear_orphan_summary(pkg)
-            return
+            return True
     if is_chat_notification(pkg, key):
         # Never a snooze or a dismiss (see above): it stays where it can be seen.
         log.warning("couldn't mark read %s: left in the shade", name)
-        return
+        return False
     if not android.snooze(key):
         log.info("couldn't clear %s (Tasker didn't, adb not reachable): retried once adb is back", key)
         retry_later(key)
-        return
+        return False
     _clear_orphan_summary(pkg)
+    return False
 
 
 def is_chat_notification(pkg: str, key: str) -> bool:

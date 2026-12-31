@@ -644,6 +644,14 @@ urgent ones (act now, security, verification codes, failures, overdue, …):
 those stay unread. `read_after_card = false` under `[secretary]` (and under
 `[gmail_review]`) turns this off.
 
+Text messages work the same way: one that's a line on the summary, or of no value,
+or shown on a card with nothing to answer, is marked read in the Messages app with
+its notification's own "Mark as read" (Tasker + AutoNotification, above). If that
+doesn't work, a summary one is only swiped away and stays unread there, and the log
+says "couldn't mark read". Left unread: a text that needs an answer or needs you
+soon, one with the words an email stays unread for, a one-time code, and a text from
+someone in your contacts, until you open it (their WhatsApp chats do the same).
+
 A card with nowhere better to open shows its whole text when tapped. Termux's
 dialog always has Yes and No: Yes copies the text, No closes it.
 
