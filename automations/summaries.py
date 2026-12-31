@@ -96,7 +96,8 @@ def post(name: str, title: str, items, nid: str | None = None, priority: str = "
     """Show the unseen `items`, oldest first: (id, line) or (id, line, {"to":
     forward.PARTNER | forward.ME, "open": a command opening its source, "full": the
     whole text, "summary": the summary alone (the line without its time and source),
-    "original": the text as it came, when it isn't part of the whole text}). With a whole
+    "original": the text as it came, when it isn't part of the whole text, "ids": the
+    ids of the lines it brings together, all seen once it is}). With a whole
     text, the card and what ↪ sends are the summary, a divider, then the whole text
     (owner, 2026-12-15: "now the summary, then the whole thing, and then the original").
     `to`: who an update without its own "to" is forwarded to. on_tap: what tapping
@@ -173,6 +174,7 @@ def mark_seen(name: str, ids: list[str]) -> None:
     """The owner saw these lines: drop them, show the next page (or nothing)."""
     with _locked():
         st = _load(name)
+        ids = [*ids, *(i for p in st.get("pending", []) if p[0] in ids and len(p) > 2 for i in p[2].get("ids", []))]
         gone = set(ids)
         st["seen"] = (st.get("seen", []) + [i for i in ids if i not in st.get("seen", [])])[-3000:]
         st["pending"] = [p for p in st.get("pending", []) if p[0] not in gone]

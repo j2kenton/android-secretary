@@ -648,7 +648,14 @@ notifications are swiped; Gmail's stay, except an unlikely one's once it's read.
 Every verdict is in `var/secretary/triaged.jsonl`. Tapping a job opens it: the
 posting's own link if the notification had one, else LinkedIn's job search for
 the company and role in the LinkedIn app, or the email itself in Gmail.
-An app named in `summary_max` (say "Blind") is a line on 🗂 at most, never a card.
+
+An app named in `summary_max` is a line on 🗂 at most, never a card. When it's
+also judged post by post (`[secretary.judge]`; say "Blind"), its own notification
+is swiped away as soon as the secretary has saved the post (Tasker; a snooze if
+that doesn't work). Posts of no interest go; the rest share one page on 🗂, a
+bullet each, up to 8 a page. Only a rare post of the kind your taste there puts
+first, with news that matters to you today, gets a 📰 card, one a day at most.
+Every decision is in `var/secretary/judged.jsonl`.
 
 An email the secretary showed a card for is then marked read in Gmail and
 Gmail's own notification goes, so only the secretary's card is left. Not for

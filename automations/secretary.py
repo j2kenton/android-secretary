@@ -10,7 +10,9 @@ to turn repeated suggestions into rules, and to one rolling card on the phone.
 It only suggests, with one exception the owner asked for: apps listed in
 [secretary] judge (e.g. Blind) are judged post by post, by content. Obviously
 of no interest: the notification is cleared. In doubt: it becomes a line on
-the summary card and is cleared. Seems of interest: it stays, as is. Each
+the summary card and is cleared. Seems of interest: it stays, as is. For one
+also named in summary_max, everything of interest is a line and its notifications
+always go; only a rare "top" post gets a card of the secretary's own. Each
 decision goes to var/secretary/judged.jsonl, so the owner can correct them.
 """
 
@@ -39,7 +41,7 @@ DIR = VAR / "secretary"
 QUEUE = DIR / "queue.jsonl"
 TRIAGED = DIR / "triaged.jsonl"
 JUDGED = DIR / "judged.jsonl"
-KEEPS = ("clear", "summary", "card")
+KEEPS = ("clear", "summary", "card", "top")
 REPOST_HOURS = 6     # the same text again within this long is a re-post; later, it's news again (e.g. another tag)
 
 # A suggestion is shown to the owner on the card. Claude sometimes writes it as
@@ -147,6 +149,14 @@ For each of those, add a "keep" field to its JSON object, one of:
 - "card": seems of interest (it stays on the phone as is).
 An ad (see above) is "clear" unless it plainly concerns the owner.
 If torn between two, choose the one that keeps more. The owner corrects mistakes either way."""
+
+# For judged apps in summary_max (Blind; owner, 2026-12-31: "if it's really that important, make a card for it.
+# But I think most of the time it isn't").
+TOP = """
+For {apps}, "card" too becomes a line on the summary, and one more value exists:
+- "top": a card of its own. RARE: only a post of the kind their taste puts first, with news that really matters to
+  the owner and that they'd want today rather than when they next skim the summary. Most days have none.
+  If torn between "card" and "top", choose "card"."""
 
 
 JOBS = """
@@ -437,13 +447,16 @@ def in_contacts(title: str, names: set[str]) -> bool:
 
 def triage(rule_names: list[str], model: str = "sonnet", decided: list[str] = (),
            judge: dict[str, str] | None = None, chat_of=None,
-           earlier: dict[str, list[str]] | None = None, jobs: dict | None = None, extra: str = "") -> list[dict]:
+           earlier: dict[str, list[str]] | None = None, jobs: dict | None = None, extra: str = "",
+           lined: set[str] = frozenset()) -> list[dict]:
     """Triage whatever is queued. Returns the triaged records (empty if nothing was queued).
     On failure the queue is kept for the next run. judge: {package: the owner's
     taste}; those items also get "judged": True and a "keep" (default "card":
     if Claude gives none, the notification is left alone). chat_of(item): the chat it's
 from (None if it isn't a chat message); earlier: {chat: the summaries of its lines
-still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (job openings get a "job" tier)."""
+still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (job openings get a "job" tier).
+lined: judged packages whose own notifications are already gone (summary_max): a rare "top" is possible for them,
+and a post Claude keeps skipping becomes a line instead of being dropped."""
     judge = judge or {}
     items = _read(QUEUE)
     if not items:
@@ -474,10 +487,11 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
     listing = "\n".join(rows)
     judged = {it.get("package") for it in batch} & set(judge)
     taste = "\n".join(f"- {dg.app_name(p)}: {judge[p]}" for p in sorted(judged))
+    top = TOP.format(apps=", ".join(dg.app_name(p) for p in sorted(judged & lined))) if judged & lined else ""
     prompt = PROMPT.format(when=say.PROMPT, rules=", ".join(rule_names) or "none", kinds=" | ".join(KINDS), about=owner.about(),
                            now=datetime.now().strftime("%A %Y-%m-%d %H:%M"),
                            decided="\n".join(f"- {d}" for d in decided) or "(none yet)",
-                           judge=JUDGE.format(taste=taste) if judged else "") \
+                           judge=JUDGE.format(taste=taste) + top if judged else "") \
         + owner.style() + jobs_prompt(jobs, batch) + extra + "\n\n" + listing
     ans = claude.ask(prompt, [], model=model, connect_wait=0)
     found = parse(ans.text, len(batch))
@@ -500,15 +514,20 @@ still on the card}, which its newest summary takes in. jobs: [secretary.jobs] (j
         if r.get("package") in judge:
             r["judged"] = True
             r.setdefault("keep", "card")
+            if r["keep"] == "top" and r["package"] not in lined:
+                r["keep"] = "card"
         else:
             r.pop("keep", None)
-    with open(TRIAGED, "a", encoding="utf-8") as f:
-        for r in records:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
     # Keep what wasn't in this batch, and retry what Claude skipped (up to 3 tries).
     skipped = [it for i, it in enumerate(batch) if i not in found]
     for it in skipped:
         it["tries"] = it.get("tries", 0) + 1
+        if it["tries"] >= 3 and it.get("package") in lined:      # its notification is gone: a line in its own words
+            records.append({**it, "kind": "later", "summary": (it.get("title") or it.get("text", ""))[:80],
+                            "suggestion": "", "rule_idea": "", "reply": "", "judged": True, "keep": "summary"})
+    with open(TRIAGED, "a", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
     # Read the queue again: what was collected while the assistant answered (the main
     # loop runs meanwhile, lanes.py) was appended after `items` and stays queued.
     current = _read(QUEUE)
@@ -610,6 +629,12 @@ def card_lines(records: list[dict], max_lines: int = 6) -> list[str]:
 CHAT_APPS = apps.packages("chat_words")     # people talking: their words leave after TEXT_DAYS
 
 
+def bare_summary(r: dict) -> str:
+    """A record's summary without its app's name in front ("Blind · Blind: …")."""
+    app, summary = r.get("app") or "", r.get("summary", "")
+    return summary[len(app) + 1:].strip() if app and summary.lower().startswith(app.lower() + ":") else summary
+
+
 def line(r: dict, today: str | None = None) -> str:
     """One line for the 🗂 card: when, the app, what happened. The suggestion
     only where it says something to do (later, automate): a cleared item's
@@ -618,9 +643,7 @@ def line(r: dict, today: str | None = None) -> str:
     at = r.get("at", "")
     today = today or datetime.now().strftime("%Y-%m-%d")
     when = (at[11:16] if at[:10] == today else f"{at[8:10]}/{at[5:7]} {at[11:16]}") if len(at) >= 16 else ""
-    app = r.get("app") or ""
-    if app and r.get("summary", "").lower().startswith(app.lower() + ":"):   # "Blind · Blind: …"
-        r = {**r, "summary": r["summary"][len(app) + 1:].strip()}
+    r = {**r, "summary": bare_summary(r)}
     who = re.sub("[\u200e\u200f\u2066-\u2069]", "", r.get("title") or "").strip()
     if (r.get("package") in CHAT_APPS and who and who.lower() not in r.get("summary", "").lower()
             and r.get("keep") != "summary"):

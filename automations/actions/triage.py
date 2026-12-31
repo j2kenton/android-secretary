@@ -92,6 +92,15 @@ def secretary_collect(event, noise: dict | None = None, school: dict | None = No
             return
     if secretary.collect(event, noise, _state) and event.get("package") == "com.whatsapp":
         chat_cards._learn_jid(event.get("title", ""))       # while it's live: a reply card can then open this chat
+    if event.get("package") in _line_apps(secretary_cfg):   # Blind: saved, so its own notification goes at once
+        android.dismiss(event["package"], event.get("title", ""), event.get("key", ""))
+
+
+def _line_apps(cfg: dict | None) -> set[str]:
+    """The judged apps also named in summary_max (Blind): their own notifications always go, as soon as they're
+    saved, and their posts share one line on 🗂 (owner, 2026-12-31)."""
+    names = {sch.clean(x).lower() for x in (cfg or {}).get("summary_max", [])}
+    return {p for p in (cfg or {}).get("judge", {}) if sch.clean(dg.app_name(p)).lower() in names}
 
 
 def template_appeal_card(event, reasons: dict | None = None, where: dict | None = None) -> None:
@@ -187,7 +196,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     try:
         records = secretary.triage(names, model, (secretary_cfg or {}).get("decided", []),
                                    (secretary_cfg or {}).get("judge", {}), chat_of=chat_cards._chat_nid, earlier=earlier,
-                                   jobs=(secretary_cfg or {}).get("jobs"), extra=sess.soon_text(soon))
+                                   jobs=(secretary_cfg or {}).get("jobs"), extra=sess.soon_text(soon),
+                                   lined=_line_apps(secretary_cfg))
     except claude.ClaudeError as e:
         log.warning("secretary triage failed (queue kept): %s", e)
         return cards.FAILED
@@ -205,12 +215,7 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     if not records and not listed:
         return
     _cap_to_summary(records, (secretary_cfg or {}).get("summary_max", []))
-    for r in records:                            # judged apps (Blind): clear / summary / leave
-        if r.get("judged"):
-            done = r["keep"] == "card" or (bool(r.get("key")) and android.snooze(r["key"]))
-            secretary.log_judged(r, bool(done))
-            if not done and r.get("key"):
-                chat_cards.retry_later(r["key"])
+    posts = _judged_posts(records, state)
     _apps_to_open(records, (secretary_cfg or {}).get("apps"))
     plans._session_news(records, soon)
     records = _jobs(records, state)
@@ -275,8 +280,8 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
     _texts_read([r for r in records if not r.get("marked")], chats, capped, secretary_cfg or {})
 
     # Everything else: one informational card, newest first, kept for `hold_hours`.
-    rest = [{**r, "ts": now} for r in records if id(r) not in folded and r.get("package") != cards.GMAIL and
-            (r.get("keep") == "summary" if r.get("judged") else r["kind"] not in secretary.OWN_CARD)]
+    rest = [{**r, "ts": now} for r in records if id(r) not in folded and r.get("package") != cards.GMAIL
+            and not r.get("judged") and r["kind"] not in secretary.OWN_CARD]       # judged: in state["card"] already
     # One line per chat: its newest line sums up the chat's lines before it (see triage), which go.
     last = {}
     for r in rest:                              # oldest first
@@ -291,14 +296,97 @@ def secretary_triage(event, model: str = "sonnet", hold_hours: float = 12,
                    and (r.get("ts", 0) >= now - hold_hours * 3600
                         or secretary.item_id(r) not in seen and r.get("ts", 0) >= now - UNSEEN_DAYS * 86400)]
     state["card"] = kept[:CARD_MAX]
-    if not rest and not listed and not moved:
+    if not rest and not posts and not listed and not moved:
         return
     shown = [r for r in reversed(kept) if _on_summary(r)]                        # oldest first
-    summaries.post("secretary", "🗂 Secretary",
-                   [(secretary.item_id(r), secretary.card_lines([r])[0],
-                     {"to": _forward_to(r), "open": chat_cards._source_opener(r), "summary": r.get("summary"),
-                      "full": r.get("full") or r.get("text"), "original": r.get("text") if r.get("full") else None})
-                    for r in shown], nid="secretary")
+    summaries.post("secretary", "🗂 Secretary", _summary_items(shown, _line_apps(secretary_cfg)), nid="secretary")
+
+
+def _judged_posts(records: list[dict], state: dict) -> bool:
+    """Judged apps' posts (Blind): "summary" is a line on 🗂, "top" a card of its own (one a day at most, the
+    next is a line), and the app's own notification goes, except for a "card", which is that notification left as
+    it is. The lines are saved before anything is cleared: if something later fails, the next 🗂 still has them.
+    Returns whether there are new lines.
+
+    Swiped, not snoozed (2026-12-31): a snooze needs adb, and ends after a week with the notification back in the
+    shade. One still there a few seconds later (Tasker didn't) is snoozed as before."""
+    judged = [r for r in records if r.get("judged")]
+    today = date.today().isoformat()
+    for r in judged:
+        if r["keep"] != "top":
+            continue
+        if state.get("top_post") == today:
+            r["keep"] = "summary"
+            continue
+        try:
+            _post_card(r)
+            state["top_post"] = today
+        except android.AndroidError as e:
+            log.warning("couldn't put up a %s card (%s): a line instead", r.get("app", ""), e)
+            r["keep"] = "summary"
+    now = datetime.now().timestamp()
+    lines = [{**r, "ts": now} for r in reversed(judged) if r["keep"] == "summary"]       # state["card"]: newest first
+    state["card"] = lines + state.get("card", [])
+
+    def up() -> set:
+        return {n.get("key") for n in android.notifications()}
+    clear = [r for r in judged if r["keep"] != "card" and r.get("key")]
+    left = up() if clear else set()
+    if any(r["key"] in left for r in clear):
+        for r in clear:
+            if r["key"] in left:
+                android.dismiss(r["package"], r.get("title", ""), r["key"])
+        time.sleep(4)
+        left = up()
+    for r in judged:
+        done = r["keep"] == "card" or bool(r.get("key")) and (r["key"] not in left or android.snooze(r["key"]))
+        secretary.log_judged(r, done)
+        if not done and r.get("key"):
+            chat_cards.retry_later(r["key"])
+    return bool(lines)
+
+
+def _post_card(r: dict) -> None:
+    """A "top" post's card. Its own notification is gone, so the card holds its words too."""
+    words = (r.get("full") or r.get("text") or "").strip()
+    text = "\n".join(x for x in (r.get("suggestion"), f"{dg.LTR}{r['app']} · {r['title']}", words[:600]) if x)
+    src = chat_cards._source_opener(r)
+    cards._card_with_reminders(secretary.item_id(r), f"📰 {secretary.bare_summary(r)}", text, [], "default",
+                               which=cards.SNOOZE, about="", opens=("its source", src) if src else None)
+
+
+POSTS_A_PAGE = 8         # 🗂: an app's posts on one page (about what an opened card shows)
+
+
+def _summary_items(shown: list[dict], together: set[str]) -> list[tuple]:
+    """The 🗂 updates for summaries.post, oldest first: one page each, but the posts of a judged app in
+    `together` share a page, a bullet each, after the rest (owner, 2026-12-31: "we can also combine various Blind
+    notifications"). A page seen is all its posts seen (ids); one post alone keeps its whole text."""
+    import hashlib
+
+    def one(r: dict) -> tuple:
+        return (secretary.item_id(r), secretary.card_lines([r])[0],
+                {"to": _forward_to(r), "open": chat_cards._source_opener(r), "summary": r.get("summary"),
+                 "full": r.get("full") or r.get("text"), "original": r.get("text") if r.get("full") else None})
+    items, posts = [], {}
+    seen = summaries.seen("secretary")
+    for r in shown:
+        if not (r.get("judged") and r.get("package") in together):
+            items.append(one(r))
+        elif secretary.item_id(r) not in seen:
+            posts.setdefault(r["package"], {})[secretary.item_id(r)] = r
+    for mine in posts.values():
+        ids = list(mine)
+        for page in (ids[k:k + POSTS_A_PAGE] for k in range(0, len(ids), POSTS_A_PAGE)):
+            if len(page) == 1:
+                items.append(one(mine[page[0]]))
+                continue
+            last = mine[page[-1]]
+            line = "\n".join([secretary.line({**last, "summary": f"{len(page)} posts"}),
+                              *(f"• {secretary.bare_summary(mine[i])}" for i in page)])
+            items.append(("sec-" + hashlib.sha1("|".join(page).encode()).hexdigest()[:10], line,
+                          {"open": android.cmd_open_app(last["package"]), "ids": page}))
+    return items
 
 
 def _texts_read(records: list[dict], chats: dict, capped: set[str], cfg: dict) -> None:
@@ -583,7 +671,8 @@ def _cap_to_summary(records: list[dict], senders) -> None:
     summary_max, e.g. a programme's marketing SMS, or an app by name: "Blind", owner,
     2026-12-15: "all Blind notifications should be in summary at best"): at most a
     line on 🗂, so a card-worthy verdict becomes "later", and a judged app's "card"
-    (left in the shade) becomes "summary". Another app's copy of the same message
+    (left in the shade) becomes "summary"; only its rare "top" stays a card (owner,
+    2026-12-31; see _judged_posts). Another app's copy of the same message
     (Truecaller's spam warning) is swiped without a line."""
     names = {sch.clean(x).lower() for x in senders}
     for r in records:

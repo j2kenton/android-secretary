@@ -163,8 +163,8 @@ class SecretaryTests(unittest.TestCase):
         self.assertEqual(list(secretary.parse(ans, 2)), [0])
 
     def test_judged_apps_get_keep_and_actions(self):
-        """Blind is judged post by post: clear and summary snooze the notification,
-        card leaves it; a summary post becomes a 📰 line; other apps are untouched."""
+        """Judged post by post: clear and summary take the notification away (swiped; snoozed if it's still
+        there), card leaves it; a summary post becomes a 📰 line; other apps are untouched."""
         from automations import actions
         blind = "com.teamblind.blind"
         for i, (t, b) in enumerate([("Okay who broke everything", "How"), ("Laid off at X?", "maybe"),
@@ -179,14 +179,18 @@ class SecretaryTests(unittest.TestCase):
                                secretary.claude.Answer(answer, [], "")), \
              mock.patch.object(secretary, "JUDGED", secretary.DIR / "j.jsonl"), \
              mock.patch.object(actions.android, "snooze", return_value=True) as snooze, \
-             mock.patch.object(actions.android, "notifications", return_value=[]), \
+             mock.patch.object(actions.android, "dismiss") as dismiss, mock.patch("time.sleep"), \
+             mock.patch.object(actions.android, "notifications", side_effect=[
+                 [{"key": f"k{i}"} for i in range(4)], [{"key": k} for k in ("k1", "k2", "k3")], [], [], []]), \
              mock.patch.object(actions.android, "contact_names", return_value=set()), \
              mock.patch.object(actions.summaries, "post") as post:
             actions.secretary_triage({}, secretary_cfg={"judge": {blind: "taste here"}}, _state={})
+        self.assertNotIn('"top"', seen["p"])                                # only for an app in summary_max
         self.assertIn('"judge": true', seen["p"])
         self.assertIn("taste here", seen["p"])
         self.assertEqual(seen["p"].count('"judge": true}'), 4)            # not Mum
-        self.assertEqual(sorted(c.args[0] for c in snooze.call_args_list), ["k0", "k1"])
+        self.assertEqual([c.args[2] for c in dismiss.call_args_list][:2], ["k0", "k1"])
+        self.assertEqual([c.args[0] for c in snooze.call_args_list], ["k1"])       # the one the swipe didn't take
         lines = [x[1] for x in post.call_args.args[2]]
         self.assertTrue(any(l.endswith("📰 Blind · s1") for l in lines))
         self.assertFalse(any("s0" in l or "s2" in l or "s3" in l for l in lines))
@@ -491,17 +495,19 @@ class NeverSnoozeChatsTests(unittest.TestCase):
         self.assertEqual([r["kind"] for r in recs], ["later", "ignore", "reply"])
 
     def test_an_app_in_summary_max_is_a_line_at_most(self):
-        """Owner, 2026-12-15: all Blind notifications on the summary at best, never a card."""
+        """Owner, 2026-12-15: all Blind notifications on the summary at best; 2026-12-31: but a rare top one."""
         from automations import actions
         recs = [{"kind": "later", "app": "Blind", "package": "com.teamblind.blind", "title": "Hot post",
                  "judged": True, "keep": "card"},
                 {"kind": "later", "app": "Blind", "package": "com.teamblind.blind", "title": "Ad",
                  "judged": True, "keep": "clear"},
+                {"kind": "later", "app": "Blind", "package": "com.teamblind.blind", "title": "Top",
+                 "judged": True, "keep": "top"},
                 {"kind": "act_now", "app": "Blind", "package": "com.teamblind.blind", "title": "Someone"},
                 {"kind": "act_now", "app": "WhatsApp", "package": "com.whatsapp", "title": "Dana"}]
         actions._cap_to_summary(recs, ["Blind"])
-        self.assertEqual([r.get("keep") for r in recs[:2]], ["summary", "clear"])
-        self.assertEqual([r["kind"] for r in recs[2:]], ["later", "act_now"])
+        self.assertEqual([r.get("keep") for r in recs[:3]], ["summary", "clear", "top"])
+        self.assertEqual([r["kind"] for r in recs[3:]], ["later", "act_now"])
 
     def test_telegram_summary_is_left_alone(self):
         """Telegram's summary (id 1) carries a chat's title; swiping it took the

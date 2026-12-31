@@ -38,7 +38,7 @@ Tick them off, or delete this file once they're done.
 ## Blind on the summary only
 
 - [x] (2026-12-15) Add "Blind" to `summary_max` under `[secretary]` in private.toml (as in private.example.toml).
-      Its posts then get a line on 🗂 at most, never a card of their own.
+      Its posts then get a line on 🗂 at most, never a card of their own (since 2026-12-31: except a rare top one).
 
 ## The way home and late buses
 
@@ -264,3 +264,15 @@ alert. No change to rules.toml.
 - [ ] Tap "🔄 Check": the card should say it's checking, then what it found, in about a minute.
 - [ ] Tap the card itself: its group opens, and the card is back in the shade without a sound.
 - [ ] When news of it comes, check that it says what's new. A repeat that came as news is worth a screenshot.
+
+## 📰 Blind: cleared and on one page (2026-12-31)
+
+Once merged: Blind's own notifications are swiped away as soon as they're saved, its posts share one page on 🗂, and
+only a rare top post gets a 📰 card, one a day at most. It uses the Tasker DISMISS task that's there already, and Blind
+in `summary_max` and in `[secretary.judge]`, so there's nothing to add. Not tried on the phone yet.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] Swipe away the Blind notifications that are in the shade already: only new ones are cleared.
+- [ ] When Blind next posts, its notification should go within a few seconds. If it stays, Tasker's swipe isn't
+      reaching it: a screenshot helps.
+- [ ] Too many cards, or a miss: say so. `tail var/secretary/judged.jsonl` shows what was decided for each post.
