@@ -175,6 +175,8 @@ from .group_cards import (  # noqa: F401
     group_digest,
     track,
     _tracked_card,
+    _check_tracked,
+    _tracked_looked,
     _family_group_summary,
     _groups_summary,
     _group_opener,

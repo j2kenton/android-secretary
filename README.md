@@ -21,8 +21,9 @@ What it does, in short:
   as cards; everything else at most a line.
 - **📌 Track** on a group card (a rally with no place yet, a fire, a road closed): for two
   days, anything new about it from any group the secretary reads comes as a card of its
-  own, with an alert, even from a channel whose news waits for the round-up. The card has
-  "↪ Forward", for whoever asked to be told, and "⏹ Stop".
+  own, with an alert, even from a channel whose news waits for the round-up. The card says when
+  it last looked and stays when you tap it. "🔄 Check" looks now, on the web too for a news
+  item; "↪ Forward" is for whoever asked to be told; "⏹ Stop" ends it.
 - **Urgent messages from family** open their chat and are said aloud through Do
   Not Disturb; "maybe urgent" gets the same silently, and anyone else in your
   contacts only a silent card, only when it's certainly urgent.
@@ -553,8 +554,10 @@ bin/automations resolve 2
 Data in `var/groups/`: assign.json, messages, log (every decision), questions.
 
 "📌 Track" on a card (`automations/tracking.py`, kept in `var/tracks.json`) adds that item to the digest's
-question for two days: any message adding something new to it is a card, whatever its group's profile. It doesn't
-search the web, so it hears only what those groups post. A card with a date to add, something to do or a question to
+question for two days: any message adding something new to it is a card, whatever its group's profile. By itself it
+hears only what those groups post. "🔄 Check" (`track check NID`) looks at their messages once more and, for an item
+from a "news" group only, searches the web through Claude, in a run with no other tools or connectors that is told
+just the news item: nothing a private group said. If one of the two can't be looked at, the card says so. A card with a date to add, something to do or a question to
 answer keeps its own buttons instead; a change to one of those comes as a 🔄 card anyway.
 
 ## WhatsApp chats

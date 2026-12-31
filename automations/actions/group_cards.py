@@ -379,31 +379,80 @@ def _texted_offers(senders) -> list[str]:
     return out
 
 
-def _tracked_card(r: dict, t: dict, was: str = "", quiet: bool = False) -> None:
-    """📌 What the owner tracks (tracking.py): the latest on it, to forward to anyone, and "⏹ Stop".
-    `r`: the message it comes from. `quiet`: only the card changes, after the tap on "📌 Track"."""
-    who = " · ".join(x for x in (r["group"], r.get("sender")) if x)
-    body = "\n".join([r["line"]] + [f"{dg.LTR}was: {was}"] * bool(was)
-                     + [f"{dg.LTR}{who}", f"{dg.LTR}📌 Tracking until {tracking.until(t)}"])
-    cards._own_card(t["nid"], f"📌 {r['title']}", body,
-                    [("↪ Forward", android.cmd_whatsapp_reply(f"{r['line']}\n\n{r['text']}", None)),
+def _tracked_card(t: dict, quiet: bool = False, busy: bool = False) -> None:
+    """📌 What the owner tracks (tracking.py), as it's kept there: the latest on it, to forward to anyone, when it
+    was last looked for, "🔄 Check" to look now, and "⏹ Stop". A tap opens where the latest came from and the card
+    stays (owner, 2026-12-31). `quiet`: no alert, for a card without news; `busy`: a check is running."""
+    who = " · ".join(x for x in (t["group"], t.get("sender")) if x)
+    if t.get("url"):
+        who = re.sub(r"^https?://(www\.)?|/.*$", "", t["url"])
+    looked = "🔄 Checking now, about a minute…" if busy else f"🔄 {t['checked']}" if t.get("checked") else ""
+    body = "\n".join([t["line"]] + ([f"{dg.LTR}was: {t['was']}"] if t.get("was") else [])
+                     + [f"{dg.LTR}{who}"] + [f"{dg.LTR}{looked}"] * bool(looked)
+                     + [f"{dg.LTR}📌 Tracking until {tracking.until(t)}"])
+    source = android.cmd_open_url(t["url"]) if t.get("url") else _open_group_button(t)[1]
+    cards._own_card(t["nid"], f"📌 {t['title']}", body,
+                    [("↪ Forward", android.cmd_whatsapp_reply(f"{t['line']}\n\n{t.get('text', '')}".strip(), None)),
+                     ("🔄 Check", f"(nohup {tracking.cmd('check', t['nid'])} >/dev/null 2>&1 &)"),
                      ("⏹ Stop", tracking.cmd("stop", t["nid"]))],
-                    opens=_open_group_button(r), alert_once=quiet)
+                    # Android takes a tapped card away: put back, silently
+                    on_tap=f"{source}; (nohup {tracking.cmd('show', t['nid'])} >/dev/null 2>&1 &)",
+                    priority="low" if quiet else "high", alert_once=quiet)
 
 
 def track(what: str, nid: str) -> bool:
-    """A group card's "📌 Track", and "⏹ Stop" on the card it becomes."""
+    """A group card's "📌 Track", and what the card it becomes can do: check, show (again), stop."""
     if what == "stop":
         found = tracking.stop(nid)
         android.toast("Stopped tracking it" if found else "It wasn't tracked any more")
         return found
-    t = tracking.start(nid)
+    if what == "start":
+        t = tracking.start(nid)
+        if not t:
+            android.toast("Can't track this one: its message isn't kept any more")
+            return False
+        _tracked_card(t, quiet=True)
+        android.toast(f"📌 Tracking: news of it comes as a card, until {tracking.until(t)}")
+        return True
+    t = tracking.live().get(nid)
     if not t:
-        android.toast("Can't track this one: its message isn't kept any more")
+        android.remove(nid)
+        android.toast("It isn't tracked any more")
         return False
-    _tracked_card(t, t, quiet=True)
-    android.toast(f"📌 Tracking: news of it comes as a card, until {tracking.until(t)}")
-    return True
+    if what == "show":
+        _tracked_card(t, quiet=True)
+        return True
+    return _check_tracked(t)
+
+
+def _check_tracked(t: dict) -> bool:
+    """🔄 Check: the card says it's looking, then what came of it, with an alert only for news."""
+    with tracking.checking(t["nid"]) as free:
+        if not free:
+            android.toast("Already checking")
+            return False
+        _tracked_card(t, quiet=True, busy=True)
+        done = None
+        try:
+            done = tracking.check(t["nid"])
+        finally:
+            left = done[0] if done else tracking.live().get(t["nid"])
+            if left:                                 # not when it was stopped meanwhile
+                _tracked_card(left, quiet=not (done and done[1]))
+    return bool(done)
+
+
+def _tracked_looked() -> None:
+    """The groups were just read with nothing new: a tracked card that's up says so now and then, silently. One
+    that was swiped away stays away until there's news."""
+    stale = tracking.stale()
+    if not stale:
+        return
+    up = {n.get("tag") for n in android.notifications() if n.get("packageName") == "com.termux.api"}
+    for nid in stale:
+        t = tracking.note(nid, f"{datetime.now():%H:%M} Your groups: nothing new")
+        if t and nid in up:
+            _tracked_card(t, quiet=True)
 
 
 def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None = None,
@@ -425,7 +474,7 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
                       [_open_group_button(r)], priority="default")
         t = tracking.live().get(r["nid"]) if r.get("tracked") else None
         if t:
-            _tracked_card(r, t, was=r["was"])
+            _tracked_card(t)
         elif r["do"] == "card":
             buttons = [("🔗 Open link", android.cmd_open_url(r["url"]))] if r["url"] else []
             target = next((t for p, t in ((groups or {}).get("forward") or {}).items()
@@ -464,6 +513,7 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
                 if not r.get("replies") and len(buttons) - any(cards._opens(*b) for b in buttons) < 3:
                     buttons.append(("📌 Track", tracking.cmd("start", r["nid"])))
                 cards._own_card(r["nid"], f"📣 {r['title']}", body, buttons, opens=_open_group_button(r))
+    _tracked_looked()
     if any(r["do"] == "summary" for r in decided):
         _groups_summary()
     if any(r["do"] == "ask" for r in decided):

@@ -26,6 +26,7 @@ from . import assistant, lanes
 from .paths import VAR, write_atomic
 
 CLAUDE = "/root/.local/bin/claude"
+WEB_TOOLS = ("WebSearch", "WebFetch")      # Claude's own; a run with them has nothing else (see ask)
 DISTRO = assistant.DISTRO
 PROOT_DISTRO = assistant.PROOT_DISTRO
 
@@ -119,6 +120,10 @@ def ask(prompt: str, tools: list[str], model: str = "", timeout: float = 120,
         raise ClaudeError(str(e)) from e
     connectors = bool(tools or require_tool)
     only_codex = any(t in assistant.CODEX_ONLY for t in tools)      # Claude's Gmail has no equal for it
+    if any(t in WEB_TOOLS for t in tools):
+        if any(t not in WEB_TOOLS for t in tools):      # pages are strangers' text: never next to mail or calendar
+            raise ClaudeError("a run that reads the web can't have other tools", untouched=True)
+        provider = "claude"
     if connectors and only_codex:
         provider = "codex"
         if until := assistant.codex_limited_until():
@@ -228,9 +233,11 @@ CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 def _ask_once(prompt: str, tools: list[str], model: str, timeout: float,
               connect_wait: float, effort: str = "") -> Answer:
     allowed = ["ToolSearch", *tools]
+    web = [t for t in tools if t in WEB_TOOLS]
     cmd = " ".join([
         "cd /tmp && DISABLE_AUTOUPDATER=1", CLAUDE, "-p", "--input-format stream-json",
-        "--tools ToolSearch", "--allowedTools", shlex.quote(" ".join(allowed)),
+        "--tools", ",".join(["ToolSearch", *web]), "--allowedTools", shlex.quote(" ".join(allowed)),
+        *(["--strict-mcp-config"] if web else []),       # no connectors loaded at all
         "--permission-mode dontAsk", "--model", shlex.quote(model),
         *(["--effort", shlex.quote(effort)] if effort else []),
         "--no-session-persistence", "--disable-slash-commands",

@@ -24,6 +24,7 @@ class TrackingTests(unittest.TestCase):
         self.patches += [mock.patch.object(tracking, "FILE", d / "tracks.json"),
                          mock.patch.object(actions.memory, "run_soon"),
                          mock.patch.object(actions.android, "jid_for", return_value="1@g.us"),
+                         mock.patch.object(actions.android, "notifications", return_value=[]),
                          mock.patch.object(actions.android, "toast")]
         started = [p.start() for p in self.patches]
         self.toast = started[-1]
@@ -63,7 +64,7 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(card.args[0], "📌 Rally at 12:00")
         self.assertEqual(card.kwargs["notif_id"], nid)
         self.assertTrue(card.kwargs["alert_once"])
-        self.assertEqual([b[0] for b in card.kwargs["buttons"]], ["↪ Forward", "⏹ Stop"])
+        self.assertEqual([b[0] for b in card.kwargs["buttons"]], ["↪ Forward", "🔄 Check", "⏹ Stop"])
         self.assertIn("Tracking until", card.args[1])
         self.assertIn("Tracking", self.toast.call_args.args[0])
 
@@ -124,6 +125,144 @@ class TrackingTests(unittest.TestCase):
         with mock.patch.object(groups.claude, "ask", return_value=Answer(json.dumps(RALLY), [], "")):
             [r] = groups.digest({"news": ".."})
         self.assertTrue(tracking.start(r["nid"])["telegram"])
+
+    # 🔄 Check -----------------------------------------------------------------------------------------------------
+
+    def check(self, nid, groups_say=None, web_says=None, output="https://news.example/a"):
+        """Tap 🔄 Check: the cards it posts and the runs it made, by whether they had the web."""
+        runs = {}
+
+        def ask(prompt, tools, **_):
+            runs["web" if tools else "groups"] = (prompt, tools)
+            said = web_says if tools else groups_say
+            if isinstance(said, Exception):
+                raise said
+            return Answer(json.dumps(said or {"new": False}), list(tools), output)
+        with mock.patch.object(tracking.claude, "ask", side_effect=ask), \
+             mock.patch.object(actions.android, "notify") as notify:
+            actions.track("check", nid)
+        return notify.call_args_list, runs
+
+    def later(self, group, text):
+        """A message that came after the item."""
+        at = (datetime.now() + timedelta(minutes=1)).strftime("%Y-%m-%d %H:%M")
+        groups.collect(group, "Dana", text)
+        rows = groups._read(groups.MESSAGES)
+        rows[-1]["at"] = at
+        groups._write(groups.MESSAGES, rows)
+
+    def test_a_check_with_nothing_new_says_so_silently(self):
+        nid, _ = self.track()
+        self.later("Building", "המים חזרו")
+        [busy, done], runs = self.check(nid)
+        self.assertIn("Checking now", busy.args[1])
+        self.assertRegex(done.args[1], r"\d\d:\d\d Checked your groups and the web: nothing new")
+        self.assertTrue(done.kwargs["alert_once"])
+        self.assertEqual(done.kwargs["priority"], "low")
+        self.assertEqual(set(runs), {"web", "groups"})
+
+    def test_the_web_is_told_the_news_item_and_nothing_a_private_group_said(self):
+        nid, _ = self.track()
+        self.later("Building", "הדוד של דנה התקלקל")
+        _, runs = self.check(nid)
+        self.assertIn("הדוד", runs["groups"][0])
+        self.assertNotIn("הדוד", runs["web"][0])
+        self.assertIn("עצרת", runs["web"][0])
+        tracking.update(nid, "Dana says it's by her flat", group="Building", text="x")
+        _, runs = self.check(nid)
+        self.assertNotIn("her flat", runs["web"][0])
+
+    def test_an_item_from_a_private_group_is_never_searched_for(self):
+        [card], _ = self.digest(RALLY | {"line": "The boiler is broken"}, group="Building", text="הדוד")
+        nid = card.kwargs["notif_id"]
+        with mock.patch.object(actions.android, "notify"):
+            actions.track("start", nid)
+        self.later("Building", "עוד הודעה")
+        [_, done], runs = self.check(nid)
+        self.assertEqual(set(runs), {"groups"})
+        self.assertIn("Checked your groups: nothing new", done.args[1])
+
+    def test_news_from_the_web_alerts_and_opens_its_page(self):
+        nid, _ = self.track()
+        [_, done], _ = self.check(nid, web_says={"new": True, "title": "At the square", "line": "It's at the square",
+                                                 "url": "https://news.example/a"})
+        self.assertEqual(done.args[0], "📌 At the square")
+        self.assertEqual((done.kwargs["priority"], done.kwargs["alert_once"]), ("high", False))
+        self.assertIn("was: Big rally", done.args[1])
+        self.assertIn("news.example", done.args[1])
+        self.assertIn("https://news.example/a", done.kwargs["on_tap"])
+        self.assertEqual(tracking.live()[nid]["line"], "It's at the square")
+
+    def test_a_page_it_never_saw_is_not_news(self):
+        nid, _ = self.track()
+        [_, done], _ = self.check(nid, web_says={"new": True, "title": "x", "line": "At the square",
+                                                 "url": "https://made.up/b"})
+        self.assertIn("couldn't check the web", done.args[1])
+        self.assertNotIn("At the square", done.args[1])
+
+    def test_what_could_not_be_checked_is_said(self):
+        nid, _ = self.track()
+        [_, done], _ = self.check(nid, web_says=tracking.claude.ClaudeError("down"))
+        self.assertIn("Checked your groups: nothing new; couldn't check the web", done.args[1])
+
+    def test_an_unreadable_answer_is_a_failed_look(self):
+        for text in ("", "nothing", "{}", '{"new": "no"}', '{"new": true}'):
+            with self.assertRaises(tracking.claude.ClaudeError):
+                tracking._found(text)
+
+    def test_stopped_during_the_check_no_card_comes_back(self):
+        nid, _ = self.track()
+        with mock.patch.object(tracking, "check", side_effect=lambda n: tracking.stop(n) and None), \
+             mock.patch.object(actions.android, "notify") as notify:
+            actions.track("check", nid)
+        self.assertEqual(notify.call_count, 1)               # only "Checking now"
+
+    def test_a_second_tap_while_checking_does_nothing(self):
+        nid, _ = self.track()
+        with tracking.checking(nid) as free:
+            self.assertTrue(free)
+            cards, runs = self.check(nid)
+        self.assertEqual((cards, runs), ([], {}))
+
+    def test_a_tap_on_the_card_puts_it_back_silently(self):
+        nid, card = self.track()
+        self.assertIn("track show " + nid, card.kwargs["on_tap"])
+        with mock.patch.object(actions.android, "notify") as notify:
+            self.assertTrue(actions.track("show", nid))
+        self.assertEqual(notify.call_args.kwargs["priority"], "low")
+        self.assertTrue(notify.call_args.kwargs["alert_once"])
+
+    def test_the_card_says_when_the_groups_were_last_read_if_it_is_up(self):
+        nid, _ = self.track()
+        shade = [{"packageName": "com.termux.api", "tag": nid}]
+        with mock.patch.object(actions.android, "notifications", return_value=shade):
+            [card], _ = self.digest({"i": 0, "do": "skip"}, text="משהו אחר")
+            self.assertIn("Your groups: nothing new", card.args[1])
+            self.assertEqual(card.kwargs["priority"], "low")
+            again, _ = self.digest({"i": 0, "do": "skip"}, text="ועוד משהו")
+            self.assertEqual(again, [])                      # not again within the half hour
+
+    def test_swiped_away_it_stays_away_without_news(self):
+        self.track()
+        cards, _ = self.digest({"i": 0, "do": "skip"}, text="משהו אחר")
+        self.assertEqual(cards, [])
+
+
+class WebRunTests(unittest.TestCase):
+    def test_a_web_run_has_no_connectors_and_nothing_else_beside_it(self):
+        from automations import claude
+        proc = mock.Mock(returncode=0)
+        proc.communicate.return_value = ("", "")
+        with mock.patch.object(claude.subprocess, "Popen", return_value=proc) as popen:
+            claude._ask_once("q", list(claude.WEB_TOOLS), "sonnet", 5, 0)
+            cmd = popen.call_args.args[0][-1]
+            self.assertIn("--tools ToolSearch,WebSearch,WebFetch", cmd)
+            self.assertIn("--strict-mcp-config", cmd)
+            claude._ask_once("q", [], "sonnet", 5, 0)
+            self.assertNotIn("Web", popen.call_args.args[0][-1])
+        with self.assertRaises(claude.ClaudeError):
+            claude.ask("q", ["WebSearch", "mcp__claude_ai_Gmail__search_threads"],
+                       config=claude.assistant.Settings(provider="claude"))
 
 
 if __name__ == "__main__":

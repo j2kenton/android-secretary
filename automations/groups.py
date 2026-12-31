@@ -782,7 +782,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
             elif ref["nid"] in tracking.live():     # 📌 tracked: always a card, whatever the group's profile
                 do = rec["do"] = "card"
                 rec.update(tracked=True, nid=ref["nid"], was=tracking.live()[ref["nid"]]["line"])
-                tracking.update(ref["nid"], rec["line"])
+                tracking.update(ref["nid"], rec["line"], **{k: rec[k] for k in ("title", "text", "group", "sender", "telegram")})
             elif _origin(ref, surfaced_rows) in ("summary", "daily") and "family" in (profile_of(m["group"]) or "").split(","):
                 # A family group's follow-up on something waiting for the owner is a
                 # card, even when the question itself went on the summary (a "still

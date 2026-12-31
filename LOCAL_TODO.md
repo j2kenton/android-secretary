@@ -259,5 +259,8 @@ phone yet.
 A group card has "📌 Track": for two days, news of it from any group the secretary reads comes as a card with an
 alert. No change to rules.toml.
 
-- [ ] Tap 📌 Track on a real group card: it should turn into a 📌 card with "↪ Forward" and "⏹ Stop".
+- [ ] Tap 📌 Track on a real group card: it should turn into a 📌 card with "↪ Forward", "🔄 Check" and
+      "⏹ Stop".
+- [ ] Tap "🔄 Check": the card should say it's checking, then what it found, in about a minute.
+- [ ] Tap the card itself: its group opens, and the card is back in the shade without a sound.
 - [ ] When news of it comes, check that it says what's new. A repeat that came as news is worth a screenshot.
