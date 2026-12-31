@@ -112,6 +112,12 @@ class SummaryTests(unittest.TestCase):
         self.assertTrue(self.notify.call_args.kwargs["alert_once"])     # back at once, quietly
         self.assertIn(" seen t b ", self.notify.call_args.kwargs["on_delete"] + " ")
 
+    def test_a_tap_on_one_with_no_source_shows_its_text_and_the_rest_come_back_first(self):
+        summaries.post("t", "Title", [("a", "one"), ("b", "two")])
+        tap = self.notify.call_args.kwargs["on_tap"]
+        self.assertIn(" seen t a >", tap.partition("termux-dialog")[0])     # not after: the dialog waits to be closed
+        self.assertIn("one", tap.partition("termux-dialog")[2])
+
     def test_a_huge_update_is_cut_and_page_gives_the_one_shown(self):
         summaries.post("t", "Title", [("a", "x" * 5000), ("b", "y")])
         self.assertTrue(self.shown()[0].endswith("… (cut)"))

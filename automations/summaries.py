@@ -163,11 +163,16 @@ def render(name: str, quiet: bool = False) -> None:
     cmd = f"{shlex.quote(str(ROOT / 'bin' / 'automations'))} seen {shlex.quote(name)} {shlex.quote(i)}"
     buttons = [tuple(meta["fwd"])] if meta.get("fwd") else []
     buttons.append(("Next ›" if len(pending) > 1 else "✓ Done", cmd))     # only this update; the originals are untouched
+    title = f"{st.get('title', name)} ({len(pending)})"
+    # Every tap marks this one seen and brings the rest back: Android takes a tapped card away, and one with no
+    # source to open (a channel whose chat isn't known) had no such step, so a tap hid 17 (owner, 2026-12-31).
+    # That one shows its text; the rest come back first, since the dialog waits until it's closed.
+    back = f"({cmd} >/dev/null 2>&1 &)"
     opener = meta.get("open") or st.get("on_tap")
-    on_tap = f"{opener}; ({cmd} >/dev/null 2>&1 &)" if opener else None      # this one seen, the rest come back
-    android.notify(f"{st.get('title', name)} ({len(pending)})", dg.LTR + line,
+    on_tap = f"{opener}; {back}" if opener else f"{back}; {android.cmd_show_text(title, dg.LTR + line)}"
+    android.notify(title, dg.LTR + line,
                    notif_id=nid, priority=st.get("priority", "low"), on_tap=on_tap, buttons=buttons,
-                   on_delete=f"({cmd} >/dev/null 2>&1 &)", alert_once=quiet)
+                   on_delete=back, alert_once=quiet)
 
 
 def mark_seen(name: str, ids: list[str]) -> None:
