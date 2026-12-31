@@ -67,7 +67,7 @@ class GroupCardTests(unittest.TestCase):
     def test_other_cards_are_as_before(self):
         remind, own = self.post()
         remind.assert_not_called()
-        self.assertEqual([b[0] for b in own.call_args.args[3]], ["💬 Open chat"])
+        self.assertEqual([b[0] for b in own.call_args.args[3]], ["💬 Open chat", "📌 Track"])
 
 
 if __name__ == "__main__":

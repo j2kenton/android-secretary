@@ -100,7 +100,7 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
                    alert_once=alert_once)
 
 
-KEEPS = ("🔄", "↪")                      # buttons that leave the card up
+KEEPS = ("🔄", "↪", "📌")                # buttons that leave the card up (📌: it turns into the tracked one)
 
 
 _OPENS = re.compile(r"(^|\s)Open\b|^(🗺|👁|📧|🔗)|\bView\b|\bRoutes\b", re.I)

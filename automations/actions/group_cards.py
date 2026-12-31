@@ -20,6 +20,7 @@ from .. import memory
 from .. import forward
 from .. import edits
 from .. import summaries
+from .. import tracking
 from .. import mail_review
 from .. import calendars as cal
 from . import cards, chat_cards
@@ -378,6 +379,33 @@ def _texted_offers(senders) -> list[str]:
     return out
 
 
+def _tracked_card(r: dict, t: dict, was: str = "", quiet: bool = False) -> None:
+    """📌 What the owner tracks (tracking.py): the latest on it, to forward to anyone, and "⏹ Stop".
+    `r`: the message it comes from. `quiet`: only the card changes, after the tap on "📌 Track"."""
+    who = " · ".join(x for x in (r["group"], r.get("sender")) if x)
+    body = "\n".join([r["line"]] + [f"{dg.LTR}was: {was}"] * bool(was)
+                     + [f"{dg.LTR}{who}", f"{dg.LTR}📌 Tracking until {tracking.until(t)}"])
+    cards._own_card(t["nid"], f"📌 {r['title']}", body,
+                    [("↪ Forward", android.cmd_whatsapp_reply(f"{r['line']}\n\n{r['text']}", None)),
+                     ("⏹ Stop", tracking.cmd("stop", t["nid"]))],
+                    opens=_open_group_button(r), alert_once=quiet)
+
+
+def track(what: str, nid: str) -> bool:
+    """A group card's "📌 Track", and "⏹ Stop" on the card it becomes."""
+    if what == "stop":
+        found = tracking.stop(nid)
+        android.toast("Stopped tracking it" if found else "It wasn't tracked any more")
+        return found
+    t = tracking.start(nid)
+    if not t:
+        android.toast("Can't track this one: its message isn't kept any more")
+        return False
+    _tracked_card(t, t, quiet=True)
+    android.toast(f"📌 Tracking: news of it comes as a card, until {tracking.until(t)}")
+    return True
+
+
 def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None = None,
                  calendars: dict | None = None, **_):
     """New messages from watched groups -> important ones get a card each,
@@ -395,7 +423,10 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
             who = " · ".join(x for x in (r["group"], r["sender"]) if x)
             cards._own_card(r["nid"], f"🔄 {r['title']}", f"{r['line']}\n{dg.LTR}was: {r['was']}\n{dg.LTR}{who}",
                       [_open_group_button(r)], priority="default")
-        if r["do"] == "card":
+        t = tracking.live().get(r["nid"]) if r.get("tracked") else None
+        if t:
+            _tracked_card(r, t, was=r["was"])
+        elif r["do"] == "card":
             buttons = [("🔗 Open link", android.cmd_open_url(r["url"]))] if r["url"] else []
             target = next((t for p, t in ((groups or {}).get("forward") or {}).items()
                            if p in (grp.profile_of(r["group"]) or "").split(",")), None)
@@ -429,6 +460,9 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
                 cards._card_with_reminders(r["nid"], f"📣 {r['title']}", body, buttons, "high", which=("evening", "morning"),
                                      opens=_open_group_button(r), deadline=deadline, said=said)
             else:
+                # 📌 for news that may go on (not a question to answer), where there's room: one opener is the tap
+                if not r.get("replies") and len(buttons) - any(cards._opens(*b) for b in buttons) < 3:
+                    buttons.append(("📌 Track", tracking.cmd("start", r["nid"])))
                 cards._own_card(r["nid"], f"📣 {r['title']}", body, buttons, opens=_open_group_button(r))
     if any(r["do"] == "summary" for r in decided):
         _groups_summary()

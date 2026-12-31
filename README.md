@@ -19,6 +19,10 @@ What it does, in short:
 - **Morning summary** (and one when a quiet time ends): one card, one line per thing waiting.
 - **School and community groups you keep silent**: what you must act on, dated,
   as cards; everything else at most a line.
+- **📌 Track** on a group card (a rally with no place yet, a fire, a road closed): for two
+  days, anything new about it from any group the secretary reads comes as a card of its
+  own, with an alert, even from a channel whose news waits for the round-up. The card has
+  "↪ Forward", for whoever asked to be told, and "⏹ Stop".
 - **Urgent messages from family** open their chat and are said aloud through Do
   Not Disturb; "maybe urgent" gets the same silently, and anyone else in your
   contacts only a silent card, only when it's certainly urgent.
@@ -547,6 +551,11 @@ bin/automations resolve 2
 ```
 
 Data in `var/groups/`: assign.json, messages, log (every decision), questions.
+
+"📌 Track" on a card (`automations/tracking.py`, kept in `var/tracks.json`) adds that item to the digest's
+question for two days: any message adding something new to it is a card, whatever its group's profile. It doesn't
+search the web, so it hears only what those groups post. A card with a date to add, something to do or a question to
+answer keeps its own buttons instead; a change to one of those comes as a 🔄 card anyway.
 
 ## WhatsApp chats
 

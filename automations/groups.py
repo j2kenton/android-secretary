@@ -28,6 +28,7 @@ from . import script
 from . import owner
 from . import memory
 from . import said as say
+from . import tracking
 from .redact import redact
 from .school import _read, _write, clean
 
@@ -689,6 +690,8 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
     surfaced_rows = [s for s in _read(SURFACED) if s["at"] >= cutoff and s.get("nid")][-40:]
     refs = {f"s{n}": r for n, r in enumerate(surfaced_rows)}
     surfaced = [f"{k}: [{r['group']}, {r['at']}] {r['line']}" for k, r in refs.items()]
+    tracked, tracked_refs = tracking.prompt(tracking.live())     # 📌 what the owner waits to hear more about
+    refs.update(tracked_refs)
     context: dict[int, dict] = {}            # a talking group's first message here: what it said before
     for i, m in enumerate(new):
         if remembered(m["group"]) and not any(new[k]["group"] == m["group"] for k in context):
@@ -714,7 +717,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
     times_parts = PRAYER_TIMES if prayer_times else NO_PRAYER_TIMES
     ans = claude.ask(DIGEST.format(when=say.PROMPT, now=now.strftime("%A %Y-%m-%d %H:%M"), offer_rules=offer_rules, about=owner.about(),
                                    profiles="\n".join(f"- {p}: {describe(p, profiles)}" for p in sorted(used)),
-                                   surfaced="\n".join(f"- {s}" for s in surfaced) or "(nothing)",
+                                   surfaced=("\n".join(f"- {s}" for s in surfaced) or "(nothing)") + tracked,
                                    **{k: v.format(shabbat=shabbat_of(now.strftime("%Y-%m-%d %H:%M")), times=listed)
                                       for k, v in times_parts.items()},
                                    messages=listing) + owner.style(), [], model=model, connect_wait=0)
@@ -776,6 +779,10 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
             ref = refs.get(str(d.get("ref", "")))
             if not ref or not rec["line"]:
                 do = rec["do"] = "skip"             # nothing real to update
+            elif ref["nid"] in tracking.live():     # 📌 tracked: always a card, whatever the group's profile
+                do = rec["do"] = "card"
+                rec.update(tracked=True, nid=ref["nid"], was=tracking.live()[ref["nid"]]["line"])
+                tracking.update(ref["nid"], rec["line"])
             elif _origin(ref, surfaced_rows) in ("summary", "daily") and "family" in (profile_of(m["group"]) or "").split(","):
                 # A family group's follow-up on something waiting for the owner is a
                 # card, even when the question itself went on the summary (a "still
@@ -791,7 +798,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
             else:
                 rec["nid"], rec["was"] = ref["nid"], ref["line"]
         offer = _clean_offer(d.get("offer"))
-        if offer and do != "update":
+        if offer and do != "update" and not rec.get("tracked"):
             # Offers sent to everyone: the owner's rule decides, not the profile.
             do = rec["do"] = judge_offer(offer, m["group"], offers, seen_texts, now.date())
             rec["line"] = _offer_line(clip(rec["line"] or offer["name"], 120), offer)
@@ -819,6 +826,7 @@ def digest(profiles: dict, model: str = "sonnet", kids: str = "", texted: list[s
             with open(SURFACED, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"at": datetime.now().strftime("%Y-%m-%d %H:%M"), "line": rec["line"],
                                     "do": do, "group": m["group"], "url": rec["url"], "nid": rec["nid"],
+                                    "title": rec["title"], **({"telegram": True} if rec["telegram"] else {}),
                                     "text": m["text"],         # the whole message: what a forward sends
                                     **({"replaces": rec["replaces"]} if rec.get("replaces") else {})},
                                    ensure_ascii=False) + "\n")

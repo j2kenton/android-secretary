@@ -253,3 +253,11 @@ phone yet.
 - [ ] After a shop's or a bank's text arrives, check it shows as read in Messages, and look in the log:
       `grep -E "marked read|mark read|button on this" var/automations.log | tail -20`
 - [ ] Texts swiped away before this stay unread: clear those once in Messages itself.
+
+## 📌 Track this (2026-12-31)
+
+A group card has "📌 Track": for two days, news of it from any group the secretary reads comes as a card with an
+alert. No change to rules.toml.
+
+- [ ] Tap 📌 Track on a real group card: it should turn into a 📌 card with "↪ Forward" and "⏹ Stop".
+- [ ] When news of it comes, check that it says what's new. A repeat that came as news is worth a screenshot.

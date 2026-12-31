@@ -224,7 +224,7 @@ class GroupTests(unittest.TestCase):
         bus, bikes = (c.args[3] for c in card.call_args_list)
         self.assertEqual([b[0] for b in bus], ["📋 Copy “כן, הגיעה”", "📋 Copy “עוד לא”"])
         self.assertIn("1@g.us", bus[0][1])
-        self.assertEqual([b[0] for b in bikes], ["↪ Forward to Dana"])
+        self.assertEqual([b[0] for b in bikes], ["↪ Forward to Dana", "📌 Track"])
 
     def test_reply_buttons_show_what_tells_the_replies_apart(self):
         """Two answers starting alike looked like the same button once cut off (2026-11-23)."""
@@ -248,7 +248,7 @@ class GroupTests(unittest.TestCase):
              mock.patch.object(actions.cards, "_own_card") as card:
             actions.group_digest({}, groups={"profiles": {}, "forward": {"news": "Dana"}})
         buttons = card.call_args.args[3]
-        self.assertEqual([b[0] for b in buttons], ["↪ Forward to Dana", "💬 Open in Telegram"])
+        self.assertEqual([b[0] for b in buttons], ["↪ Forward to Dana", "💬 Open in Telegram", "📌 Track"])
         self.assertIn("wa.me/972500000000", buttons[0][1])
 
     def test_sweep_clears_leftovers_from_handled_groups_only(self):

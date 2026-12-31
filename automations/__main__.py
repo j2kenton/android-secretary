@@ -181,6 +181,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("claude-last", help="the Claude Code conversation bin/claude-session resumes: folder and id")
     es = sub.add_parser("ensemble-snooze", help="the Ensemble card's 💤 button: no card until then; then a card only if still needed")
     es.add_argument("minutes", type=float, nargs="?", default=60)
+    tk = sub.add_parser("track", help="a group card's 📌 Track button (news of it comes as a card), or its ⏹ Stop")
+    tk.add_argument("what", choices=("start", "stop"))
+    tk.add_argument("nid")
     ar = sub.add_parser("arrivals", help="the record of each day's first arrival (rule action arrival_log)")
     ar.add_argument("label", nargs="?", help="only labels containing this")
     ar.add_argument("--days", type=int, help="only the last N days")
@@ -375,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         android.remove("ensemble")
         android.toast(f"Ensemble: I'll check again at {datetime.fromtimestamp(until):%H:%M}")
         return 0
+    if a.cmd == "track":                       # from a tap: no config needed
+        from . import actions
+        return 0 if actions.track(a.what, a.nid) else 1
     if a.cmd == "arrivals":                    # no config needed
         from . import arrivals
         print(arrivals.report(a.label, a.days))
