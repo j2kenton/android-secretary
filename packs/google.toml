@@ -41,7 +41,8 @@ copy_cfg = "@calendar_copy"
 
 # ☀️ The morning pass ends with a brief: a line on the day and the two things most
 # worth doing (each keeps its own card), then 📨 the emails that need your reply or
-# action, most pressing first (inbox = true; Gmail, read only). Tapping it opens the first.
+# action, most pressing first (inbox = true; Gmail, read only). A tap opens all of it in a pop-up; "📋 Copy" copies
+# all of it and "📝 Plan" puts the background and a plan for the day in a Google Doc. See automations/dayplan.py.
 [[rule]]
 name = "morning-brief"
 source = "clock"

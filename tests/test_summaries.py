@@ -121,6 +121,7 @@ class SummaryTests(unittest.TestCase):
     def test_a_huge_update_is_cut_and_page_gives_the_one_shown(self):
         summaries.post("t", "Title", [("a", "x" * 5000), ("b", "y")])
         self.assertTrue(self.shown()[0].endswith("… (cut)"))
+        self.assertIn("x" * 5000, self.notify.call_args.kwargs["on_tap"])          # its pop-up has all of it
         self.assertEqual(summaries.page([["a", "x", {}], ["b", "y", {}]]), [("a", "x")])
         self.assertEqual(summaries.page([]), [])
 

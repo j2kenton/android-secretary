@@ -157,7 +157,7 @@ def render(name: str, quiet: bool = False) -> None:
         return
     i, line = pending[0][0], pending[0][1]
     meta = pending[0][2] if len(pending[0]) > 2 else {}
-    line = meta.get("body") or line             # the summary, then the whole text
+    line = whole = meta.get("body") or line     # the summary, then the whole text
     if len(line) > MAX_CHARS:
         line = line[:MAX_CHARS - 8] + "… (cut)"
     cmd = f"{shlex.quote(str(ROOT / 'bin' / 'automations'))} seen {shlex.quote(name)} {shlex.quote(i)}"
@@ -169,7 +169,7 @@ def render(name: str, quiet: bool = False) -> None:
     # That one shows its text; the rest come back first, since the dialog waits until it's closed.
     back = f"({cmd} >/dev/null 2>&1 &)"
     opener = meta.get("open") or st.get("on_tap")
-    on_tap = f"{opener}; {back}" if opener else f"{back}; {android.cmd_show_text(title, dg.LTR + line)}"
+    on_tap = f"{opener}; {back}" if opener else f"{back}; {android.cmd_show_text(title, dg.LTR + whole)}"
     android.notify(title, dg.LTR + line,
                    notif_id=nid, priority=st.get("priority", "low"), on_tap=on_tap, buttons=buttons,
                    on_delete=back, alert_once=quiet)

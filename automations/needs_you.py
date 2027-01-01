@@ -95,8 +95,3 @@ def lines(found: list[dict], ltr: str = "") -> list[str]:
         by = f" (by {datetime.fromisoformat(i['by']):%a %d/%m})" if i["by"] else ""
         out.append(f"{ltr}• {i['who']}: {i['what']}{by}")
     return out
-
-
-def url(found: list[dict]) -> str:
-    """Where the brief's tap goes: the first email (Gmail)."""
-    return f"https://mail.google.com/mail/u/0/#all/{found[0]['thread']}" if found else ""

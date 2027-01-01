@@ -39,7 +39,7 @@ class NeedsYouTests(unittest.TestCase):
         self.assertIn("Read only: never change anything", prompt)
         self.assertTrue(all("search" in t or "get_" in t for t in tools))   # no send, label, archive or delete
 
-    def test_on_the_brief_and_its_tap_opens_the_first(self):
+    def test_on_the_brief_and_in_its_pop_up(self):
         proposals.STATE.unlink(missing_ok=True)
         with mock.patch.object(proposals, "calendar_rows", return_value=[]), \
              mock.patch.object(proposals.claude, "ask", return_value=Answer("A quiet Sunday.", [], "")), \
@@ -49,7 +49,9 @@ class NeedsYouTests(unittest.TestCase):
         lines = [l.lstrip("\u200e") for l in notify.call_args.args[1].splitlines()]
         self.assertEqual(lines[-4:], ["📨 Needs you:", "• Dana, Example Co: Pick an interview slot (by Tue 22/12)",
                                       "• The school: Sign the trip form", "• Landlord: Confirm the plumber's visit"])
-        self.assertIn("#all/18c0ffee00aa11", notify.call_args.kwargs["on_tap"])
+        tap = notify.call_args.kwargs["on_tap"]                     # not one email: there's a lot on it (owner, 2027-01-01)
+        self.assertNotIn("mail.google.com", tap)
+        self.assertIn("• The school: Sign the trip form", tap)
 
     def test_off_unless_asked_for(self):
         proposals.STATE.unlink(missing_ok=True)

@@ -792,14 +792,21 @@ def cmd_open_in(url: str, package: str = "") -> str:
     return f"{BIN}/am start --user 0 -a android.intent.action.VIEW -d {shlex.quote(url)} -p {shlex.quote(package)}"
 
 
+POPUP_MAX = 6000                       # a command carries the text twice, and Termux:API takes 64 KB at most
+COPY, DISMISS = "📋 Copy", "✖️ Dismiss"
+
+
 def cmd_show_text(title: str, text: str) -> str:
-    """The whole of a card's text in a dialog (a card shows only so much). Termux's dialog always has
-    Yes and No (owner, 2026-12-15: "it has a yes/no, but I don't know what it's supposed to do"), so
-    the text says what they do: Yes copies the text, No closes it."""
-    body = text.strip()[:3000]
-    shown = f"{body}\n\n(Yes copies this text. No closes it.)"
-    return (f"case \"$({BIN}/termux-dialog confirm -t {shlex.quote(title[:80])} -i {shlex.quote(shown)})\" in "
-            f"*'\"yes\"'*) {cmd_copy(body)};; esac")
+    """The whole of a card's text in a pop-up (a card shows only so much), with Copy and Dismiss under it (owner,
+    2027-01-01: "Instead of 'yes,' we should say 'copy'"). The buttons of Termux's confirm dialog are always Yes
+    and No; its sheet, which slides up from the bottom, takes our own words, so the text is its first row (a sheet
+    has no title) and those two are the rest. A tap on the text, outside it, or Back closes it, like Dismiss."""
+    body = text.strip().rstrip("\n \u200e")
+    if len(body) > POPUP_MAX:
+        body = body[:POPUP_MAX] + "…"
+    rows = ",".join(r.replace(",", "\\,") for r in (f"{title[:80]}\n\n{body}", COPY, DISMISS))   # commas part the rows
+    return (f"case \"$({BIN}/termux-dialog sheet -v {shlex.quote(rows)})\" in "
+            f"*'\"{COPY}\"'*) {cmd_copy(body)};; esac")
 
 
 def cmd_copy(text: str) -> str:

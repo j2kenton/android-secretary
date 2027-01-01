@@ -30,6 +30,7 @@ from .. import waiting
 from .. import needs_you
 from .. import reminders
 from .. import tomorrow
+from .. import dayplan
 from .. import location
 from .. import weather as wx
 from .. import urgent as urg
@@ -389,8 +390,8 @@ def _sessions_checked(cals: dict, sessions_cfg: dict | None, now: datetime | Non
 def morning_brief(cals: dict, google: dict, sessions_cfg: dict | None = None, inbox: bool = False) -> None:
     """☀️ Like Duet's morning note: a line on the day, today's sessions checked, then the two things most
     worth doing, soonest first (each still has its own card with its buttons), and with `inbox` the emails
-    that need a reply or action, ranked (📨, needs_you.py; owner, 2026-12-19, after Muse). Tapping it opens
-    the first of those emails."""
+    that need a reply or action, ranked (📨, needs_you.py; owner, 2026-12-19, after Muse). Its tap and buttons
+    are day_card's: all of it in a pop-up, 📋 Copy and 📝 Plan."""
     day, items = proposals.brief(cals, google)
     checked = _sessions_checked(cals, sessions_cfg)
     mail = needs_you.check([p["title"] for p in items]) if inbox else []
@@ -398,20 +399,105 @@ def morning_brief(cals: dict, google: dict, sessions_cfg: dict | None = None, in
         return
     lines = ([day] if day else []) + checked
     for p in items[:2]:
-        lines.append(f"{dg.LTR}• {p['title']}: {p['why'][:110]}")
+        why = p["why"] if len(p["why"]) <= 110 else p["why"][:110].rstrip() + "…"
+        lines.append(f"{dg.LTR}• {p['title']}: {why}")
     if len(items) > 2:
-        lines.append(f"{dg.LTR}+{len(items) - 2} more on their own cards")
+        lines.append(f"{dg.LTR}+{len(items) - 2} more: tap for all of it")
     lines += needs_you.lines(mail, dg.LTR)
-    tap = android.cmd_open_url(needs_you.url(mail)) if mail else None
-    cards._own_card("morning-brief", "☀️ Good morning", "\n".join(lines), priority="default", on_tap=tap)
+    full = ([day] if day else []) + checked
+    for p in items:
+        full += ["", f"{dg.LTR}• {p['title']}", *_proposal_details(p)]
+    if mail:
+        full += ["", *needs_you.lines(mail, dg.LTR)]
+    today = datetime.now()
+    rows = proposals.calendar_rows(today.replace(hour=0, minute=0), cals, google, days=1)
+    day_card("morning-brief", "☀️ Good morning", "\n".join(lines), "\n".join(full).strip(), today.date(),
+             calendar=proposals._calendar_text(rows) if rows is not None else "", items=items, mail=mail)
+
+
+def _proposal_details(p: dict) -> list[str]:
+    """A proposal's lines under its title in the morning pop-up: when, why, and the news since."""
+    def at(k):
+        return f"{datetime.fromisoformat(p[k]):%a %d/%m %H:%M}"
+    when = f"📅 {_span(p['old_start'], p['old_end'])} → {_span(p['start'], p['end'])}" if p.get("old_start") and p.get("old_end") \
+        else f"📅 {_span(p['start'], p['end'])}" if p.get("start") and p.get("end") \
+        else f"🕒 By {at('due')}" if p.get("due") else ""
+    news = [f"🆕 {datetime.fromisoformat(u['at']):%a %H:%M}: {u['note']}" for u in p.get("updates", [])]
+    return [dg.LTR + l for l in (when, p["why"], *news) if l]
+
+
+def day_card(nid: str, title: str, text: str, full: str, day, **made_from) -> None:
+    """A card about a whole day, with more in it than a card shows (owner, 2027-01-01; dayplan.py): a tap opens
+    `full` in the pop-up and the card stays; 📋 Copy copies `full`; 📝 Plan puts the background and a plan for the
+    day in a Google Doc. `made_from`: as dayplan.save takes it."""
+    _day_post(dayplan.save(nid, title, text, full, day, **made_from))
+
+
+def _day_tap(d: dict) -> str:
+    # Android takes a tapped card away: put back, silently, before the pop-up, which waits until it's closed
+    return f"(nohup {dayplan.cmd('show', d['nid'])} >/dev/null 2>&1 &); {android.cmd_show_text(d['title'], d['full'])}"
+
+
+def _day_post(d: dict, quiet: bool = False) -> None:
+    """The card as it stands: the day's, or 📄 once its plan is ready."""
+    title, text = d["title"], d["text"]
+    buttons = [("📅 Calendar", d["opens"])] if d["opens"] else []
+    buttons.append((android.COPY, dayplan.cmd_copy(d["nid"])))
+    if d["doc"]:
+        title = f"📄 Plan ready: {dayplan.label(d)}"
+        text = f"{d['summary'] or 'The plan and the background are in a Google Doc.'}\n{dg.LTR}Nothing was sent or paid."
+        buttons.append(("📄 Open plan", android.cmd_open_url(d["doc"])))
+    else:
+        buttons.append(("📝 Plan", f"(nohup {dayplan.cmd('plan', d['nid'])} >/dev/null 2>&1 &)"))
+    cards._own_card(d["nid"], title, text, buttons, priority="default", on_tap=_day_tap(d), alert_once=quiet, stays=True)
+
+
+def day_show(nid: str) -> int:
+    """A tapped day card, back in its place. Not while its plan is being made: the 🔄 card is there then."""
+    d = dayplan.load(nid)
+    with dayplan.alone(nid) as idle:
+        pass
+    if d and idle:
+        _day_post(d, quiet=True)
+    return 0 if d else 1
+
+
+def day_plan(nid: str) -> int:
+    """📝 Plan: a 🔄 card at once, then the same card with 📄 Open plan, or why there's no plan and ↻ Try again."""
+    d = dayplan.load(nid)
+    if not d:
+        android.toast("That summary isn't stored any more")
+        return 1
+    with dayplan.alone(nid) as mine:
+        if not mine:
+            android.toast("Already planning it")
+            return 0
+        cards._in_progress(nid, "Planning", dayplan.label(d), "Gathering the background on everything in it into a "
+                           "Google Doc, with a plan for the day. Nothing is sent or paid.",
+                           on_tap=android.cmd_show_text(d["title"], d["full"]), again=_later(dayplan.cmd("plan", nid)))
+        try:
+            d = d if d["doc"] else dayplan.make(d)     # made already, when only its card never came
+            why = "" if d["doc"] else d.get("note", "")
+        except Exception as e:                   # noqa: BLE001  a card always says what happened
+            log.warning("day plan: %s failed: %s", nid, e)
+            why = str(e)[:150] if isinstance(e, claude.ClaudeError) else "Something went wrong."
+        if d["doc"]:
+            _day_post(d)
+            return 0
+        cards._own_card(nid, f"⚠️ No plan made: {dayplan.label(d)}", why,
+                        [(android.COPY, dayplan.cmd_copy(nid)),
+                         ("↻ Try again", f"(nohup {dayplan.cmd('plan', nid)} >/dev/null 2>&1 &)")],
+                        priority="default", on_tap=_day_tap(d), stays=True)
+        return 1
 
 
 def evening_summary(event, calendars: dict | None = None, sessions_cfg: dict | None = None,
                     weather: dict | None = None, **_) -> None:
     """🌆 The evening before (owner, 2026-12-29): what's on tomorrow, like the morning's cards: a line on the
     day, the weather, then what's in the calendar, with the sessions checked against their email (tomorrow.py).
-    `weather`: {lat, lon}, else [location]. Tapping it opens the calendar at the first event. Not in a quiet time,
-    nor when tomorrow is one (Friday), nor when the 🌙 after-quiet summary already told tomorrow (Saturday)."""
+    `weather`: {lat, lon}, else [location]. Its tap and buttons are day_card's, and 📅 Calendar opens the calendar
+    at the first event (what the tap does when there's nothing on). Not in a quiet time, nor when tomorrow is one
+    (Friday), nor when the 🌙 after-quiet summary already told tomorrow (Saturday)."""
     cals = {k: v for k, v in (calendars or {}).items() if isinstance(v, int)}
     now = datetime.now()
     day = now.date() + timedelta(days=1)
@@ -431,9 +517,15 @@ def evening_summary(event, calendars: dict | None = None, sessions_cfg: dict | N
                 out.append(wx.check(*place, now=noon.replace(hour=6), morning=True)["line"].replace("yesterday", "today"))
             except wx.WeatherError as e:
                 log.warning("evening summary: weather check failed: %s", e)
-        out = [dg.LTR + l for l in out if l] + tomorrow.lines(day, rows, _tomorrow_checked(cals, sessions_cfg, now), dg.LTR)
-        cards._own_card(tomorrow.NID, f"🌆 Tomorrow, {day:%a %d/%m}", "\n".join(out), priority="default",
-                        on_tap=tomorrow_tap(day, rows))
+        top, checked = [dg.LTR + l for l in out if l], _tomorrow_checked(cals, sessions_cfg, now)
+        found = tomorrow.lines(day, rows, checked, dg.LTR)
+        title, text = f"🌆 Tomorrow, {day:%a %d/%m}", "\n".join(top + found)
+        if rows or len(found) > 1:
+            full = "\n".join(top + tomorrow.lines(day, rows, checked, dg.LTR, full=True))
+            day_card(tomorrow.NID, title, text, full, day, items=proposals.on(day), opens=tomorrow_tap(day, rows),
+                     calendar=proposals._calendar_text(rows) if rows is not None else "")
+        else:                                   # nothing on, or the calendar couldn't be read: nothing to plan
+            cards._own_card(tomorrow.NID, title, text, priority="default", on_tap=tomorrow_tap(day, rows))
         if rows is not None:
             tomorrow.mark_told(day)
 

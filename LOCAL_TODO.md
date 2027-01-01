@@ -286,3 +286,19 @@ the notification's icon, until the card says how it went. No change to rules.tom
 - [ ] Look at the icon while something is under way: Samsung may show the app's own icon on the card and the arrows
       only in the status bar. The 🔄 in the title is there either way.
 - [ ] Cards tracked before the update change at their next check, or after "🔄 Check".
+
+## 📝 The day's card: all of it on a tap, Copy and Plan (2027-01-01)
+
+Once merged: a tap on "☀️ Good morning" or "🌆 Tomorrow" opens all of it in a pop-up, 📋 Copy copies all of it, and
+📝 Plan puts the background and a plan for the day in a Google Doc. Every pop-up now ends with Copy and Dismiss
+instead of Yes and No. No change to rules.toml. Not tried on the phone yet, nor with a real assistant's plan.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`. A card already in the shade stays as it was; for a new one
+      now, not in a quiet time: `bin/automations fire morning-brief`.
+- [ ] Tap the card: a sheet slides up with the text, then "📋 Copy" and "✖️ Dismiss". Look at how it reads: its letters
+      are bigger than the old dialog's, and for a long text the two choices are at the end, after scrolling.
+- [ ] Close it: the card should be back in the shade without a sound.
+- [ ] Tap 📝 Plan: "🔄 Planning", then "📄 Plan ready" with 📄 Open plan. It reads every email behind the card, so it
+      can take several minutes.
+- [ ] In the doc, tap a link to an email. Gmail on this phone has crashed or opened the inbox on links to one email,
+      so each email's sender, subject and date are written next to it, to search for.

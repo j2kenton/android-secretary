@@ -178,6 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     ca.add_argument("--minutes", type=int, default=30)
     ca.add_argument("--location", default="")
     ca.add_argument("--calendar", choices=("Personal", "Family"), default="", help="unset: judged from the event")
+    dc = sub.add_parser("day-card", help="the ☀️ or 🌆 card's 📝 Plan (a Google Doc with the background), or the card again")
+    dc.add_argument("what", choices=("plan", "show"))
+    dc.add_argument("nid")
     sub.add_parser("claude-last", help="the Claude Code conversation bin/claude-session resumes: folder and id")
     es = sub.add_parser("ensemble-snooze", help="the Ensemble card's 💤 button: no card until then; then a card only if still needed")
     es.add_argument("minutes", type=float, nargs="?", default=60)
@@ -348,6 +351,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.answer == "start":
             return actions.proposal_start(a.id)
         return actions.proposal_do(a.id) if a.answer == "do" else actions.proposal_undo(a.id)
+    if a.cmd == "day-card":                    # from a tap: no config needed
+        from . import actions
+        return actions.day_plan(a.nid) if a.what == "plan" else actions.day_show(a.nid)
     if a.cmd == "idea":                        # from a tap: no config needed
         from . import actions, android, built, ideas
         if a.answer == "yes":

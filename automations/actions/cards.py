@@ -74,8 +74,8 @@ def _sides(buttons) -> list[tuple[str, str]]:
 
 def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = (),
               priority: str = "high", on_tap: str | None = None, opens: tuple[str, str] | None = None,
-              alert_once: bool = False, icon: str | None = None) -> None:
-    """One item, one card. Each button also removes the card. No "hide" button:
+              alert_once: bool = False, icon: str | None = None, stays: bool = False) -> None:
+    """One item, one card. Each button also removes the card (not with `stays`). No "hide" button:
     a swipe does the same. Tapping opens the most useful place: a chat card its chat, like the app's own
     notification, else what a button that only opens something opens (_opens), and the card goes; that button
     is then left out, since the tap does it. `opens`: what the tap opens when no button does (a group card
@@ -95,7 +95,7 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
     # 🔄 refreshes the card in place: it stays up (owner, 2026-12-16: "If I refresh it, I would kind of expect it
     # to stay there and refresh"); so does ↪ forward (owner, 2026-12-22: "I'd still like it to keep the
     # notification on screen"). Every other button takes it away.
-    buttons = [(label, cmd if label.startswith(KEEPS) else f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}")
+    buttons = [(label, cmd if stays or label.startswith(KEEPS) else f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}")
                for label, cmd in buttons]
     android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap,
                    alert_once=alert_once, **({"icon": icon} if icon else {}))
@@ -150,7 +150,7 @@ def _short(label: str) -> str:
     show: "⏰ Remind me tonight" -> "⏰ Tonight", "↪ Forward to Dana" -> "↪ To Dana"
     (cut off, "Forward…", "Remind…", "Remind…" tell nothing)."""
     for long, short in (("⏰ Remind me tonight", "⏰ Tonight"), ("⏰ Remind me tomorrow", "⏰ Tomorrow"),
-                        ("⏰ In an hour", "⏰ In 1h"),
+                        ("⏰ In an hour", "⏰ In 1h"), ("📄 Open plan", "📄 Plan"),
                         ("↪ Forward to ", "↪ To ")):
         if label.startswith(long):
             return short + label[len(long):]

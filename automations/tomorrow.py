@@ -45,30 +45,35 @@ def begins(r: dict) -> datetime:
     return datetime.fromtimestamp(r["begin"] / 1000)
 
 
-def lines(day: date, rows: list[dict] | None, checked: dict | None = None, ltr: str = "") -> list[str]:
+def lines(day: date, rows: list[dict] | None, checked: dict | None = None, ltr: str = "",
+          full: bool = False) -> list[str]:
     """The day's lines. `checked`: {(title, begin): a change its email tells of, or ""} for the sessions whose
-    email was read."""
+    email was read. `full`: nothing cut short or left out, for the pop-up, and why for each suggestion."""
+    def cut(text: str, most: int) -> str:
+        return text if full else text[:most]
+
     if rows is None:
         out = ["⚠️ Couldn't read your calendar"]
     elif not rows:
         out = ["📅 Nothing in your calendar"]
     else:
         out = []
-        for r in rows[:MOST]:
-            title = " ".join(r["title"].split())[:60]
+        for r in rows if full else rows[:MOST]:
+            title = cut(" ".join(r["title"].split()), 60)
             if r["all_day"]:
                 out.append(f"All day: {title}")
                 continue
             place = r.get("place", "")
-            text = f"{begins(r):%H:%M} {title}" + (f" · {place[:40]}" if place and "://" not in place else "")
+            text = f"{begins(r):%H:%M} {title}" + (f" · {cut(place, 40)}" if place and "://" not in place else "")
             news = (checked or {}).get((r["title"].strip(), begins(r)))
             out.append(f"⚠ {text}: {news}" if news else f"{text} ✓ still on" if news == "" else text)
             if (bring := BRING.search(r.get("notes", ""))):
-                out.append(f"🎒 Bring: {bring[1].strip()[:80]}")
-        if len(rows) > MOST:
+                out.append(f"🎒 Bring: {cut(bring[1].strip(), 80)}")
+        if len(rows) > MOST and not full:
             out.append(f"+{len(rows) - MOST} more")
     out += [f"🏫 {school.headline(r)}" for r in school.current(day, until=day)]
-    out += [f"✨ {p['title']}" for p in proposals.on(day)[:2]]
+    found = proposals.on(day)
+    out += [f"✨ {p['title']}: {p['why']}" for p in found] if full else [f"✨ {p['title']}" for p in found[:2]]
     return [ltr + l for l in out]
 
 

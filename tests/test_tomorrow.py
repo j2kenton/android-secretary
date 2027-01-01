@@ -78,7 +78,7 @@ class EveningTests(Base):
         school.ITEMS.write_text("".join(json.dumps({"kind": "action", "date": d, "line": l, "added": "x"}) + "\n"
                                         for d, l in (("2026-12-29", "today's"), ("2026-12-30", "maths test"),
                                                      ("2026-12-31", "later"))))
-        proposals._save({"items": {"a": {"id": "a", "state": "open", "title": "Call the bank", "when": "2026-12-30T10:00"},
+        proposals._save({"items": {"a": {"id": "a", "state": "open", "title": "Call the bank", "why": "They close at 13:00", "when": "2026-12-30T10:00"},
                                    "b": {"id": "b", "state": "open", "title": "Another day", "when": "2026-12-31T10:00"},
                                    "c": {"id": "c", "state": "declined", "title": "No", "when": "2026-12-30T10:00"}}})
         [call] = self.evening()
@@ -87,7 +87,10 @@ class EveningTests(Base):
             "A steady day.", "🌤 17°/9°, 3° colder than today", "All day: Class trip",
             "09:30 Dentist · Hilltop Clinic ✓ still on", "17:00 Practice interview ✓ still on", "🎒 Bring: a pen",
             "🏫 maths test", "✨ Call the bank"])
-        self.assertIn(str(ROWS[1]["begin"]), call.kwargs["on_tap"])                     # the first timed event
+        buttons = dict(call.kwargs["buttons"])
+        self.assertEqual(list(buttons), ["📅 Calendar", "📋 Copy", "📝 Plan"])
+        self.assertIn(str(ROWS[1]["begin"]), buttons["📅 Calendar"])                    # the first timed event
+        self.assertIn("✨ Call the bank: They close at 13:00", call.kwargs["on_tap"])    # the pop-up says why too
         self.assertEqual(self.weather.call_args.kwargs["now"].date(), WED)
         self.assertIn("tomorrow (Wednesday 30 December)", self.ask.call_args.args[0])
         self.assertNotIn("Today only", self.ask.call_args.args[0])
@@ -104,6 +107,8 @@ class EveningTests(Base):
     def test_an_empty_day_says_so_and_an_unreadable_calendar_isnt_called_empty(self):
         [card] = self.evening(rows=[])
         self.assertEqual(text(card)[-1], "📅 Nothing in your calendar")
+        self.assertEqual(card.kwargs["buttons"], [])                    # nothing to copy or plan: a tap opens the calendar
+        self.assertNotIn("termux-dialog", card.kwargs["on_tap"])
         self.ask.assert_not_called()
         tomorrow.STATE.unlink()
         [card] = self.evening(rows=None)
@@ -124,6 +129,16 @@ class EveningTests(Base):
             d.today.return_value = WED
             mail_cards.notification_digest({"source": "clock"})
         self.assertIn(mock.call(tomorrow.NID), remove.call_args_list)
+
+
+    def test_the_pop_up_leaves_nothing_out(self):
+        long = "A very long title that goes on well past the sixty letters a line on the card has room for"
+        rows = [row(f"{long} {n}", datetime(2026, 12, 30, 8 + n // 2, 30 * (n % 2)), event_id=100 + n) for n in range(14)]
+        [card] = self.evening(rows=rows)
+        self.assertIn("+2 more", text(card))
+        self.assertNotIn(f"{long} 1", card.args[1])
+        self.assertIn(f"{long} 13", card.kwargs["on_tap"])
+        self.assertNotIn("+2 more", card.kwargs["on_tap"])
 
 
 class ShabbatTests(Base):

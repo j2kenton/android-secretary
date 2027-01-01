@@ -253,9 +253,8 @@ class TapOpensChatTests(unittest.TestCase):
             actions.android.notify("Title", "Some text", notif_id="n")
         args = run.call_args.args[0]
         tap = args[args.index("--action") + 1]
-        self.assertIn("termux-dialog confirm", tap)
-        self.assertIn("Some text", tap)
-        self.assertIn("Yes copies this text", tap)          # the dialog says what its yes/no do
+        self.assertIn("termux-dialog sheet", tap)           # the one whose choices can say Copy and Dismiss
+        self.assertIn("Title\n\nSome text", tap)
         self.assertIn("termux-clipboard-set", tap)
 
     def test_a_tap_opens_the_source(self):

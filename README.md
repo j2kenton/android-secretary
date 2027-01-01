@@ -107,12 +107,18 @@ What it does, in short:
   still opens where it came from. The noticing pass also reads what's written in each calendar event
   and your recent unsent Gmail drafts, and the 08:15 pass ends with a ☀️ card:
   a line on the day, the two things most worth doing and, with `inbox = true`, 📨 the emails that need your
-  reply or action, most pressing first (Gmail, read only; tapping the card opens the first).
+  reply or action, most pressing first (Gmail, read only).
+- **📝 A plan for the day**: the ☀️ card and the 🌆 card hold more than a notification can show, so a tap opens all
+  of it in a pop-up (the card stays until you swipe it), "📋 Copy" copies all of it, and "📝 Plan" gathers the
+  background on everything in it into one new Google Doc: the lowdown, a plan for the day around what's in your
+  calendar, then each thing with what was said, what to do next, the facts and a draft reply. It reads Gmail, the
+  calendar and Wispr Flow, and writes only that doc; nothing is sent, paid or shared. The card then has "📄 Open
+  plan" (automations/dayplan.py).
 - **🎥 Join card**: ten minutes before an online session (a Zoom, Meet, Teams, Whereby or Webex link in the
   event's place or notes), a card whose tap opens the link.
 - **🌆 Tomorrow**: at 18:00, one card with the next day: a line on its shape, the weather, what's in the
   calendar (with what to bring, when the event says), your sessions checked against their email ("✓ still on",
-  or "⚠" and the change), that day's school items and ✨ suggestions. Tapping it opens the calendar there. With
+  or "⚠" and the change), that day's school items and ✨ suggestions. "📅 Calendar" opens the calendar there. With
   Shabbat as a quiet time there's none on Friday, and on Saturday night it's the 🌙 summary's first page instead.
 - **🤖 AI headlines** (the `ai-news` pack): a few on the ☀️ morning card, from the AI labs' own pages and a few
   news sites, with 🔮 on an early sign that isn't confirmed. A tap opens the source.
@@ -675,8 +681,9 @@ says "couldn't mark read". Left unread: a text that needs an answer or needs you
 soon, one with the words an email stays unread for, a one-time code, and a text from
 someone in your contacts, until you open it (their WhatsApp chats do the same).
 
-A card with nowhere better to open shows its whole text when tapped. Termux's
-dialog always has Yes and No: Yes copies the text, No closes it.
+A card with nowhere better to open shows its whole text when tapped, in a sheet that
+slides up, with Copy and Dismiss under it (a tap on the text or outside it also closes it).
+It isn't Termux's usual dialog because that one's buttons are always Yes and No.
 
 A message asking for several personal details (full name, date of birth, ID
 number, address, email, phone, health fund) gets "📋 Fill" buttons, one per
