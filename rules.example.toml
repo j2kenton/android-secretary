@@ -258,6 +258,9 @@ patterns = ['^New voicemail\n',                                               # 
 packages = ["com.instagram.barcelona",                           # Threads: never posted there; nothing in it is to them
             "com.samsung.android.app.smartcapture",               # "Screenshot saved"
             "com.openai.chatgpt", "com.google.android.apps.bard", "ai.x.grok"]   # AI apps: "check your chat" prompts
+# The same, swiped away (Tasker) instead of snoozed: works with Wireless debugging off, and doesn't come back after a
+# week. For apps that only send promotions, such as games. Never a chat app.
+# swipe = ["com.example.game"]
 # Noise only from one app.
 [clear.by_package]
 "org.telegram.messenger" = ['\njoined Telegram!?$']        # "<someone> joined Telegram!"

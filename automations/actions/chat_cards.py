@@ -475,8 +475,15 @@ def clear_noise(event, clear: dict | None = None, **_):
             log.info("swiped (built from an idea): %s", n["title"][:40])
     if how in ("clear", "hide"):
         return
+    # A whole app of promotions: swiped (Tasker), which works with Wireless debugging off and doesn't come back after
+    # a week as a snooze does. One whose title can't be used for that is snoozed below.
+    swipe = n["packageName"] in (clear or {}).get("swipe", [])
+    if swipe and event.get("key") and n["packageName"] not in android.NEVER_SNOOZE \
+            and android.dismiss(n["packageName"], n["title"], event["key"]):
+        log.info("swiped (its app is never news): %s", n["title"][:40])
+        return
     # A blank one is only cleared from a whole-app entry (some apps post blank ones).
-    whole_app = n["packageName"] in (clear or {}).get("packages", [])
+    whole_app = swipe or n["packageName"] in (clear or {}).get("packages", [])
     if not event.get("key") or not (whole_app or n["title"] or n["content"]) or not dg.is_noise(n, clear):
         return
     if n["packageName"] in android.NEVER_SNOOZE:      # would hide the chats' later messages

@@ -45,7 +45,8 @@ LTR = "\u200e"   # left-to-right mark: a line starting with a Hebrew name would 
 
 def is_noise(n: dict, noise: dict | None) -> bool:
     """`noise` is the [noise] (or [clear]) table from rules.toml: {packages,
-    titles, patterns, by_package}. by_package = {package: [regex, ...]}: shapes
+    titles, patterns, by_package, swipe}. swipe ([clear] only): whole apps, like packages,
+    but swiped away rather than snoozed (chat_cards.clear_noise). by_package = {package: [regex, ...]}: shapes
     that are noise only from that app (a promo's "Try now" from the Google app,
     not a friend's message that happens to end that way). What the owner switched on from
     a 💡 Ideas card (built.py) counts too."""
@@ -54,7 +55,7 @@ def is_noise(n: dict, noise: dict | None) -> bool:
     if built.mode(n.get("packageName", ""), n.get("title") or "", n.get("content") or "") in ("hide", "clear"):
         return True
     scoped = (noise.get("by_package") or {}).get(n.get("packageName", ""), [])
-    return _ignored(n, set(noise.get("packages", [])), list(noise.get("titles", [])),
+    return _ignored(n, {*noise.get("packages", []), *noise.get("swipe", [])}, list(noise.get("titles", [])),
                     list(noise.get("patterns", [])) + list(scoped))
 
 

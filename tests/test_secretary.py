@@ -449,6 +449,27 @@ class ClearNoiseTests(unittest.TestCase):
                 actions.clear_noise(e, clear=clear)
             snooze.assert_not_called()
 
+    def test_an_app_to_swipe_goes_whole_and_never_reaches_the_secretary(self):
+        from automations import actions, digest
+        clear = {"swipe": ["com.example.game", "com.whatsapp"]}
+        ev = lambda pkg, t, b: {"key": "k", "package": pkg, "title": t, "body": b}
+        with mock.patch.object(actions.android, "snooze", return_value=True) as snooze, \
+             mock.patch.object(actions.android, "_run") as run:
+            actions.clear_noise(ev("com.example.game", "🎁 Your gift is waiting! 🎁", "Come and get it!"), clear=clear)
+            self.assertIn("phoneautomations.DISMISS", run.call_args.args[0])
+            self.assertIn("com.example.game", run.call_args.args[0])
+            snooze.assert_not_called()                                  # a snooze would bring it back in a week
+            run.reset_mock()
+            actions.clear_noise(ev("com.example.game", "", "Come back!"), clear=clear)     # no title to swipe by
+            snooze.assert_called_once_with("k")
+            snooze.reset_mock()
+            actions.clear_noise(ev("com.example.game2", "🎁 A gift", "Come and get it!"), clear=clear)
+            actions.clear_noise(ev("com.whatsapp", "Dana", "hi"), clear=clear)             # a chat app, even if listed
+            run.assert_not_called()
+            snooze.assert_not_called()
+        self.assertTrue(digest.is_noise({"packageName": "com.example.game", "title": "A gift", "content": "x"}, clear))
+        self.assertFalse(digest.is_noise({"packageName": "com.example.game2", "title": "A gift", "content": "x"}, clear))
+
 
 class OrphanSummaryTests(unittest.TestCase):
     def test_summary_cleared_only_when_no_chat_is_left(self):
