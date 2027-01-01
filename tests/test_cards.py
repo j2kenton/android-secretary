@@ -386,4 +386,4 @@ class RefreshKeepsTheCardTests(unittest.TestCase):
              mock.patch.object(usage, "card_body", return_value=([], "✅ Codex: 67% (5h)")), \
              mock.patch.object(usage, "check", side_effect=lambda post, *a, **k: post("🔋 AI allowance", "y", [])):
             actions.ai_usage(None, force=True)
-        self.assertEqual(posted, ["🔋 AI allowance: 🔄 refreshing…", "🔋 AI allowance"])
+        self.assertEqual(posted, ["🔄 Refreshing: AI allowance", "🔋 AI allowance"])

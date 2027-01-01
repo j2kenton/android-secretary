@@ -61,7 +61,7 @@ class TrackingTests(unittest.TestCase):
 
     def test_the_tap_turns_the_card_into_the_tracked_one_quietly(self):
         nid, card = self.track()
-        self.assertEqual(card.args[0], "📌 Rally at 12:00")
+        self.assertEqual((card.args[0], card.kwargs["icon"]), ("🔄 Tracking: Rally at 12:00", "sync"))   # under way
         self.assertEqual(card.kwargs["notif_id"], nid)
         self.assertTrue(card.kwargs["alert_once"])
         self.assertEqual([b[0] for b in card.kwargs["buttons"]], ["↪ Forward", "🔄 Check", "⏹ Stop"])
@@ -74,7 +74,7 @@ class TrackingTests(unittest.TestCase):
                                       "line": "The rally is at the main square"}, group="Building", text="בכיכר")
         self.assertIn("t0: [City news", prompt)
         self.assertIn("place not known yet", prompt)
-        self.assertEqual((card.args[0], card.kwargs["notif_id"]), ("📌 Rally: at the main square", nid))
+        self.assertEqual((card.args[0], card.kwargs["notif_id"]), ("🔄 Tracking: Rally: at the main square", nid))
         self.assertFalse(card.kwargs["alert_once"])
         self.assertIn("was: Big rally in town", card.args[1])
         self.assertEqual(tracking.live()[nid]["line"], "The rally is at the main square")
@@ -87,7 +87,7 @@ class TrackingTests(unittest.TestCase):
         nid, _ = self.track()
         [card], _ = self.digest({"i": 0, "do": "update", "ref": "s0", "title": "Rally moved", "line": "Now at 13:00"},
                                 text="נדחה")
-        self.assertEqual((card.args[0], card.kwargs["notif_id"]), ("📌 Rally moved", nid))
+        self.assertEqual((card.args[0], card.kwargs["notif_id"]), ("🔄 Tracking: Rally moved", nid))
 
     def test_a_line_from_the_round_up_can_be_tracked_and_its_news_is_a_card(self):
         self.digest(RALLY | {"do": "daily"})
@@ -103,7 +103,7 @@ class TrackingTests(unittest.TestCase):
         self.assertFalse(actions.track("stop", nid))
         [card], prompt = self.digest({"i": 0, "do": "update", "ref": "s0", "title": "Place", "line": "At the square"}, text="ב")
         self.assertNotIn("is tracking these", prompt)
-        self.assertEqual(card.args[0], "🔄 Place")
+        self.assertEqual(card.args[0], "🆕 Place")                   # not 🔄: nothing is under way
 
     def test_it_ends_by_itself_after_two_days(self):
         nid, _ = self.track()
@@ -155,7 +155,7 @@ class TrackingTests(unittest.TestCase):
         nid, _ = self.track()
         self.later("Building", "המים חזרו")
         [busy, done], runs = self.check(nid)
-        self.assertIn("Checking now", busy.args[1])
+        self.assertEqual((busy.args[0], busy.kwargs["icon"]), ("🔄 Checking: Rally at 12:00", "sync"))
         self.assertRegex(done.args[1], r"\d\d:\d\d Checked your groups and the web: nothing new")
         self.assertTrue(done.kwargs["alert_once"])
         self.assertEqual(done.kwargs["priority"], "low")
@@ -186,7 +186,7 @@ class TrackingTests(unittest.TestCase):
         nid, _ = self.track()
         [_, done], _ = self.check(nid, web_says={"new": True, "title": "At the square", "line": "It's at the square",
                                                  "url": "https://news.example/a"})
-        self.assertEqual(done.args[0], "📌 At the square")
+        self.assertEqual(done.args[0], "🔄 Tracking: At the square")
         self.assertEqual((done.kwargs["priority"], done.kwargs["alert_once"]), ("high", False))
         self.assertIn("was: Big rally", done.args[1])
         self.assertIn("news.example", done.args[1])
@@ -215,7 +215,7 @@ class TrackingTests(unittest.TestCase):
         with mock.patch.object(tracking, "check", side_effect=lambda n: tracking.stop(n) and None), \
              mock.patch.object(actions.android, "notify") as notify:
             actions.track("check", nid)
-        self.assertEqual(notify.call_count, 1)               # only "Checking now"
+        self.assertEqual(notify.call_count, 1)               # only "🔄 Checking"
 
     def test_a_second_tap_while_checking_does_nothing(self):
         nid, _ = self.track()

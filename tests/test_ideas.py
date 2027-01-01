@@ -50,12 +50,12 @@ class IdeasTests(unittest.TestCase):
         (l2, c2), (l1, c1) = notify.call_args.kwargs["buttons"]                   # no on the left, yes on the right
         self.assertEqual((l1, l2), ("✅ Build it", "✋ No thanks"))
         self.assertIn("idea yes idea-1", c1)
-        self.assertIn("nohup", c1)                                       # built in the background, with a ⏳ card
+        self.assertIn("nohup", c1)                                       # built in the background, with a 🔄 card
         self.assertIn("idea no idea-1", c2)
 
 
 class BuildTests(unittest.TestCase):
-    """✅ Build it: a ⏳ card, a rule drafted and tried on past notifications, on only after ✅ Switch on."""
+    """✅ Build it: a 🔄 card, a rule drafted and tried on past notifications, on only after ✅ Switch on."""
 
     TIPS = {"id": "idea-t", "title": "Clear Helper tips", "idea": "Clear the Helper app's numbered tips."}
 
@@ -89,7 +89,7 @@ class BuildTests(unittest.TestCase):
 
     def test_a_card_at_once_then_the_result_and_nothing_on_until_the_tap(self):
         self.assertEqual(self.build(self.rule), 0)
-        self.assertEqual(self.titles(), ["⏳ Building: Clear Helper tips", "🛠 Ready: Clear Helper tips"])
+        self.assertEqual(self.titles(), ["🔄 Building: Clear Helper tips", "🛠 Ready: Clear Helper tips"])
         self.assertIn("matched 2", self.cards.call_args.args[2])
         self.assertIsNone(built.mode("com.example.helper", "Helper", "Tip 4: Try ideas"))
         actions.idea_on("idea-t")

@@ -66,10 +66,22 @@ def calendar_copy(event, calendars: dict | None = None, copy_cfg: dict | None = 
     never, approved = calcopy.never(), calcopy.approved()
     todo = calcopy.due([i for i in everything if i["id"] in approved and i["id"] not in never])
     if todo:
+        tapped = bool((event or {}).get("test"))     # ✅ Copy: something to see meanwhile (owner, 2027-01-01)
+        run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+        again = _later(f"{run} calcopy yes {shlex.quote(','.join(i['id'] for i in todo))} && {run} fire calendar-copy")
+        if tapped:
+            cards._in_progress("calendar-copy", "Copying to Family",
+                               todo[0]["title"] if len(todo) == 1 else f"{len(todo)} events",
+                               "\n".join(dg.LTR + _calrow(i) for i in todo[:8]), on_tap=_calendar_at(todo[0]),
+                               again=again)
         try:
             done = calcopy.copy(todo, cfg["personal"], cfg["family"], config=config)
         except claude.ClaudeError as e:
             log.warning("calendar copy failed: %s", e)
+            if tapped:
+                cards._own_card("calendar-copy", "⚠️ Copying to Family didn't finish",
+                                f"{str(e)[:150]}\n{dg.LTR}↻ Try again looks first, so nothing is copied twice.",
+                                [("↻ Try again", again)], priority="default", on_tap=_calendar_at(todo[0]))
             return cards.FAILED
         made = [d for d in done if d["result"] == "created"]
         bad = [d for d in done if d["result"] == "failed"]
@@ -80,6 +92,9 @@ def calendar_copy(event, calendars: dict | None = None, copy_cfg: dict | None = 
             cards._own_card("calendar-copy", f"📅 Copied to Family: {len(made)} (no reminders)" if made
                       else "📅 Couldn't copy to Family", "\n".join(dg.LTR + l for l in lines), priority="low",
                       on_tap=_calendar_at((made or bad)[0]))
+        elif tapped:
+            cards._own_card("calendar-copy", "📅 Already in Family", "\n".join(dg.LTR + _calrow(d) for d in done),
+                            priority="low", on_tap=_calendar_at(done[0]))
     ask = calcopy.to_ask([i for i in everything if i["id"] not in approved and i["id"] not in never])
     if ask:
         _calcopy_ask(ask)
@@ -232,7 +247,7 @@ def _proposal_opener(p: dict) -> tuple[str, str] | None:
 
 
 def _later(cmd: str) -> str:
-    """A button whose work puts this same card up again (⏳, then the result): it runs once the button has taken
+    """A button whose work puts this same card up again (🔄, then the result): it runs once the button has taken
     the card away, a moment later, or the new card would go with it (owner, 2026-12-16: the draft "just
     disappears")."""
     return f"(nohup sh -c {shlex.quote('sleep 2; ' + cmd)} >/dev/null 2>&1 &)"
@@ -317,8 +332,8 @@ def proposal_start(pid: str) -> int:
     remind = ("✓ Remind me", f"{run} propose do {pid}")
     opener = _proposal_opener(p)
     tap = opener[1] if opener else None
-    cards._own_card(nid, f"⏳ {p['title']}", "Preparing an info doc: what came in, what I found and a draft reply. "
-                    "Nothing is sent or paid.", priority="low", on_tap=tap)
+    cards._in_progress(nid, "Preparing info", p["title"], "Preparing an info doc: what came in, what I found "
+                       "and a draft reply. Nothing is sent or paid.", on_tap=tap, again=_later(f"{run} propose start {pid}"))
     try:
         p = proposals.start(pid)
     except Exception as e:                       # noqa: BLE001  a card always says what happened
@@ -515,18 +530,19 @@ def proposal_do(pid: str, auto: bool = False) -> int:
         return 0
     opener = _proposal_opener(p)
     tap = opener[1] if opener else None
+    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     if not auto:
-        doing = {"calendar_add": f"Adding it to your {p['calendar']} calendar…",
-                 "calendar_cancel": "Removing it from your calendar…",
-                 "calendar_detail": "Completing the entry in your calendar…"}.get(p["kind"], "Moving it in your calendar…")
-        cards._own_card(nid, f"⏳ {p['title']}", doing, priority="low", on_tap=tap)
+        doing, text = {"calendar_add": ("Adding", f"Adding it to your {p['calendar']} calendar."),
+                       "calendar_cancel": ("Removing", "Removing it from your calendar."),
+                       "calendar_detail": ("Completing", "Completing the entry in your calendar."),
+                       }.get(p["kind"], ("Moving", "Moving it in your calendar."))
+        cards._in_progress(nid, doing, p["name"], text, on_tap=tap, again=_later(f"{run} propose do {pid}"))
     unsure = False
     try:
         p = proposals.do(pid, _google_calendars())
     except claude.ClaudeError as e:
         unsure = not e.untouched                 # e.g. no answer in time: it may have been done all the same
         p = proposals.update(pid, state="failed", note=str(e)[:200])
-    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     note = f"\n{dg.LTR}{p['note']}" if p.get("note") else ""
     what = {"calendar_change": "Moved", "calendar_cancel": "Removed", "calendar_detail": "Completed"}.get(p["kind"], "Added")
     if p["state"] == "done":
@@ -565,7 +581,7 @@ def proposal_do(pid: str, auto: bool = False) -> int:
 
 
 def calendar_add(title: str, start: str, minutes: int = 30, location: str = "", calendar: str = "") -> int:
-    """A tap on "📅 Add to calendar" (cards.calendar_add_cmd): ⏳ straight away, then into the Family or Personal
+    """A tap on "📅 Add to calendar" (cards.calendar_add_cmd): 🔄 straight away, then into the Family or Personal
     calendar, and a card with 📅 View event and ↩ Undo. A second tap while it's being added does nothing."""
     locks = paths.VAR / "calendar-add"
     locks.mkdir(parents=True, exist_ok=True)
@@ -581,15 +597,19 @@ def calendar_add(title: str, start: str, minutes: int = 30, location: str = "", 
             return 0
         p = proposals.tapped(title, start, minutes, location, calendar)
         if not calendar:
-            cards._own_card(proposals.nid(p["id"]), f"⏳ {p['title']}", "Adding it to your calendar…", priority="low")
+            run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+            cards._in_progress(proposals.nid(p["id"]), "Adding", p["name"], "Adding it to your calendar.",
+                               again=_later(f"{run} propose do {p['id']}"))
             if _google_calendars().get("Family"):
                 proposals.update(p["id"], calendar=proposals.whose(p["name"], p["location"]))
         return proposal_do(p["id"])
 
 
 def proposal_undo(pid: str) -> int:
-    nid = proposals.nid(pid)
-    cards._own_card(nid, "⏳ Undoing…", "Putting it back as it was.", priority="low")
+    nid, run = proposals.nid(pid), shlex.quote(str(paths.ROOT / "bin" / "automations"))
+    again = _later(f"{run} propose undo {pid}")
+    cards._in_progress(nid, "Undoing", (proposals.get(pid) or {}).get("name") or "the change",
+                       "Putting it back as it was.", again=again)
     try:
         p = proposals.undo(pid, _google_calendars())
     except claude.ClaudeError as e:
@@ -598,9 +618,8 @@ def proposal_undo(pid: str) -> int:
         android.remove(nid)
         android.toast("Undone: back as it was")
         return 0
-    run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     cards._own_card(nid, f"⚠️ Couldn't undo: {p.get('name', '')}"[:60], f"It's still changed. {p.get('note', '')}".strip(),
-              [("↩ Try again", _later(f"{run} propose undo {pid}"))], priority="default")
+              [("↩ Try again", again)], priority="default")
     return 1
 
 
@@ -628,7 +647,7 @@ HOW = {"hide": "No card and no summary line. The notification itself is left alo
 
 
 def idea_build(nid: str) -> int:
-    """✅ Build it (owner, 2026-12-25: "I don't even know what's happening when I click the button"): a ⏳ card
+    """✅ Build it (owner, 2026-12-25: "I don't even know what's happening when I click the button"): a 🔄 card
     straight away, the rule drafted and tried on the past weeks' notifications in the background, then a card
     with what it does and ✅ Switch on. Nothing is on before that tap."""
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
@@ -637,8 +656,8 @@ def idea_build(nid: str) -> int:
         android.toast("That idea isn't stored any more")
         return 1
     again = ("↻ Try again", _later(f"{run} idea yes {nid}"))
-    cards._own_card(nid, f"⏳ Building: {d['title']}", "Working out the rule and trying it on your past notifications. "
-                    "A card says when it's ready; nothing is switched on yet.", priority="low")
+    cards._in_progress(nid, "Building", d["title"], "Working out the rule and trying it on your past notifications. "
+                       "A card says when it's ready; nothing is switched on yet.", again=again[1])
     try:
         rule, found = ideas.build(d)
     except built.Invalid as e:                   # more than a simple rule: a session with the owner
@@ -834,10 +853,15 @@ def travel_card(t, which: str, cfg: dict | None = None) -> int:
         t = travel.trip(t)
         if not t:
             return 1
+        run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
+        leave = "" if which == "home" else f"Leave at {datetime.fromisoformat(t['leave']):%H:%M}. "
+        cards._in_progress(travel.nid(t["key"]), "Checking the bus", t["label"], leave + "The live times in a moment.",
+                           travel.buttons(t, which, cfg)[:1], priority="high",
+                           again=_later(f"{run} travel-card {shlex.quote(t['key'])} {which}"))
     now = datetime.now()
     title, text = travel.card(which, t, now, cfg, live=lambda spec: travel.live_text(spec, now, asked=asked))
     if asked:
-        text += f"\n🔄 Checked {now:%H:%M}"
+        text += f"\n🕒 Checked {now:%H:%M}"
     cards._own_card(travel.nid(t["key"]), title, text, travel.buttons(t, which, cfg), priority="high")
     return 0
 
@@ -890,8 +914,8 @@ def ai_usage(event=None, force: bool = False, morning: bool = False, **_) -> Non
 
     if force:                                     # 🔄: the card stays, saying it's refreshing, the last figures under
         last = usage.card_body(usage._load())[1]
-        cards._own_card("ai-usage", "🔋 AI allowance: 🔄 refreshing…", last or "Reading the allowances…",
-                        priority="default", alert_once=True)
+        cards._in_progress("ai-usage", "Refreshing", "AI allowance", last or "Reading the allowances.",
+                           priority="default", again=_later(f"{run} usage-card"))
     new = usage.check(post, provider, models, force=force, morning=morning)
     log.info("AI usage: %s", f"{len(new)} new heads-up" if new else "nothing new")
 

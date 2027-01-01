@@ -281,14 +281,17 @@ def main(argv: list[str] | None = None) -> int:
                              start_new_session=True)
             return 0
 
+        from .actions import cards             # before an update changes the files
+
         def notify(title, text):
-            android.notify(title, text, notif_id="updates-result", priority="default")
+            cards._own_card("updates-result", title, text, priority="default")
         with updates._one_at_a_time() as mine:
             if not mine:
-                notify("⏳ An update is already running", "This one wasn't started.")
+                android.toast("An update is already running: this one wasn't started")
                 return 1
             name = {"codex": "Codex", "all": "Codex and the secretary"}.get(a.what, "the secretary")
-            notify(f"⏳ Updating {name}…", "Checking it as it goes; a card says how it went.")
+            cards._in_progress("updates-result", "Updating", name, "Checking it as it goes; a card says how it went.",
+                               priority="default")
             if a.what == "all":                # Codex first: the secretary's update restarts it
                 codex_card = lambda title, text: android.notify(title, text, notif_id="updates-result-codex",   # noqa: E731
                                                                  priority="default")    # each says how it went
@@ -360,11 +363,23 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "sms":                         # from a tap: no config needed
         from . import android
+        from .actions import cards
+        thread = android.cmd_open_sms_thread(a.number)
+
+        def show(post, *args, **kw):
+            try:
+                if a.card:
+                    post(a.card, *args, on_tap=thread, **kw)
+            except android.AndroidError as e:   # the text matters more than the card
+                logging.getLogger("automations").warning("sms: no card (%s)", e)
+        show(cards._in_progress, "Sending", f"“{a.text}”", "By text message, then checked in Sent.")
         if android.send_sms_checked(a.number, a.text):
             if a.card:
                 android.remove(a.card)
             android.toast(f"Sent: {a.text}")
             return 0
+        show(cards._own_card, f"⚠️ Not sent: “{a.text}”"[:60], "It isn't in Sent. Messages has it typed in.",
+             priority="default")
         android.toast("Not sent. Opening Messages with it typed in")
         android.open_sms_draft(a.number, a.text)
         return 1

@@ -21,6 +21,7 @@ from .. import forward
 from .. import edits
 from .. import summaries
 from .. import tracking
+from .. import working
 from .. import mail_review
 from .. import calendars as cal
 from . import cards, chat_cards
@@ -382,22 +383,55 @@ def _texted_offers(senders) -> list[str]:
 def _tracked_card(t: dict, quiet: bool = False, busy: bool = False) -> None:
     """📌 What the owner tracks (tracking.py), as it's kept there: the latest on it, to forward to anyone, when it
     was last looked for, "🔄 Check" to look now, and "⏹ Stop". A tap opens where the latest came from and the card
-    stays (owner, 2026-12-31). `quiet`: no alert, for a card without news; `busy`: a check is running."""
+    stays (owner, 2026-12-31). It looks in progress for as long as it's tracked (owner, 2027-01-01).
+    `quiet`: no alert, for a card without news; `busy`: a check is running."""
     who = " · ".join(x for x in (t["group"], t.get("sender")) if x)
     if t.get("url"):
         who = re.sub(r"^https?://(www\.)?|/.*$", "", t["url"])
-    looked = "🔄 Checking now, about a minute…" if busy else f"🔄 {t['checked']}" if t.get("checked") else ""
+    looked = "Looking now, about a minute…" if busy else f"🕒 {t['checked']}" if t.get("checked") else ""
     body = "\n".join([t["line"]] + ([f"{dg.LTR}was: {t['was']}"] if t.get("was") else [])
                      + [f"{dg.LTR}{who}"] + [f"{dg.LTR}{looked}"] * bool(looked)
                      + [f"{dg.LTR}📌 Tracking until {tracking.until(t)}"])
-    source = android.cmd_open_url(t["url"]) if t.get("url") else _open_group_button(t)[1]
-    cards._own_card(t["nid"], f"📌 {t['title']}", body,
+    source = _tracked_source(t)
+    cards._in_progress(t["nid"], "Checking" if busy else "Tracking", t["title"], body,
                     [("↪ Forward", android.cmd_whatsapp_reply(f"{t['line']}\n\n{t.get('text', '')}".strip(), None)),
                      ("🔄 Check", f"(nohup {tracking.cmd('check', t['nid'])} >/dev/null 2>&1 &)"),
                      ("⏹ Stop", tracking.cmd("stop", t["nid"]))],
                     # Android takes a tapped card away: put back, silently
                     on_tap=f"{source}; (nohup {tracking.cmd('show', t['nid'])} >/dev/null 2>&1 &)",
-                    priority="low" if quiet else "high", alert_once=quiet)
+                    priority="low" if quiet else "high", alert_once=quiet, goes_on=not busy)
+
+
+def _tracked_source(t: dict) -> str:
+    """Opens where the latest on it came from."""
+    return android.cmd_open_url(t["url"]) if t.get("url") else _open_group_button(t)[1]
+
+
+def unfinished() -> None:
+    """Every few seconds (engine.py): no card goes on looking in progress when nothing is. Work that ended without
+    a word says so, a check that did is a tracked card again, and one whose two days are over says that. One that
+    was swiped away stays away."""
+    halfway = working.stopped()
+    if not halfway and not tracking.over():
+        return
+    shade = android.notifications()
+    if not shade:                                    # a failed read: again in a few seconds
+        return
+    up = {n.get("tag") for n in shade if n.get("packageName") == "com.termux.api"}
+    for t in tracking.ended():
+        halfway = [d for d in halfway if d["nid"] != t["nid"]]
+        working.done(t["nid"])
+        if t["nid"] in up:
+            cards._own_card(t["nid"], f"📌 Tracking ended: {t['title']}", f"{t['line']}\n{dg.LTR}Its two days are over: "
+                            "nothing new is looked for any more.", on_tap=_tracked_source(t), priority="low",
+                            alert_once=True)
+    for d in [d for d in halfway if d["nid"] in tracking.live()]:
+        halfway.remove(d)
+        working.done(d["nid"])
+        t = tracking.note(d["nid"], f"{datetime.now():%H:%M} The check stopped before it finished")
+        if t and d["nid"] in up:
+            _tracked_card(t, quiet=True)
+    cards._stopped(up, halfway)
 
 
 def track(what: str, nid: str) -> bool:
@@ -470,7 +504,7 @@ def group_digest(event, groups: dict | None = None, secretary_cfg: dict | None =
     for r in decided:
         if r["do"] == "update":
             who = " · ".join(x for x in (r["group"], r["sender"]) if x)
-            cards._own_card(r["nid"], f"🔄 {r['title']}", f"{r['line']}\n{dg.LTR}was: {r['was']}\n{dg.LTR}{who}",
+            cards._own_card(r["nid"], f"🆕 {r['title']}", f"{r['line']}\n{dg.LTR}was: {r['was']}\n{dg.LTR}{who}",
                       [_open_group_button(r)], priority="default")
         t = tracking.live().get(r["nid"]) if r.get("tracked") else None
         if t:

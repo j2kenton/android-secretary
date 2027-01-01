@@ -80,7 +80,7 @@ def start(nid: str, now: datetime | None = None) -> dict | None:
     if not row:
         return None
     with _locked():
-        tracks = live(now)                           # what's over goes, words and all
+        tracks = _load()
         tracks[nid] = {"nid": nid, "title": row.get("title") or row["line"][:45], "line": row["line"],
                        "text": row.get("text", ""), "group": row["group"], "telegram": bool(row.get("telegram")),
                        "at": row["at"], "until": (now + KEEP).isoformat(timespec="minutes")}
@@ -92,8 +92,8 @@ def update(nid: str, line: str, **latest) -> dict | None:
     """The latest on it, so the next message is compared with that, and the card can be put up again.
     `latest`: title, text, group, sender, telegram, url of what it comes from. None once it's stopped."""
     with _locked():
-        tracks = live()
-        if nid not in tracks:                        # stopped while the assistant was reading: stays stopped
+        tracks = _load()
+        if nid not in live():                        # stopped while the assistant was reading: stays stopped
             return None
         t = tracks[nid]
         t.setdefault("first", {"line": t["line"], "text": t.get("text", ""), "group": t["group"], "at": t["at"]})
@@ -106,8 +106,8 @@ def update(nid: str, line: str, **latest) -> dict | None:
 def note(nid: str, checked: str) -> dict | None:
     """What the card says about the last look for news. None once it's stopped."""
     with _locked():
-        tracks = live()
-        if nid not in tracks:
+        tracks = _load()
+        if nid not in live():
             return None
         tracks[nid].update(checked=checked, checked_at=datetime.now().isoformat(timespec="minutes"))
         write_atomic(FILE, json.dumps(tracks, ensure_ascii=False))
@@ -125,10 +125,26 @@ def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
+def over(now: datetime | None = None) -> bool:
+    """Whether anything's two days ran out and it's still kept here (ended)."""
+    return len(live(now)) < len(_load())
+
+
+def ended(now: datetime | None = None) -> list[dict]:
+    """What its two days ran out on, each once: it's forgotten here, words and all."""
+    at = (now or datetime.now()).isoformat(timespec="minutes")
+    with _locked():
+        tracks = _load()
+        gone = [tracks.pop(nid) for nid in list(tracks) if tracks[nid].get("until", "") <= at]
+        write_atomic(FILE, json.dumps(tracks, ensure_ascii=False))
+        return gone
+
+
 def stop(nid: str) -> bool:
     with _locked():
-        tracks = live()
-        found = tracks.pop(nid, None) is not None
+        found = nid in live()
+        tracks = _load()
+        tracks.pop(nid, None)
         write_atomic(FILE, json.dumps(tracks, ensure_ascii=False))
         return found
 

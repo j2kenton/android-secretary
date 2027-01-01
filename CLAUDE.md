@@ -125,6 +125,9 @@ Common requests:
 - Python 3.11+, standard library only. Every Android call goes through
   `automations/android.py`, with a timeout (Termux:API hangs when a permission
   is missing).
+- A card for something under way goes through `cards._in_progress` ("🔄 Building: …", circling arrows), and the card
+  that says how it went is posted on the same id. 🔄 starts no other card's title. If the work dies without a result,
+  the daemon says so on the card (`automations/working.py`, `group_cards.unfinished`).
 - Tests: `python -m unittest discover -s tests` (in Termux, or with Termux's
   Python). They never touch the live state: under unittest `var/` is a
   temporary folder, `private.toml` isn't read, and the rules are

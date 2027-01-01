@@ -242,7 +242,7 @@ class HomeCardTests(unittest.TestCase):
              mock.patch.object(plans.cards, "_own_card") as card:
             plans.travel_card("k", "home")
         self.assertIn("I don't know where this is", card.call_args.args[2])
-        self.assertRegex(card.call_args.args[2], r"🔄 Checked \d\d:\d\d$")
+        self.assertRegex(card.call_args.args[2], r"🕒 Checked \d\d:\d\d$")
 
     def test_snoozed_the_card_comes_again_in_30_minutes_and_once(self):
         posted = []

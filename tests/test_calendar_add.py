@@ -59,7 +59,7 @@ class TapTests(unittest.TestCase):
         self.assertIn('calendarId="fam@example.com"', prompt)
         self.assertIn("2027-01-04T17:45", prompt)
         self.assertIn('location "Main St 2"', prompt)
-        self.assertTrue(self.card.call_args_list[0].args[1].startswith("⏳"))
+        self.assertTrue(all(c.args[1] == "🔄 Adding: Dana gym" for c in self.card.call_args_list[:-1]))
         self.assertIn("Family", self.card.call_args.args[2])
         self.assertEqual([b[0] for b in self.card.call_args.args[3]], ["📅 View event", "↩ Undo"])
 

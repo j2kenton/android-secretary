@@ -117,8 +117,8 @@ def open_app(package: str, activity: str | None = None) -> None:
 def notify(title: str, content: str, *, notif_id: str | None = None,
            on_tap: str | None = None, buttons: list[tuple[str, str]] = (),
            priority: str = "high", vibrate: str | None = None, alert_once: bool = False,
-           on_delete: str | None = None) -> None:
-    """Post a notification. `on_delete`: a shell command run when the owner swipes it away (or clears all). `on_tap` and each button's command are shell
+           on_delete: str | None = None, icon: str | None = None) -> None:
+    """Post a notification. `icon`: its small icon, one of Termux:API's (none: its usual one). `on_delete`: a shell command run when the owner swipes it away (or clears all). `on_tap` and each button's command are shell
     commands Termux runs only when the owner taps them (max 3 buttons). Every card can be tapped (owner,
     2026-12-14): one with nothing better to open shows its whole text."""
     # Android trims single-line content to two lines even when expanded; with a
@@ -143,6 +143,8 @@ def notify(title: str, content: str, *, notif_id: str | None = None,
         args += ["--vibrate", vibrate]
     if alert_once:                               # an update to a card that's up: no sound, no buzz
         args += ["--alert-once"]
+    if icon:
+        args += ["--icon", icon]
     for i, (label, command) in enumerate(buttons[:3], start=1):
         args += [f"--button{i}", label, f"--button{i}-action", command]
     _run(args)

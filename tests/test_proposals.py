@@ -315,7 +315,7 @@ class CardTests(unittest.TestCase):
         self.assertEqual((labels[0], labels[-1]), ("✋ No", "✓ Move it"))      # no on the left, yes on the right
         self.assertTrue(labels[1].startswith("⏰"))                             # a snooze between them
         yes = notify.call_args.kwargs["buttons"][-1][1]
-        self.assertTrue(yes.startswith("(nohup sh -c ") and "propose do abc" in yes)   # its ⏳ card isn't taken away
+        self.assertTrue(yes.startswith("(nohup sh -c ") and "propose do abc" in yes)   # its 🔄 card isn't taken away
 
     def test_no_on_the_left_yes_on_the_right_everywhere(self):
         b = lambda *labels: [(l, "cmd") for l in labels]
@@ -428,7 +428,7 @@ class StartTests(unittest.TestCase):
              mock.patch.object(actions.proposals, "start", return_value=ready):
             actions.proposal_start(p["id"])
         first, last = notify.call_args_list[0], notify.call_args_list[-1]
-        self.assertTrue(first.args[0].startswith("⏳"))
+        self.assertTrue(first.args[0].startswith("🔄 Preparing info: "))
         self.assertIn("Preparing an info doc", first.args[1])
         self.assertTrue(last.args[0].startswith("📄 Info ready:"))
         self.assertIn("Nothing was sent or paid.", last.args[1])

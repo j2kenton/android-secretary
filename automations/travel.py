@@ -933,7 +933,7 @@ def left(key: str, now: datetime | None = None) -> bool:
 def buttons(t: dict, which: str = "now", cfg: dict | None = None) -> list[tuple[str, str]]:
     run = shlex.quote(str(paths.ROOT / "bin" / "automations"))
     key = shlex.quote(t["key"])
-    again = ("🔄 Live", f"(nohup sh -c 'sleep 2; {run} travel-card {key} {which}' >/dev/null 2>&1 &)")
+    again = ("🔄 Live", f"(nohup {run} travel-card {key} {which} >/dev/null 2>&1 &)")
     if which == "home":                          # Maps from where the phone is to home; the saved "Home" without one
         later = ("⏰ 30 min", f"{run} travel-snooze {key}")
         out = [("🗺 Routes home", android.cmd_open_url(maps_url(maps_home(cfg or {})))), later]

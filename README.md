@@ -16,13 +16,17 @@ What it does, in short:
 - **Cards, not noise.** Anything with an action gets a card of its own with
   one-tap buttons (open the chat with a reply typed in, add to calendar, forward
   to your partner); known noise is cleared from the shade.
+- **What's under way looks under way.** While it works on something you tapped (building, adding to a calendar,
+  an info doc, a check, an update), the card says "🔄 Adding: Dentist", with two circling arrows as its icon, then
+  how it went. One that stopped without finishing says that instead.
 - **Morning summary** (and one when a quiet time ends): one card, one line per thing waiting.
 - **School and community groups you keep silent**: what you must act on, dated,
   as cards; everything else at most a line.
 - **📌 Track** on a group card (a rally with no place yet, a fire, a road closed): for two
   days, anything new about it from any group the secretary reads comes as a card of its
-  own, with an alert, even from a channel whose news waits for the round-up. The card says when
-  it last looked and stays when you tap it. "🔄 Check" looks now, on the web too for a news
+  own, with an alert, even from a channel whose news waits for the round-up. The card reads
+  "🔄 Tracking: …" for as long as it's tracked, says when it last looked and stays when you tap
+  it. "🔄 Check" looks now, on the web too for a news
   item; "↪ Forward" is for whoever asked to be told; "⏹ Stop" ends it.
 - **Urgent messages from family** open their chat and are said aloud through Do
   Not Disturb; "maybe urgent" gets the same silently, and anyone else in your
@@ -558,7 +562,7 @@ question for two days: any message adding something new to it is a card, whateve
 hears only what those groups post. "🔄 Check" (`track check NID`) looks at their messages once more and, for an item
 from a "news" group only, searches the web through Claude, in a run with no other tools or connectors that is told
 just the news item: nothing a private group said. If one of the two can't be looked at, the card says so. A card with a date to add, something to do or a question to
-answer keeps its own buttons instead; a change to one of those comes as a 🔄 card anyway.
+answer keeps its own buttons instead; a change to one of those comes as a 🆕 card anyway.
 
 ## WhatsApp chats
 
@@ -610,7 +614,7 @@ title and the button, no message text; lines older than 90 days go). A card
 swiped away 4 times in 4 weeks and never opened, or one whose same button is
 pressed nearly every time, becomes an idea like "stop showing these" or "do
 that without the card". "✅ Build it" builds it in the background: the
-card turns into ⏳ Building, then 🛠 Ready, with what the rule would do and which
+card turns into 🔄 Building, then 🛠 Ready, with what the rule would do and which
 past notifications it would have matched. Nothing is on until you tap "✅ Switch
 on", and "↩ Undo" ends it. A rule can hide notifications, swipe them away or keep
 them to one summary line; an idea that needs more is typed into the assistant's

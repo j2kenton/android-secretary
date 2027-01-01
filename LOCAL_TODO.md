@@ -259,9 +259,9 @@ phone yet.
 A group card has "📌 Track": for two days, news of it from any group the secretary reads comes as a card with an
 alert. No change to rules.toml.
 
-- [ ] Tap 📌 Track on a real group card: it should turn into a 📌 card with "↪ Forward", "🔄 Check" and
+- [ ] Tap 📌 Track on a real group card: it should turn into a "🔄 Tracking: …" card with "↪ Forward", "🔄 Check" and
       "⏹ Stop".
-- [ ] Tap "🔄 Check": the card should say it's checking, then what it found, in about a minute.
+- [ ] Tap "🔄 Check": the card should read "🔄 Checking: …", then what it found, in about a minute.
 - [ ] Tap the card itself: its group opens, and the card is back in the shade without a sound.
 - [ ] When news of it comes, check that it says what's new. A repeat that came as news is worth a screenshot.
 
@@ -276,3 +276,13 @@ in `summary_max` and in `[secretary.judge]`, so there's nothing to add. Not trie
 - [ ] When Blind next posts, its notification should go within a few seconds. If it stays, Tasker's swipe isn't
       reaching it: a screenshot helps.
 - [ ] Too many cards, or a miss: say so. `tail var/secretary/judged.jsonl` shows what was decided for each post.
+
+## 🔄 In progress looks the same everywhere (2027-01-01)
+
+Once merged: anything under way reads "🔄 Building: …", "🔄 Adding: …", "🔄 Tracking: …", with two circling arrows as
+the notification's icon, until the card says how it went. No change to rules.toml. Not tried on the phone yet.
+
+- [ ] `git pull` in Termux, then `bin/automations restart`.
+- [ ] Look at the icon while something is under way: Samsung may show the app's own icon on the card and the arrows
+      only in the status bar. The 🔄 in the title is there either way.
+- [ ] Cards tracked before the update change at their next check, or after "🔄 Check".

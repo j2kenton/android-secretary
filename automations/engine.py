@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import android, lanes
 from .paths import write_atomic
-from .actions import ACTIONS, FAILED
+from .actions import ACTIONS, FAILED, unfinished
 from .rules import Rule
 from .sources import SOURCES
 
@@ -139,6 +139,10 @@ class Engine:
                 self.handle(event)
         self.run_soon()
         self.save()
+        try:
+            unfinished()                        # no card looks in progress when nothing is
+        except (android.AndroidError, OSError) as e:
+            log.warning("couldn't look for unfinished cards: %s", e)
 
     def run(self, poll_seconds: float, in_use_seconds: float | None = None) -> None:
         """Poll every `poll_seconds`, or every `in_use_seconds` while the phone is in use."""

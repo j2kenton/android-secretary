@@ -19,6 +19,7 @@ from .. import school as sch
 from .. import reminders
 from .. import said as say
 from .. import extract as ext
+from .. import working
 
 log = logging.getLogger("automations")
 
@@ -73,7 +74,7 @@ def _sides(buttons) -> list[tuple[str, str]]:
 
 def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = (),
               priority: str = "high", on_tap: str | None = None, opens: tuple[str, str] | None = None,
-              alert_once: bool = False) -> None:
+              alert_once: bool = False, icon: str | None = None) -> None:
     """One item, one card. Each button also removes the card. No "hide" button:
     a swipe does the same. Tapping opens the most useful place: a chat card its chat, like the app's own
     notification, else what a button that only opens something opens (_opens), and the card goes; that button
@@ -97,7 +98,36 @@ def _own_card(nid: str, title: str, text: str, buttons: list[tuple[str, str]] = 
     buttons = [(label, cmd if label.startswith(KEEPS) else f"{cmd} {'&&' if label.startswith('⏰') else ';'} {done}")
                for label, cmd in buttons]
     android.notify(title, dg.LTR + text, notif_id=nid, priority=priority, buttons=buttons, on_tap=on_tap,
-                   alert_once=alert_once)
+                   alert_once=alert_once, **({"icon": icon} if icon else {}))
+    working.done(nid)                            # whatever was under way on it, this card says what came of it
+
+
+WORKING = "🔄"                           # in a title: something is going on right now. Never for a card that isn't.
+
+
+def _in_progress(nid: str, doing: str, what: str, text: str, buttons: list[tuple[str, str]] = (),
+                 on_tap: str | None = None, priority: str = "low", alert_once: bool = True, again: str = "",
+                 goes_on: bool = False) -> None:
+    """A card for something under way: "🔄 Building: <what>", with the circling arrows as its icon. Every one is
+    posted here, so they all look the same (owner, 2027-01-01). Post the result on the same `nid`; if this process
+    ends without one, the daemon says so there (_stopped), with `again` as its "↻ Try again". `goes_on`: no process
+    is at work on it, it just isn't over (📌 tracking)."""
+    _own_card(nid, f"{WORKING} {doing}: {what}", text, buttons, priority=priority, on_tap=on_tap,
+              alert_once=alert_once, icon="sync")
+    if not goes_on:
+        working.start(nid, what, again)
+
+
+def _stopped(up: set[str], found: list[dict]) -> None:
+    """Work that ended without saying how it went (working.stopped): its card, if it's still up (`up`), says so
+    instead of looking busy for ever."""
+    for d in found:
+        working.done(d["nid"])
+        log.warning("%s: stopped before it finished", d["nid"])
+        if d["nid"] in up:
+            _own_card(d["nid"], f"⚠️ Stopped halfway: {d['what']}"[:60],
+                      "It ended before it could say how it went, so I can't tell whether it was done.",
+                      [("↻ Try again", d["again"])] if d["again"] else [], priority="default")
 
 
 KEEPS = ("🔄", "↪", "📌")                # buttons that leave the card up (📌: it turns into the tracked one)
